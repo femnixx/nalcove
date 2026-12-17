@@ -135,7 +135,19 @@ Item {
             spacing: 10
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+            interactive: true
+            flickableDirection: Flickable.HorizontalFlick
+            highlightFollowsCurrentItem: true
+            highlightMoveDuration: 150
+            currentIndex: 0
             model: shell.shelfPaths
+
+            Component.onCompleted: {
+                if (model.count > 0) {
+                    currentIndex = 0;
+                    forceActiveFocus();
+                }
+            }
 
             WheelHandler {
                 acceptedDevices: WheelHandler.Mouse | WheelHandler.TouchPad
@@ -147,10 +159,31 @@ Item {
                 }
             }
 
+            Keys.onPressed: (event) => {
+                if (fileList.count === 0) return;
+                if (event.key === Qt.Key_Left) {
+                    fileList.currentIndex = Math.max(0, fileList.currentIndex - 1);
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_Right) {
+                    fileList.currentIndex = Math.min(fileList.count - 1, fileList.currentIndex + 1);
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
+                    var delIdx = fileList.currentIndex;
+                    shelfTab.removeShelfItem(delIdx);
+                    fileList.currentIndex = Math.min(delIdx, Math.max(0, fileList.count - 1));
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                    var cur = shell.shelfPaths[fileList.currentIndex];
+                    if (cur && cur.path) shelfTab.exec("xdg-open", [cur.path]);
+                    event.accepted = true;
+                }
+            }
+
             delegate: Item {
                 width: 132
                 height: fileList.height
 
+                readonly property bool isSelected: ListView.isCurrentItem
                 readonly property string itemPath: modelData.path || ""
                 readonly property string itemUri: modelData.uri || ("file://" + itemPath)
 
@@ -159,7 +192,7 @@ Item {
                     id: dragProxy
                     width: 0
                     height: 0
-                    Drag.active: cardMouse.drag.active
+                    Drag.active: false
                     Drag.dragType: Drag.Automatic
                     Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
                     Drag.mimeData: ({
@@ -172,19 +205,41 @@ Item {
                     id: fileCard
                     anchors.fill: parent
                     radius: 14
-                    color: theme.cardInner
-                    border.color: theme.cardBorder
-                    border.width: 1
+                    color: isSelected ? "#241F31" : (cardHover.hovered ? "#1C1C22" : theme.cardInner)
+                    border.color: isSelected ? theme.accent : theme.cardBorder
+                    border.width: isSelected ? 2 : 1
 
-                    MouseArea {
-                        id: cardMouse
-                        anchors.fill: parent
-                        drag.target: dragProxy
-                        drag.threshold: 8
-                        cursorShape: Qt.OpenHandCursor
-                        onReleased: {
-                            if (!cardMouse.drag.active) {
-                                shelfTab.exec("xdg-open", [itemPath]);
+                    // Tracks hover without stealing clicks or flicks from ListView
+                    HoverHandler {
+                        id: cardHover
+                    }
+
+                    // Selects card on click & opens on double-click without blocking horizontal drag
+                    TapHandler {
+                        onTapped: {
+                            fileList.currentIndex = index;
+                            fileList.forceActiveFocus();
+                        }
+                        onDoubleTapped: {
+                            shelfTab.exec("xdg-open", [itemPath]);
+                        }
+                    }
+
+                    // Triggers external Wayland drag-and-drop ONLY on downward drag
+                    DragHandler {
+                        id: dragOutHandler
+                        target: null
+                        yAxis.enabled: true
+                        xAxis.enabled: false
+                        dragThreshold: 18
+                        onActiveChanged: {
+                            if (active) {
+                                fileList.currentIndex = index;
+                                fileList.interactive = false;
+                                dragProxy.Drag.active = true;
+                            } else {
+                                dragProxy.Drag.active = false;
+                                fileList.interactive = true;
                             }
                         }
                     }
@@ -252,7 +307,7 @@ Item {
                         maximumLineCount: 1
                     }
 
-                    // Remove pointer button (top-right, sits above cardMouse)
+                    // Remove button (top-right)
                     Rectangle {
                         width: 20
                         height: 20
@@ -273,13 +328,8 @@ Item {
                             font.family: theme.iconFont
                         }
 
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: (mouse) => {
-                                mouse.accepted = true;
-                                shell.removeShelfItem(index);
-                            }
+                        TapHandler {
+                            onTapped: shell.removeShelfItem(index)
                         }
                     }
                 }
