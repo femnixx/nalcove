@@ -36,7 +36,24 @@ ShellRoot {
         blockWrites: false
     }
 
+    FileView {
+        id: calendarFile
+        path: shell.calendarPath
+        blockWrites: false
+        onLoaded: {
+            var raw = text().trim();
+            if (raw !== "") {
+                try { shell.calendarEvents = JSON.parse(raw); } catch (e) { shell.calendarEvents = ({}); }
+            }
+        }
+    }
+
     property var shelfPaths: []
+
+    property string calendarPath: Quickshell.env("HOME") + "/.local/share/glossy-notch-events.json"
+    property var calendarEvents: ({})
+    property string selectedCalendarDate: Qt.formatDate(new Date(), "yyyy-MM-dd")
+    property string focusedReminderId: ""
 
     Component.onCompleted: {
         shell.loadShelf();
@@ -125,6 +142,20 @@ ShellRoot {
         shelfPaths = [];
         saveShelf();
         console.debug("[notch-shelf] clearShelf: cleared");
+    }
+
+    function saveCalendarEvents(nextMap) {
+        shell.calendarEvents = nextMap;
+        Quickshell.execDetached(["mkdir", "-p", Quickshell.env("HOME") + "/.local/share"]);
+        calendarFile.setText(JSON.stringify(nextMap));
+    }
+
+    function openCalendarReminder(dateStr, reminderId) {
+        shell.selectedCalendarDate = dateStr || Qt.formatDate(new Date(), "yyyy-MM-dd");
+        shell.focusedReminderId = reminderId || "";
+        shell.notchState = 2;
+        shell.currentTab = "Calendar";
+        shell.userSelected = true;
     }
 
     SystemClock {
@@ -280,6 +311,7 @@ ShellRoot {
                 sourceComponent: shell.currentTab === "Home"  ? homeComp
                                : shell.currentTab === "Media" ? mediaComp
                                : shell.currentTab === "Shelf" ? shelfComp
+                               : shell.currentTab === "Calendar" ? calendarComp
                                : notesComp
             }
 
@@ -318,6 +350,10 @@ ShellRoot {
     Component {
         id: notesComp
         NotesTab { width: tabLoader.width; height: tabLoader.height }
+    }
+    Component {
+        id: calendarComp
+        CalendarTab { width: tabLoader.width; height: tabLoader.height }
     }
 
     function peek() {

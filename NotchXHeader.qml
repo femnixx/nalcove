@@ -31,7 +31,7 @@ Item {
             spacing: 6
 
             Repeater {
-                model: ["Home", "Media", "Shelf", "Notes"]
+                model: ["Home", "Media", "Shelf", "Notes", "Calendar"]
                 Rectangle {
                     id: tabChip
                     readonly property bool isActive: shell.currentTab === modelData
@@ -50,6 +50,7 @@ Item {
                             text: modelData === "Home"  ? "\uf015"
                                 : modelData === "Media" ? "\uf001"
                                 : modelData === "Shelf" ? "\uf07c"
+                                : modelData === "Calendar" ? "\uf073"
                                 : "\uf02d"
                             color: tabChip.isActive ? theme.accent : theme.chipInactiveText
                             font.pixelSize: 12

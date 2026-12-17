@@ -157,14 +157,14 @@ Item {
             }
         }
 
-        // ---- Main Content: Nook Mode (2-Column Media + Week Calendar) ----
+        // ---- Main Content: Nook Mode (2-Column Media + Week Strip + Reminders) ----
         RowLayout {
             visible: peekPill.peekMode === "Nook"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 18
+            spacing: 16
 
-            // LEFT COLUMN: Album Art with Bottom-Right App Badge + 3-Line Track Info + Controls
+            // LEFT COLUMN: Album Art + Title/Artist + Centered Transport Controls
             RowLayout {
                 Layout.preferredWidth: 235
                 Layout.fillHeight: true
@@ -173,7 +173,8 @@ Item {
                 Item {
                     Layout.preferredWidth: 82
                     Layout.preferredHeight: 82
-                    Layout.alignment: Qt.AlignVCenter
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: 2
 
                     Rectangle {
                         anchors.fill: parent
@@ -227,7 +228,7 @@ Item {
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignVCenter
+                    Layout.fillHeight: true
                     spacing: 2
 
                     Text {
@@ -256,121 +257,112 @@ Item {
                         elide: Text.ElideRight
                     }
 
-                    Text {
-                        Layout.fillWidth: true
-                        visible: peekPill.hasMedia
-                        text: (peekPill.currentPlayer && peekPill.currentPlayer.trackAlbum) ? peekPill.currentPlayer.trackAlbum : ""
-                        color: "#6E6E76"
-                        font.pixelSize: 10
-                        font.family: theme.uiFont
-                        maximumLineCount: 1
-                        elide: Text.ElideRight
-                    }
+                    Item { Layout.fillHeight: true }
 
                     Row {
-                        Layout.topMargin: 6
-                        spacing: 14
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.bottomMargin: 4
+                        spacing: 18
 
-                        Text {
-                            text: "\uf048"
-                            color: peekPill.hasMedia ? "#E5E5EA" : "#4A4A52"
-                            font.pixelSize: 12
-                            font.family: theme.iconFont
-                            MouseArea {
-                                anchors.fill: parent
-                                anchors.margins: -4
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (peekPill.currentPlayer) peekPill.currentPlayer.previous();
-                                }
+                        Item {
+                            width: 20; height: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: if (peekPill.currentPlayer) peekPill.currentPlayer.previous() }
+                            Text {
+                                anchors.centerIn: parent
+                                text: "\uf048"
+                                color: peekPill.hasMedia ? "#E5E5EA" : "#4A4A52"
+                                font.pixelSize: 13
+                                font.family: theme.iconFont
                             }
                         }
 
-                        Text {
-                            text: (peekPill.currentPlayer && peekPill.currentPlayer.isPlaying) ? "\uf04c" : "\uf04b"
-                            color: peekPill.hasMedia ? "#FFFFFF" : "#4A4A52"
-                            font.pixelSize: 13
-                            font.family: theme.iconFont
-                            MouseArea {
-                                anchors.fill: parent
-                                anchors.margins: -4
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (peekPill.currentPlayer) peekPill.currentPlayer.togglePlaying();
-                                }
+                        Item {
+                            width: 24; height: 24
+                            anchors.verticalCenter: parent.verticalCenter
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: if (peekPill.currentPlayer) peekPill.currentPlayer.togglePlaying() }
+                            Text {
+                                anchors.centerIn: parent
+                                text: (peekPill.currentPlayer && peekPill.currentPlayer.isPlaying) ? "\uf04c" : "\uf04b"
+                                color: peekPill.hasMedia ? "#FFFFFF" : "#4A4A52"
+                                font.pixelSize: 15
+                                font.family: theme.iconFont
                             }
                         }
 
-                        Text {
-                            text: "\uf051"
-                            color: peekPill.hasMedia ? "#E5E5EA" : "#4A4A52"
-                            font.pixelSize: 12
-                            font.family: theme.iconFont
-                            MouseArea {
-                                anchors.fill: parent
-                                anchors.margins: -4
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (peekPill.currentPlayer) peekPill.currentPlayer.next();
-                                }
+                        Item {
+                            width: 20; height: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: if (peekPill.currentPlayer) peekPill.currentPlayer.next() }
+                            Text {
+                                anchors.centerIn: parent
+                                text: "\uf051"
+                                color: peekPill.hasMedia ? "#E5E5EA" : "#4A4A52"
+                                font.pixelSize: 13
+                                font.family: theme.iconFont
                             }
                         }
                     }
                 }
             }
 
-            // RIGHT COLUMN: Bold Month + 5-Day Horizontal Calendar Strip + Schedule Status
+            // RIGHT COLUMN: Top Date Strip Aligned to Album Title + Bottom Clickable Reminders
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: 12
-                Item { Layout.fillHeight: true }
+                spacing: 8
+
+                readonly property string todayKey: Qt.formatDate(clock.date, "yyyy-MM-dd")
+                readonly property var todayReminders: shell.calendarEvents[todayKey] || []
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 10
+                    spacing: 8
 
                     Text {
                         Layout.alignment: Qt.AlignBottom
-                        Layout.bottomMargin: 3
+                        Layout.bottomMargin: 2
                         text: Qt.formatDate(clock.date, "MMM")
                         color: "#FFFFFF"
-                        font.pixelSize: 20
+                        font.pixelSize: 19
                         font.bold: true
                         font.family: theme.uiFont
                     }
 
                     Row {
                         Layout.fillWidth: true
-                        spacing: 4
+                        spacing: 3
 
                         Repeater {
                             model: peekPill.weekDays
                             Column {
-                                width: 32
-                                spacing: 3
+                                width: 30
+                                spacing: 2
 
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: modelData.isToday ? modelData.dayName : " "
                                     color: "#8E8E96"
-                                    font.pixelSize: 9
+                                    font.pixelSize: 8
                                     font.bold: true
                                     font.family: theme.uiFont
                                 }
 
                                 Rectangle {
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    width: 28
-                                    height: 24
-                                    radius: 8
+                                    width: 26
+                                    height: 22
+                                    radius: 7
                                     color: modelData.isToday ? theme.accent : "transparent"
 
                                     Text {
                                         anchors.centerIn: parent
                                         text: modelData.dayNum
                                         color: modelData.isToday ? "#050505" : "#6E6E76"
-                                        font.pixelSize: 13
+                                        font.pixelSize: 12
                                         font.bold: modelData.isToday
                                         font.family: theme.uiFont
                                     }
@@ -380,28 +372,85 @@ Item {
                     }
                 }
 
-                Row {
-                    Layout.alignment: Qt.AlignHCenter
-                    spacing: 6
+                Item {
+                    visible: parent.todayReminders.length === 0
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
 
-                    Text {
-                        text: "\uf073"
-                        color: "#6E6E76"
-                        font.pixelSize: 11
-                        font.family: theme.iconFont
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-
-                    Text {
-                        text: "Nothing for today"
-                        color: "#7A7A82"
-                        font.pixelSize: 12
-                        font.family: theme.uiFont
-                        anchors.verticalCenter: parent.verticalCenter
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 6
+                        Text {
+                            text: "\uf073"
+                            color: "#6E6E76"
+                            font.pixelSize: 11
+                            font.family: theme.iconFont
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Text {
+                            text: "Nothing for today"
+                            color: "#7A7A82"
+                            font.pixelSize: 11
+                            font.family: theme.uiFont
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
                     }
                 }
 
-                Item { Layout.fillHeight: true }
+                ListView {
+                    visible: parent.todayReminders.length > 0
+                    anchors.fill: parent
+                    spacing: 4
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: parent.todayReminders
+
+                    delegate: Rectangle {
+                        width: ListView.view.width
+                        height: 22
+                        radius: 7
+                        color: "#141419"
+                        border.color: "#24242C"
+                        border.width: 1
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            spacing: 6
+
+                            Rectangle {
+                                width: 5
+                                height: 5
+                                radius: 3
+                                color: theme.accent
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: modelData.title
+                                color: theme.text
+                                font.pixelSize: 10
+                                font.bold: true
+                                font.family: theme.uiFont
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                visible: (modelData.time || "") !== ""
+                                text: modelData.time || ""
+                                color: theme.accent
+                                font.pixelSize: 9
+                                font.bold: true
+                                font.family: theme.uiFont
+                            }
+                        }
+
+                        TapHandler {
+                            onTapped: shell.openCalendarReminder(Qt.formatDate(clock.date, "yyyy-MM-dd"), modelData.id)
+                        }
+                    }
+                }
             }
         }
 
