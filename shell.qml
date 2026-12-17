@@ -104,7 +104,7 @@ ShellRoot {
                 if (shelfPaths[k].path === localPath) { exists = true; break; }
             }
             if (!exists) {
-                shelfPaths.push({ path: localPath, uri: canonicalUri });
+                shelfPaths.unshift({ path: localPath, uri: canonicalUri });
                 added = true;
             }
         }

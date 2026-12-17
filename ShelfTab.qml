@@ -134,7 +134,18 @@ Item {
             orientation: ListView.Horizontal
             spacing: 10
             clip: true
+            boundsBehavior: Flickable.StopAtBounds
             model: shell.shelfPaths
+
+            WheelHandler {
+                acceptedDevices: WheelHandler.Mouse | WheelHandler.TouchPad
+                onWheel: (event) => {
+                    var delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x;
+                    var maxScroll = Math.max(0, fileList.contentWidth - fileList.width);
+                    fileList.contentX = Math.max(0, Math.min(maxScroll, fileList.contentX - delta * 0.7));
+                    event.accepted = true;
+                }
+            }
 
             delegate: Item {
                 width: 132
