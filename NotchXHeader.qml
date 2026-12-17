@@ -62,6 +62,7 @@ Item {
         if (name === "Connect")   return "\uf1eb";
         if (name === "Power")     return "\uf0e7";
         if (name === "Notifs")    return "\uf0f3";
+        if (name === "Bluetooth") return "\uf294";
         return "\uf141";
     }
 
@@ -269,7 +270,7 @@ Item {
             Layout.preferredHeight: 34
             spacing: 10
             Repeater {
-                model: ["Clipboard", "Connect", "Power", "Notifs"]
+                model: ["Clipboard", "Bluetooth", "Connect", "Power", "Notifs"]
                 Rectangle {
                     readonly property bool isActive: shell.currentTab === modelData
                     width: 62

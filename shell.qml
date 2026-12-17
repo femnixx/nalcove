@@ -320,6 +320,7 @@ ShellRoot {
                                : shell.currentTab === "Audio"     ? audioComp
                                : shell.currentTab === "Connect"   ? connectComp
                                : shell.currentTab === "Power"     ? powerComp
+                               : shell.currentTab === "Bluetooth" ? bluetoothComp
                                : shell.currentTab === "Notifs"    ? notifsComp
                                : homeComp
             }
@@ -379,6 +380,10 @@ ShellRoot {
     Component {
         id: powerComp
         PowerTab { width: tabLoader.width; height: tabLoader.height }
+    }
+    Component {
+        id: bluetoothComp
+        BluetoothTab { width: tabLoader.width; height: tabLoader.height }
     }
     Component {
         id: notifsComp
