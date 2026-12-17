@@ -291,10 +291,11 @@ ShellRoot {
             // ---- NotchX header bar (State 2 only) ----
             NotchXHeader {
                 id: header
+                z: 5
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
-                height: theme.headerH
+                height: moreExpanded ? 84 : 46
                 visible: shell.notchState === 2
                 onCollapse: shell.collapse()
             }
@@ -302,10 +303,11 @@ ShellRoot {
             // ---- Expanded tab views (State 2 only) ----
             Loader {
                 id: tabLoader
+                z: 2
                 anchors.top: header.bottom
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.bottom: parent.bottom
+                height: theme.expandedH - notchHeader.implicitHeight
                 visible: shell.notchState === 2
                 active: shell.notchState === 2
                 sourceComponent: shell.currentTab === "Home"      ? homeComp
@@ -317,7 +319,8 @@ ShellRoot {
                                : shell.currentTab === "Audio"     ? audioComp
                                : shell.currentTab === "Connect"   ? connectComp
                                : shell.currentTab === "Power"     ? powerComp
-                               : notifsComp
+                               : shell.currentTab === "Notifs"    ? notifsComp
+                               : homeComp
             }
 
 

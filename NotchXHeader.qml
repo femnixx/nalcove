@@ -9,7 +9,7 @@ Item {
 
     signal collapse()
 
-    property bool moreExpanded: false
+    property bool moreExpanded: true
     property int sysBatPct: -1
     property bool sysBatCharging: false
 
