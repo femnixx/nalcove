@@ -9,6 +9,7 @@ Item {
     property int activeWorkspace: 1
     property string peekMode: "Nook"
     property bool peekLocked: false
+    property bool isInteracting: trayList ? trayList.dragging || trayList.flicking : false
     property int focusedIndex: 0
 
     readonly property var currentPlayer: {
@@ -404,7 +405,7 @@ Item {
             }
         }
 
-        // ---- Tray Mode: Compact Non-Overflowing Shelf Inside Hover Peek ----
+        // ---- Tray Mode: Drag-Scrollable + Keyboard-Navigable Recent Shelf ----
         Rectangle {
             id: trayContainer
             visible: peekPill.peekMode === "Tray"
@@ -415,38 +416,20 @@ Item {
             border.color: theme.rimLight
             border.width: 1
             clip: true
-            focus: true
-            Keys.onPressed: (event) => {
-                if (event.key === Qt.Key_Left) {
-                    event.accepted = true;
-                    peekPill.focusedIndex = Math.max(0, peekPill.focusedIndex - 1);
-                } else if (event.key === Qt.Key_Right) {
-                    event.accepted = true;
-                    peekPill.focusedIndex = Math.min(Math.max(0, shell.shelfPaths.length - 1), peekPill.focusedIndex + 1);
-                } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
-                    event.accepted = true;
-                    if (peekPill.focusedIndex >= 0 && peekPill.focusedIndex < shell.shelfPaths.length) {
-                        shell.removeShelfItem(peekPill.focusedIndex);
-                        peekPill.focusedIndex = Math.min(peekPill.focusedIndex, Math.max(0, shell.shelfPaths.length - 1));
-                    }
-                }
-            }
-            Connections {
-                target: shell
-                function onShelfPathsChanged() {
-                    if (shell.shelfPaths.length === 0) {
-                        peekPill.focusedIndex = 0;
-                    } else if (peekPill.focusedIndex >= shell.shelfPaths.length) {
-                        peekPill.focusedIndex = shell.shelfPaths.length - 1;
-                    }
+
+            onVisibleChanged: {
+                if (visible && shell.shelfPaths.length > 0) {
+                    trayList.currentIndex = 0;
+                    trayList.forceActiveFocus();
                 }
             }
 
             DropArea {
                 anchors.fill: parent
                 onDropped: (event) => {
-                    console.debug("[notch-tray] trayContainer DropArea onDropped");
                     shell.handleDropEvent(event);
+                    trayList.currentIndex = 0;
+                    trayList.forceActiveFocus();
                     event.accepted = true;
                 }
             }
@@ -465,7 +448,6 @@ Item {
                 }
             }
 
-            // Compact Horizontal Cards Fitted Strictly Inside Tray Height
             ListView {
                 id: trayList
                 visible: shell.shelfPaths.length > 0
@@ -474,7 +456,12 @@ Item {
                 orientation: ListView.Horizontal
                 spacing: 8
                 clip: true
+                interactive: true
+                flickableDirection: Flickable.HorizontalFlick
                 boundsBehavior: Flickable.StopAtBounds
+                highlightFollowsCurrentItem: true
+                highlightMoveDuration: 150
+                currentIndex: 0
                 model: shell.shelfPaths.slice(0, 5)
 
                 WheelHandler {
@@ -482,7 +469,27 @@ Item {
                     onWheel: (event) => {
                         var delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x;
                         var maxScroll = Math.max(0, trayList.contentWidth - trayList.width);
-                        trayList.contentX = Math.max(0, Math.min(maxScroll, trayList.contentX - delta * 0.6));
+                        trayList.contentX = Math.max(0, Math.min(maxScroll, trayList.contentX - delta * 0.7));
+                        event.accepted = true;
+                    }
+                }
+
+                Keys.onPressed: (event) => {
+                    if (trayList.count === 0) return;
+                    if (event.key === Qt.Key_Left) {
+                        trayList.currentIndex = Math.max(0, trayList.currentIndex - 1);
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_Right) {
+                        trayList.currentIndex = Math.min(trayList.count - 1, trayList.currentIndex + 1);
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
+                        var delIdx = trayList.currentIndex;
+                        shell.removeShelfItem(delIdx);
+                        trayList.currentIndex = Math.min(delIdx, Math.max(0, trayList.count - 1));
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                        var cur = shell.shelfPaths[trayList.currentIndex];
+                        if (cur && cur.path) Quickshell.execDetached(["xdg-open", cur.path]);
                         event.accepted = true;
                     }
                 }
@@ -491,6 +498,7 @@ Item {
                     width: 92
                     height: trayList.height
 
+                    readonly property bool isSelected: ListView.isCurrentItem
                     readonly property string itemPath: modelData.path || ""
                     readonly property string itemUri: modelData.uri || ("file://" + itemPath)
                     readonly property string fileName: itemPath ? itemPath.split("/").pop() : ""
@@ -499,12 +507,12 @@ Item {
                         return ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "webp" || ext === "gif";
                     }
 
-                    // Invisible Wayland drag-out proxy
+                    // Invisible Wayland drag-out proxy (activates only when dragged downward out of notch)
                     Item {
                         id: peekDragProxy
                         width: 0
                         height: 0
-                        Drag.active: peekCardMouse.drag.active
+                        Drag.active: false
                         Drag.dragType: Drag.Automatic
                         Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
                         Drag.mimeData: ({
@@ -513,29 +521,47 @@ Item {
                         })
                     }
 
+                    // Tracks hover without stealing clicks or flicks from ListView
+                    HoverHandler {
+                        id: cardHover
+                    }
+
+                    // Selects card on click & opens on double-click without blocking horizontal drag
+                    TapHandler {
+                        onTapped: {
+                            trayList.currentIndex = index;
+                            trayList.forceActiveFocus();
+                        }
+                        onDoubleTapped: {
+                            Quickshell.execDetached(["xdg-open", itemPath]);
+                        }
+                    }
+
+                    // Triggers external Wayland drag-and-drop ONLY on downward drag
+                    DragHandler {
+                        id: dragOutHandler
+                        target: null
+                        yAxis.enabled: true
+                        xAxis.enabled: false
+                        dragThreshold: 18
+                        onActiveChanged: {
+                            if (active) {
+                                trayList.currentIndex = index;
+                                trayList.interactive = false;
+                                peekDragProxy.Drag.active = true;
+                            } else {
+                                peekDragProxy.Drag.active = false;
+                                trayList.interactive = true;
+                            }
+                        }
+                    }
+
                     Rectangle {
                         anchors.fill: parent
                         radius: 11
-                        color: peekCardMouse.containsMouse ? "#241F31" : "#16161B"
-                        border.color: peekCardMouse.containsMouse ? theme.accent : theme.cardBorder
-                        border.width: 1
-
-                        MouseArea {
-                            id: peekCardMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            drag.target: peekDragProxy
-                            drag.threshold: 6
-                            cursorShape: Qt.OpenHandCursor
-                            onReleased: (mouse) => {
-                                if (!peekCardMouse.drag.active) {
-                                    var p = Qt.createQmlObject('import Quickshell.Io; Process {}', peekPill);
-                                    p.command = ["xdg-open", itemPath];
-                                    p.startDetached();
-                                }
-                                mouse.accepted = true;
-                            }
-                        }
+                        color: isSelected ? "#241F31" : (cardHover.hovered ? "#1C1C22" : "#16161B")
+                        border.color: isSelected ? theme.accent : theme.cardBorder
+                        border.width: isSelected ? 2 : 1
 
                         // Compact 42x42 Thumbnail / File Icon
                         Rectangle {
@@ -609,13 +635,8 @@ Item {
                                 font.family: theme.iconFont
                             }
 
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: (mouse) => {
-                                    shell.removeShelfItem(index);
-                                    mouse.accepted = true;
-                                }
+                            TapHandler {
+                                onTapped: shell.removeShelfItem(index)
                             }
                         }
                     }

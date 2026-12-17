@@ -183,25 +183,28 @@ ShellRoot {
                       : theme.pillH / 2
             }
 
-            // ---- Hover & Click Interaction ----
-            // States 0 & 1: hover to peek, click to expand.
-            // Declared before pills so pills' own MouseAreas (transport buttons etc.) catch clicks first.
-            // onClicked fires on release so the state->2 change happens after the click is registered.
-            MouseArea {
-                id: containerInteraction
-                anchors.fill: parent
+            // ---- Hover & Tap Interaction (States 0 & 1) ----
+            // HoverHandler stays true even when hovering child cards/buttons (zero flicker!)
+            HoverHandler {
+                id: containerHoverHandler
                 enabled: shell.notchState < 2
-                visible: shell.notchState < 2
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onEntered: {
-                    collapseGrace.stop();
-                    if (shell.notchState === 0) shell.peek();
+                onHoveredChanged: {
+                    if (hovered) {
+                        collapseGrace.stop();
+                        if (shell.notchState === 0) shell.peek();
+                    } else {
+                        if (shell.notchState === 1 && !peek.peekLocked && !peek.isInteracting) {
+                            collapseGrace.start();
+                        }
+                    }
                 }
-                onExited: {
-                    if (shell.notchState === 1 && !peek.peekLocked) collapseGrace.start();
-                }
-                onClicked: {
+            }
+
+            // TapHandler fires only on clean clicks and never blocks ListView drag-scrolling
+            TapHandler {
+                id: containerTapHandler
+                enabled: shell.notchState < 2
+                onTapped: {
                     collapseGrace.stop();
                     shell.open();
                 }
@@ -295,7 +298,7 @@ ShellRoot {
                 id: collapseGrace
                 interval: theme.hoverGrace
                 repeat: false
-                onTriggered: if (shell.notchState === 1) shell.collapse()
+                onTriggered: if (shell.notchState === 1 && !containerHoverHandler.hovered && !peek.isInteracting) shell.collapse()
             }
         }
     }
