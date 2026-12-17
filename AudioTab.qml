@@ -676,6 +676,7 @@ Item {
 
                             OutputDropdown {
                                 buttonLabel: "App"
+                                sinksModel: sinksModel
                                 Layout.preferredWidth: 150
                                 onSinkSelected: audioTab.moveStreamsToSink(appGroupDelegate.delegateAppName, sinkName)
                             }
@@ -857,6 +858,7 @@ Item {
 
                                             OutputDropdown {
                                                 buttonLabel: "Tab"
+                                                sinksModel: sinksModel
                                                 Layout.preferredWidth: 140
                                                 onSinkSelected: audioTab.moveStreamToSink(modelData.streamId, sinkName)
                                             }

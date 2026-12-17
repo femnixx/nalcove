@@ -6,6 +6,7 @@ Item {
     id: outputDropdown
 
     property string buttonLabel: "Output"
+    property var sinksModel: null
     signal sinkSelected(string sinkName)
 
     width: 200
@@ -50,7 +51,7 @@ Item {
             contentItem: Column {
                 spacing: 4
                 Repeater {
-                    model: audioTab.sinksModel
+                    model: outputDropdown.sinksModel
                     Rectangle {
                         width: 248
                         height: 30
