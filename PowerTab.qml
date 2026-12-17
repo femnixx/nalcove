@@ -339,16 +339,15 @@ Item {
                             enabled: powerTab.hasChargeThreshold
                             opacity: enabled ? 1.0 : 0.45
                             Rectangle {
-                                readonly property bool is80: powerTab.chargeLimit <= 80
                                 Layout.fillWidth: true
                                 height: 28
                                 radius: 8
-                                color: is80 ? theme.accent : theme.controlBg
-                                border.color: is80 ? theme.accent : theme.rimLight
+                                color: powerTab.chargeLimit <= 80 ? theme.accent : theme.controlBg
+                                border.color: powerTab.chargeLimit <= 80 ? theme.accent : theme.rimLight
                                 Text {
                                     anchors.centerIn: parent
                                     text: "80% Conservation"
-                                    color: is80 ? "#050505" : theme.text
+                                    color: powerTab.chargeLimit <= 80 ? "#050505" : theme.text
                                     font.pixelSize: 11
                                     font.bold: true
                                     font.family: theme.uiFont
@@ -360,16 +359,15 @@ Item {
                                 }
                             }
                             Rectangle {
-                                readonly property bool is100: powerTab.chargeLimit > 80
                                 Layout.fillWidth: true
                                 height: 28
                                 radius: 8
-                                color: is100 ? theme.accent : theme.controlBg
-                                border.color: is100 ? theme.accent : theme.rimLight
+                                color: powerTab.chargeLimit > 80 ? theme.accent : theme.controlBg
+                                border.color: powerTab.chargeLimit > 80 ? theme.accent : theme.rimLight
                                 Text {
                                     anchors.centerIn: parent
                                     text: "100% Full Charge"
-                                    color: is100 ? "#050505" : theme.text
+                                    color: powerTab.chargeLimit > 80 ? "#050505" : theme.text
                                     font.pixelSize: 11
                                     font.bold: true
                                     font.family: theme.uiFont

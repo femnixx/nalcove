@@ -455,7 +455,7 @@ Item {
                 }
 
                 Rectangle {
-                    readonly property bool active: mediaTab.currentPlayer && mediaTab.currentPlayer.loopStatus !== MprisLoopStatus.None
+                    readonly property bool active: mediaTab.currentPlayer && mediaTab.currentPlayer.loopStatus !== 0
                     width: 28; height: 28; radius: 14
                     anchors.verticalCenter: parent.verticalCenter
                     color: active ? theme.accent : "transparent"

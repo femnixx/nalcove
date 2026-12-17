@@ -11,6 +11,9 @@ Item {
 
     property bool doNotDisturb: false
 
+    ListModel { id: notifServerModel }
+    readonly property var notifServer: { trackedNotifications: notifServerModel }
+
     // Header: DND toggle + Clear All
     RowLayout {
         id: headerRow

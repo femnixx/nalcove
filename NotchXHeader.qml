@@ -23,7 +23,7 @@ Item {
     readonly property bool hasBattery: batPct >= 0
 
     width: parent.width
-    implicitHeight: moreExpanded ? 84 : 46
+    implicitHeight: moreExpanded ? 90 : 44
     height: implicitHeight
 
     SystemClock {
@@ -262,43 +262,44 @@ Item {
             }
         }
         // ---- Row 2: Secondary Tabs (Revealed When "More" Is Toggled, Matching NotchX!) ----
-        Row {
+        RowLayout {
             visible: notchHeader.moreExpanded
             Layout.fillWidth: true
+            Layout.fillHeight: true
             Layout.preferredHeight: 34
-            spacing: 6
+            spacing: 10
             Repeater {
                 model: ["Clipboard", "Connect", "Power", "Notifs"]
                 Rectangle {
-                    id: secChip
                     readonly property bool isActive: shell.currentTab === modelData
-                    width: 66
+                    width: 62
                     height: 32
                     radius: 10
-                    color: isActive ? theme.chipActiveBg : (sHover.hovered ? "#17171C" : "#111115")
-                    border.color: isActive ? Qt.rgba(0.66, 0.50, 0.98, 0.45) : "#1F1F26"
+                    color: isActive ? theme.chipActiveBg : "transparent"
+                    border.color: isActive ? Qt.rgba(0.66, 0.50, 0.98, 0.45) : "transparent"
                     border.width: 1
-                    HoverHandler { id: sHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: shell.selectTab(modelData) }
+
                     Column {
                         anchors.centerIn: parent
                         spacing: 1
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: notchHeader.iconForTab(modelData)
-                            color: secChip.isActive ? theme.accent : theme.chipInactiveText
+                            color: isActive ? theme.accent : theme.chipInactiveText
                             font.pixelSize: 12
                             font.family: theme.iconFont
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: modelData
-                            color: secChip.isActive ? theme.accent : theme.chipInactiveText
+                            color: isActive ? theme.accent : theme.chipInactiveText
                             font.pixelSize: 10
-                            font.bold: secChip.isActive
+                            font.bold: isActive
                             font.family: theme.uiFont
                         }
                     }
+
+                    TapHandler { onTapped: shell.selectTab(modelData) }
                 }
             }
         }

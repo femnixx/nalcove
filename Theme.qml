@@ -49,7 +49,7 @@ QtObject {
 
     // Motion
     readonly property real spring: 4.0
-    readonly property real damping: 5.0
+    readonly property real damping: 0.3
     readonly property real mass: 1.0
     readonly property int hoverGrace: 220
 

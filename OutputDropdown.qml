@@ -10,10 +10,10 @@ Item {
     property var sinksModel: null
     signal sinkSelected(string sinkName)
 
-    width: 200
-    height: 24
+    implicitWidth: 200
+    implicitHeight: 28
 
-    Row {
+    RowLayout {
         anchors.fill: parent
         spacing: 4
 
@@ -23,7 +23,7 @@ Item {
             color: theme.textMuted
             font.pixelSize: 10
             font.family: theme.uiFont
-            width: 50
+            width: 44
             elide: Text.ElideRight
         }
 
@@ -36,15 +36,14 @@ Item {
 
         Popup {
             id: sinkPopup
-            x: parent.width + 6
-            y: -4
-            width: 260
+            y: parent.height + 8
+            width: 245
             padding: 6
             modal: false
             focus: true
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
             background: Rectangle {
-                color: "#131318"
+                color: "#121216"
                 radius: 12
                 border.color: theme.accent
                 border.width: 1
@@ -54,14 +53,14 @@ Item {
                 Repeater {
                     model: outputDropdown.sinksModel
                     Rectangle {
-                        width: 248
-                        height: 30
+                        width: 233
+                        height: 28
                         radius: 8
                         color: "transparent"
                         Text {
                             anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
                             verticalAlignment: Text.AlignVCenter
                             text: model.desc
                             color: theme.text

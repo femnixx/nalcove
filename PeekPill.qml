@@ -9,7 +9,7 @@ Item {
     property int activeWorkspace: 1
     property string peekMode: "Nook"
     property bool peekLocked: false
-    property bool isInteracting: trayList ? trayList.dragging || trayList.flicking : false
+    property bool isInteracting: false
     property int focusedIndex: 0
 
     readonly property var currentPlayer: {
@@ -489,6 +489,8 @@ Item {
                 visible: shell.shelfPaths.length === 0
                 anchors.centerIn: parent
                 spacing: 8
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: shell.openShelf() }
                 Text { text: "\uf07c"; color: theme.accent; font.pixelSize: 14; font.family: theme.iconFont }
                 Text {
                     text: "Drop files here to stage in Tray"
@@ -498,7 +500,7 @@ Item {
                 }
             }
 
-            ListView {
+                ListView {
                 id: trayList
                 visible: shell.shelfPaths.length > 0
                 anchors.fill: parent
@@ -513,6 +515,9 @@ Item {
                 highlightMoveDuration: 150
                 currentIndex: 0
                 model: shell.shelfPaths.slice(0, 5)
+
+                onDraggingChanged: peekPill.isInteracting = trayList.dragging || trayList.flicking
+                onFlickingChanged: peekPill.isInteracting = trayList.dragging || trayList.flicking
 
                 WheelHandler {
                     acceptedDevices: WheelHandler.Mouse | WheelHandler.TouchPad
@@ -691,13 +696,6 @@ Item {
                         }
                     }
                 }
-            }
-
-            // Click anywhere on empty tray to open full Shelf tab
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: shell.openShelf()
             }
         }
     }

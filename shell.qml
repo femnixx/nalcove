@@ -173,7 +173,7 @@ ShellRoot {
         return false;
     }
 
-    readonly property string autoTab: playing ? "Media" : (dragOver ? "Shelf" : "Home")
+    readonly property string autoTab: "Notes"
 
     WlrLayershell {
         id: panel
@@ -188,7 +188,8 @@ ShellRoot {
         anchors { left: true; right: true; top: true }
         exclusiveZone: 0
         margins.top: shell.testModeOffset ? theme.headerH : 0
-        implicitHeight: notchContainer.height + (tabLoader.item && tabLoader.item.dropdownOpen ? 180 : 0)
+        // Keep Wayland surface height STATIC so animations never flood Niri with configure events!
+        implicitHeight: theme.expandedH + 220
 
         mask: Region { item: (tabLoader.item && tabLoader.item.dropdownOpen) ? panel : notchContainer }
 
@@ -201,10 +202,10 @@ ShellRoot {
                   : theme.expandedW
             height: shell.notchState === 0 ? theme.pillH
                   : shell.notchState === 1 ? theme.peekH
-                  : theme.expandedH + (header.moreExpanded ? 38 : 0)
+                  : header.implicitHeight + theme.expandedH
 
-            Behavior on width { SpringAnimation { spring: theme.spring; damping: theme.damping; mass: theme.mass; epsilon: 0.5 } }
-            Behavior on height { SpringAnimation { spring: theme.spring; damping: theme.damping; mass: theme.mass; epsilon: 0.5 } }
+                Behavior on width { SpringAnimation { spring: theme.spring; damping: theme.damping; mass: theme.mass; epsilon: 1.0 } }
+            Behavior on height { SpringAnimation { spring: theme.spring; damping: theme.damping; mass: theme.mass; epsilon: 1.0 } }
 
             NotchShape {
                 id: notchBg
@@ -295,7 +296,7 @@ ShellRoot {
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
-                height: moreExpanded ? 84 : 46
+                height: moreExpanded ? 90 : 44
                 visible: shell.notchState === 2
                 onCollapse: shell.collapse()
             }
@@ -307,7 +308,7 @@ ShellRoot {
                 anchors.top: header.bottom
                 anchors.left: parent.left
                 anchors.right: parent.right
-                height: theme.expandedH - notchHeader.implicitHeight
+                anchors.bottom: parent.bottom
                 visible: shell.notchState === 2
                 active: shell.notchState === 2
                 sourceComponent: shell.currentTab === "Home"      ? homeComp
@@ -378,6 +379,10 @@ ShellRoot {
     Component {
         id: powerComp
         PowerTab { width: tabLoader.width; height: tabLoader.height }
+    }
+    Component {
+        id: notifsComp
+        NotifsTab { width: tabLoader.width; height: tabLoader.height }
     }
 
     function peek() {
