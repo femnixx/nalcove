@@ -143,6 +143,21 @@ Item {
         Quickshell.execDetached(["sh", "-c", script]);
     }
 
+    function moveStreamsToSink(appName, sinkName) {
+        var list = appStreamsMap[appName] || [];
+        var cmds = [];
+        for (var i = 0; i < list.length; i++) {
+            cmds.push("pactl move-sink-input " + list[i].streamId + " " + sinkName);
+        }
+        if (cmds.length > 0) {
+            Quickshell.execDetached(["sh", "-c", cmds.join(" && ")]);
+        }
+    }
+
+    function moveStreamToSink(streamId, sinkName) {
+        Quickshell.execDetached(["pactl", "move-sink-input", String(streamId), sinkName]);
+    }
+
     Timer {
         id: globalVolTimer
         interval: 40
@@ -659,6 +674,12 @@ Item {
                                 horizontalAlignment: Text.AlignRight
                             }
 
+                            OutputDropdown {
+                                buttonLabel: "App"
+                                Layout.preferredWidth: 150
+                                onSinkSelected: audioTab.moveStreamsToSink(appGroupDelegate.delegateAppName, sinkName)
+                            }
+
                             // Whole-App Mute Toggle
                             Item {
                                 width: 24; height: 24
@@ -832,6 +853,12 @@ Item {
                                                 font.family: theme.uiFont
                                                 Layout.preferredWidth: 26
                                                 horizontalAlignment: Text.AlignRight
+                                            }
+
+                                            OutputDropdown {
+                                                buttonLabel: "Tab"
+                                                Layout.preferredWidth: 140
+                                                onSinkSelected: audioTab.moveStreamToSink(modelData.streamId, sinkName)
                                             }
 
                                             Item {
