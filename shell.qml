@@ -311,6 +311,7 @@ ShellRoot {
                 sourceComponent: shell.currentTab === "Home"      ? homeComp
                                : shell.currentTab === "Media"     ? mediaComp
                                : shell.currentTab === "Shelf"     ? shelfComp
+                               : shell.currentTab === "Notes"     ? notesComp
                                : shell.currentTab === "Calendar"  ? calendarComp
                                : shell.currentTab === "Clipboard" ? clipboardComp
                                : shell.currentTab === "Audio"     ? audioComp
