@@ -399,7 +399,8 @@ Item {
 
                 ListView {
                     visible: parent.todayReminders.length > 0
-                    anchors.fill: parent
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
                     spacing: 4
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds

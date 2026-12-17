@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Services.UPower
 
 Item {
     id: notchHeader
@@ -15,29 +16,29 @@ Item {
     SystemClock {
         id: headerClock
         enabled: true
-        precision: SystemClock.Seconds
+        precision: SystemClock.Minutes
     }
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 16
-        anchors.rightMargin: 16
-        spacing: 12
+        anchors.leftMargin: 12
+        anchors.rightMargin: 12
+        spacing: 8
 
-        // Left: icon + label tab strip
+        // Left: Compact icon + label tab strip for all 10 tabs
         Row {
             id: tabStrip
             Layout.alignment: Qt.AlignVCenter
-            spacing: 6
+            spacing: 3
 
             Repeater {
-                model: ["Home", "Media", "Shelf", "Notes", "Calendar"]
+                model: ["Home", "Media", "Shelf", "Notes", "Calendar", "Clipboard", "Audio", "Connect", "Power", "Notifs"]
                 Rectangle {
                     id: tabChip
                     readonly property bool isActive: shell.currentTab === modelData
-                    width: 68
+                    width: 56
                     height: 32
-                    radius: 10
+                    radius: 9
                     color: isActive ? theme.chipActiveBg : "transparent"
                     border.color: isActive ? Qt.rgba(0.66, 0.50, 0.98, 0.45) : "transparent"
                     border.width: 1
@@ -47,20 +48,25 @@ Item {
                         spacing: 1
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: modelData === "Home"  ? "\uf015"
-                                : modelData === "Media" ? "\uf001"
-                                : modelData === "Shelf" ? "\uf07c"
-                                : modelData === "Calendar" ? "\uf073"
-                                : "\uf02d"
+                            text: modelData === "Home"      ? "\uf015"
+                                : modelData === "Media"     ? "\uf001"
+                                : modelData === "Shelf"     ? "\uf07c"
+                                : modelData === "Notes"     ? "\uf02d"
+                                : modelData === "Calendar"  ? "\uf073"
+                                : modelData === "Clipboard" ? "\uf0ea"
+                                : modelData === "Audio"     ? "\uf1de"
+                                : modelData === "Connect"   ? "\uf1eb"
+                                : modelData === "Power"     ? "\uf0e7"
+                                : "\uf0f3"
                             color: tabChip.isActive ? theme.accent : theme.chipInactiveText
-                            font.pixelSize: 12
+                            font.pixelSize: 11
                             font.family: theme.iconFont
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: modelData
                             color: tabChip.isActive ? theme.accent : theme.chipInactiveText
-                            font.pixelSize: 10
+                            font.pixelSize: 9
                             font.bold: tabChip.isActive
                             font.family: theme.uiFont
                         }
@@ -77,15 +83,55 @@ Item {
 
         Item { Layout.fillWidth: true }
 
-        // Right: date/time + properly sized action pill
+        // Right: Live Battery Pill + Clock + Window Action Pill
         Row {
             id: rightRow
             Layout.alignment: Qt.AlignVCenter
-            spacing: 10
+            spacing: 8
+
+            // Clickable Battery Indicator Pill
+            Rectangle {
+                readonly property var bat: UPower.displayDevice
+                readonly property int pct: (bat && bat.isLaptopBattery) ? Math.round(bat.percentage * 100) : 100
+                readonly property bool chg: bat && bat.state === UPowerDeviceState.Charging
+                visible: bat !== null && bat.isLaptopBattery
+                anchors.verticalCenter: parent.verticalCenter
+                width: batRow.implicitWidth + 12
+                height: 26
+                radius: 13
+                color: chg ? theme.chipActiveBg : theme.darkPill
+                border.color: chg ? theme.accent : (pct <= 20 ? "#F87171" : theme.darkPillBorder)
+                border.width: 1
+
+                Row {
+                    id: batRow
+                    anchors.centerIn: parent
+                    spacing: 4
+                    Text {
+                        text: chg ? "\uf0e7" : "\uf240"
+                        color: chg ? theme.accent : (pct <= 20 ? "#F87171" : theme.textMuted)
+                        font.pixelSize: 10
+                        font.family: theme.iconFont
+                    }
+                    Text {
+                        text: pct + "%"
+                        color: theme.text
+                        font.pixelSize: 10
+                        font.bold: true
+                        font.family: theme.uiFont
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: shell.selectTab("Power")
+                }
+            }
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: Qt.formatDateTime(headerClock.date, "dddd, d MMMM · h:mm:ss AP")
+                text: Qt.formatDateTime(headerClock.date, "ddd d MMM · h:mm AP")
                 color: theme.textMuted
                 font.pixelSize: 11
                 font.family: theme.uiFont
@@ -94,8 +140,8 @@ Item {
             Rectangle {
                 id: actionPill
                 width: actionRow.implicitWidth + 8
-                height: 30
-                radius: 15
+                height: 28
+                radius: 14
                 color: theme.darkPill
                 border.color: theme.darkPillBorder
                 border.width: 1

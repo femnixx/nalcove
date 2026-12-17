@@ -308,11 +308,15 @@ ShellRoot {
                 anchors.bottom: parent.bottom
                 visible: shell.notchState === 2
                 active: shell.notchState === 2
-                sourceComponent: shell.currentTab === "Home"  ? homeComp
-                               : shell.currentTab === "Media" ? mediaComp
-                               : shell.currentTab === "Shelf" ? shelfComp
-                               : shell.currentTab === "Calendar" ? calendarComp
-                               : notesComp
+                sourceComponent: shell.currentTab === "Home"      ? homeComp
+                               : shell.currentTab === "Media"     ? mediaComp
+                               : shell.currentTab === "Shelf"     ? shelfComp
+                               : shell.currentTab === "Calendar"  ? calendarComp
+                               : shell.currentTab === "Clipboard" ? clipboardComp
+                               : shell.currentTab === "Audio"     ? audioComp
+                               : shell.currentTab === "Connect"   ? connectComp
+                               : shell.currentTab === "Power"     ? powerComp
+                               : notifsComp
             }
 
 
@@ -354,6 +358,22 @@ ShellRoot {
     Component {
         id: calendarComp
         CalendarTab { width: tabLoader.width; height: tabLoader.height }
+    }
+    Component {
+        id: clipboardComp
+        ClipboardTab { width: tabLoader.width; height: tabLoader.height }
+    }
+    Component {
+        id: audioComp
+        AudioTab { width: tabLoader.width; height: tabLoader.height }
+    }
+    Component {
+        id: connectComp
+        ConnectTab { width: tabLoader.width; height: tabLoader.height }
+    }
+    Component {
+        id: powerComp
+        PowerTab { width: tabLoader.width; height: tabLoader.height }
     }
 
     function peek() {
