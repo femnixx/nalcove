@@ -201,7 +201,7 @@ ShellRoot {
                   : theme.expandedW
             height: shell.notchState === 0 ? theme.pillH
                   : shell.notchState === 1 ? theme.peekH
-                  : theme.expandedH
+                  : theme.expandedH + (header.moreExpanded ? 38 : 0)
 
             Behavior on width { SpringAnimation { spring: theme.spring; damping: theme.damping; mass: theme.mass; epsilon: 0.5 } }
             Behavior on height { SpringAnimation { spring: theme.spring; damping: theme.damping; mass: theme.mass; epsilon: 0.5 } }
