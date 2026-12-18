@@ -230,10 +230,15 @@ Scope {
                                 border.width: 1
                                 clip: true
 
+                                MediaArtwork {
+                                    id: mediaArtwork
+                                    player: lockRoot.currentPlayer
+                                }
+
                                 Image {
                                     id: lockArt
                                     anchors.fill: parent
-                                    source: lockRoot.currentPlayer ? (lockRoot.currentPlayer.trackArtUrl || "") : ""
+                                    source: mediaArtwork.artworkSource
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
                                     visible: source.toString() !== "" && status !== Image.Error
@@ -242,7 +247,7 @@ Scope {
                                 Text {
                                     visible: !lockArt.visible
                                     anchors.centerIn: parent
-                                    text: "\uf001"
+                                    text: mediaArtwork.fallbackGlyph
                                     color: theme.accent
                                     font.pixelSize: 14
                                     font.family: theme.iconFont

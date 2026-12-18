@@ -230,10 +230,15 @@ Item {
             border.width: 1
             clip: true
 
+            MediaArtwork {
+                id: mediaArtwork
+                player: mediaTab.currentPlayer
+            }
+
             Image {
                 id: coverArt
                 anchors.fill: parent
-                source: mediaTab.currentPlayer ? (mediaTab.currentPlayer.trackArtUrl || "") : ""
+                source: mediaArtwork.artworkSource
                 asynchronous: true
                 cache: false
                 fillMode: Image.PreserveAspectCrop
@@ -243,7 +248,7 @@ Item {
             Text {
                 visible: !coverArt.visible
                 anchors.centerIn: parent
-                text: "\uf001"
+                text: mediaArtwork.fallbackGlyph
                 color: theme.accent
                 font.pixelSize: 40
                 font.family: theme.iconFont
