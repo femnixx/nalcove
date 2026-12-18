@@ -272,6 +272,17 @@ Item {
                             }
                         }
                     }
+
+                    Text {
+                        anchors.fill: parent
+                        visible: calendarTab.activeDayEvents.length === 0
+                        text: "No events."
+                        color: theme.textMuted
+                        font.pixelSize: 14
+                        font.family: theme.uiFont
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
                 }
             }
         }

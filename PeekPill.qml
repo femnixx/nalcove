@@ -41,19 +41,19 @@ Item {
         return days;
     }
 
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.leftMargin: 18
-        anchors.rightMargin: 18
-        anchors.topMargin: 10
-        anchors.bottomMargin: 14
-        spacing: 10
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 18
+            anchors.rightMargin: 18
+            anchors.topMargin: 10
+            anchors.bottomMargin: 14
+            spacing: 15
 
         // ---- Top Bar: Nook / Tray Pills + Expand Action Button ----
-        RowLayout {
-            Layout.fillWidth: true
-            height: 26
-            spacing: 6
+            RowLayout {
+                Layout.fillWidth: true
+                height: 26
+                spacing: 10
 
             Repeater {
                 model: [
@@ -161,12 +161,12 @@ Item {
             RowLayout {
                 Layout.preferredWidth: 235
                 Layout.fillHeight: true
-                spacing: 12
+                spacing: 18
 
                 Item {
                     Layout.preferredWidth: 82
                     Layout.preferredHeight: 82
-                    Layout.alignment: Qt.AlignTop
+                    Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
                     Layout.topMargin: 2
 
                     Rectangle {
@@ -224,19 +224,20 @@ Item {
                     Layout.fillHeight: true
                     spacing: 2
 
-                    Text {
-                        Layout.fillWidth: true
-                        text: peekPill.hasMedia
-                              ? (peekPill.currentPlayer.trackTitle || "Nothing Playing")
-                              : "Nothing Playing"
-                        color: "#FFFFFF"
-                        font.pixelSize: 13
-                        font.bold: true
-                        font.family: theme.uiFont
-                        wrapMode: Text.WordWrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                    }
+                        Text {
+                            Layout.fillWidth: true
+                            text: peekPill.hasMedia
+                                  ? (peekPill.currentPlayer.trackTitle || "Nothing Playing")
+                                  : "Nothing Playing"
+                            color: "#FFFFFF"
+                            font.pixelSize: 13
+                            font.bold: true
+                            font.family: theme.uiFont
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                            Layout.alignment: Qt.AlignHCenter
+                        }
 
                     Text {
                         Layout.fillWidth: true
@@ -302,11 +303,11 @@ Item {
                 }
             }
 
-            // RIGHT COLUMN: Top Date Strip Aligned to Album Title + Bottom Clickable Reminders
+            // RIGHT COLUMN: Top Date Strip Aligned to Album Art + Bottom Clickable Reminders
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: 8
+                spacing: 12
 
                 readonly property string todayKey: Qt.formatDate(clock.date, "yyyy-MM-dd")
                 readonly property var todayReminders: shell.calendarEvents[todayKey] || []
@@ -316,11 +317,11 @@ Item {
                     spacing: 8
 
                     Text {
-                        Layout.alignment: Qt.AlignBottom
-                        Layout.bottomMargin: 2
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 2
                         text: Qt.formatDate(clock.date, "MMM")
                         color: "#FFFFFF"
-                        font.pixelSize: 19
+                        font.pixelSize: 18
                         font.bold: true
                         font.family: theme.uiFont
                     }
@@ -368,17 +369,20 @@ Item {
                 Item {
                     visible: parent.todayReminders.length === 0
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
+                    Layout.preferredHeight: 20
+                    Layout.alignment: Qt.AlignHCenter
 
                     Row {
-                        anchors.centerIn: parent
+                        Layout.fillWidth: true
                         spacing: 6
+                        Layout.alignment: Qt.AlignHCenter
                         Text {
                             text: "\uf073"
                             color: "#6E6E76"
                             font.pixelSize: 11
                             font.family: theme.iconFont
                             anchors.verticalCenter: parent.verticalCenter
+                            Layout.alignment: Qt.AlignHCenter
                         }
                         Text {
                             text: "Nothing for today"
@@ -386,6 +390,7 @@ Item {
                             font.pixelSize: 11
                             font.family: theme.uiFont
                             anchors.verticalCenter: parent.verticalCenter
+                            Layout.alignment: Qt.AlignHCenter
                         }
                     }
                 }
