@@ -138,13 +138,18 @@ Item {
 
         var stamp = Qt.formatDateTime(new Date(), "yyyyMMdd-hhmmss");
         var outZip = Quickshell.env("HOME") + "/Downloads/NotchShelf-" + stamp + ".zip";
-        var quoted = [];
+        var qOut = outZip.replace(/'/g, "'\\''");
+
+        var cmds = ["mkdir -p \"$HOME/Downloads\""];
         for (var i = 0; i < paths.length; i++) {
-            quoted.push("'" + paths[i].replace(/'/g, "'\\''") + "'");
+            var p = paths[i];
+            var dir = parentDir(p).replace(/'/g, "'\\''");
+            var name = baseName(p).replace(/'/g, "'\\''");
+            cmds.push("(cd '" + dir + "' && zip -r '" + qOut + "' '" + name + "')");
         }
 
         zipProc.outPath = outZip;
-        zipProc.command = ["sh", "-c", "mkdir -p \"$HOME/Downloads\" && zip -j -r '" + outZip.replace(/'/g, "'\\''") + "' " + quoted.join(" ")];
+        zipProc.command = ["sh", "-c", cmds.join(" && ")];
         zipProc.running = true;
 
         zipSelectMode = false;
@@ -157,7 +162,7 @@ Item {
         running: false
         onExited: (code) => {
             if (code === 0 && outPath !== "") {
-                shell.addRawUris(["file://" + outZip]);
+                shell.addRawUris(["file://" + outPath]);
                 fileList.currentIndex = 0;
             }
         }

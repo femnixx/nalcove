@@ -49,6 +49,9 @@ Item {
                 sourcePopup.close();
             }
         }
+        function onPairedDeviceRevisionChanged() {
+            refreshBt();
+        }
     }
 
     // ---- Audio Sink & Source Scanner (Human-readable descriptions via pactl JSON) ----
@@ -620,25 +623,45 @@ Item {
                     Layout.fillHeight: true
                     color: theme.cardInner
                     radius: 13
-                    border.color: quickNotes.activeFocus ? theme.accent : theme.cardBorder
+                    border.color: theme.cardBorder
                     border.width: 1
-                    TextArea {
-                        id: quickNotes
+
+                    ListView {
+                        id: notesList
                         anchors.fill: parent
-                        anchors.margins: 10
-                        color: theme.text
-                        placeholderText: "Jot something down..."
-                        placeholderTextColor: theme.textDim
-                        font.pixelSize: 12
-                        font.family: theme.uiFont
-                        selectionColor: theme.accent
-                        selectedTextColor: "#050505"
-                        wrapMode: TextEdit.Wrap
-                        background: null
-                        activeFocusOnPress: true
-                        selectByMouse: true
-                        onPressed: forceActiveFocus()
-                        onTextChanged: notesSave.restart()
+                        anchors.margins: 8
+                        clip: true
+                        spacing: 6
+                        model: homeTab.cachedNoteItems
+                        delegate: Rectangle {
+                            width: notesList.width
+                            height: 32
+                            radius: 8
+                            color: "#1A1A1E"
+                            border.color: theme.cardBorder
+                            border.width: 1
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 8
+                                Rectangle {
+                                    width: 14; height: 14; radius: 7
+                                    color: modelData.done ? theme.accent : "transparent"
+                                    border.color: modelData.done ? theme.accent : theme.textMuted
+                                    border.width: 1
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.text
+                                    color: theme.text
+                                    font.pixelSize: 11
+                                    font.family: theme.uiFont
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -674,68 +697,121 @@ Item {
                         width: 20; height: 20; radius: 6
                         color: theme.controlBg
                         Text { anchors.centerIn: parent; text: "\uf021"; color: theme.accent; font.pixelSize: 10; font.family: theme.iconFont }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: homeTab.refreshBt() }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; enabled: shell.bluetoothPowered; onClicked: homeTab.refreshBt() }
+                        NumberAnimation on rotation {
+                            running: btScanProc.running
+                            loops: Animation.Infinite
+                            from: 0; to: -360; duration: 1000
+                        }
                     }
                     Rectangle {
                         width: 20; height: 20; radius: 6
                         color: theme.controlBg
                         Text { anchors.centerIn: parent; text: "\uf013"; color: theme.textMuted; font.pixelSize: 10; font.family: theme.iconFont }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: exec("blueman-manager", []) }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; enabled: shell.bluetoothPowered; onClicked: exec("blueman-manager", []) }
                     }
                 }
 
-                ListView {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    clip: true
-                    spacing: 5
-                    model: btModel
-                    delegate: Rectangle {
-                        width: ListView.view.width
-                        height: 36
-                        radius: 9
-                        color: model.connected ? theme.chipActiveBg : theme.cardInner
-                        border.color: model.connected ? Qt.rgba(0.66, 0.50, 0.98, 0.4) : theme.cardBorder
-                        border.width: 1
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 8
-                            spacing: 6
-                            Text {
-                                text: "\uf294"
-                                color: model.connected ? theme.accent : theme.textMuted
-                                font.pixelSize: 11
-                                font.family: theme.iconFont
-                            }
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 0
+                    Layout.alignment: Qt.AlignTop
+                    spacing: 6
+
+                    // Paired devices section
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: shell.bluetoothPowered && btModel.count > 0
+                        Text {
+                            text: "PAIRED (" + btModel.count + ")"
+                            color: theme.textMuted
+                            font.pixelSize: 9
+                            font.bold: true
+                            font.family: theme.uiFont
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+                    ListView {
+                        Layout.fillWidth: true
+                        visible: shell.bluetoothPowered && btModel.count > 0
+                        clip: true
+                        spacing: 4
+                        implicitHeight: Math.min(32 * btModel.count, 110)
+                        model: btModel
+                        delegate: Rectangle {
+                            width: ListView.view.width
+                            height: 32
+                            radius: 7
+                            color: model.connected ? theme.chipActiveBg : theme.cardInner
+                            border.color: model.connected ? Qt.rgba(0.66, 0.50, 0.98, 0.4) : theme.cardBorder
+                            border.width: 1
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                spacing: 6
                                 Text {
-                                    Layout.fillWidth: true
-                                    text: model.devName
-                                    color: theme.text
+                                    text: "\uf294"
+                                    color: model.connected ? theme.accent : theme.textMuted
                                     font.pixelSize: 11
-                                    font.bold: true
-                                    font.family: theme.uiFont
-                                    elide: Text.ElideRight
+                                    font.family: theme.iconFont
                                 }
-                                Text {
-                                    text: model.connected ? "Connected" : "Not connected"
-                                    color: model.connected ? theme.accent : theme.textDim
-                                    font.pixelSize: 9
-                                    font.family: theme.uiFont
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 0
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: model.devName
+                                        color: theme.text
+                                        font.pixelSize: 10
+                                        font.bold: true
+                                        font.family: theme.uiFont
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        text: model.connected ? ("Connected · " + model.battery + "%") : "Not connected"
+                                        color: model.connected ? theme.accent : theme.textDim
+                                        font.pixelSize: 8
+                                        font.family: theme.uiFont
+                                    }
+                                }
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                enabled: shell.bluetoothPowered
+                                onClicked: {
+                                    var action = model.connected ? "disconnect" : "connect";
+                                    exec("sh", ["-c", "bluetoothctl " + action + " " + model.mac]);
+                                    btModel.setProperty(index, "connected", !model.connected);
                                 }
                             }
                         }
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                var action = model.connected ? "disconnect" : "connect";
-                                exec("sh", ["-c", "bluetoothctl " + action + " " + model.mac]);
-                                btModel.setProperty(index, "connected", !model.connected);
-                            }
+                    }
+
+                    Item {
+                        visible: shell.bluetoothPowered && btModel.count === 0
+                        Layout.fillWidth: true
+                        implicitHeight: 60
+                        Text {
+                            anchors.centerIn: parent
+                            text: "No Bluetooth devices"
+                            color: theme.textDim
+                            font.pixelSize: 11
+                            font.family: theme.uiFont
+                        }
+                    }
+
+                    Item {
+                        visible: !shell.bluetoothPowered
+                        Layout.fillWidth: true
+                        implicitHeight: 60
+                        Text {
+                            anchors.centerIn: parent
+                            text: "Bluetooth off"
+                            color: theme.textDim
+                            font.pixelSize: 11
+                            font.bold: true
+                            font.family: theme.uiFont
                         }
                     }
                 }
@@ -915,17 +991,31 @@ Item {
     }
 
     ListModel { id: btModel }
+    ListModel { id: btAvailModel }
+    property string btSection: ""
 
     Process {
         id: btScanProc
         running: true
-        command: ["sh", "-c", "bluetoothctl devices Paired | while read -r _ mac name; do conn=$(bluetoothctl info \"$mac\" | grep -q 'Connected: yes' && echo 1 || echo 0); printf '%s|%s|%s\\n' \"$mac\" \"$conn\" \"$name\"; done"]
+        command: ["sh", "-c",
+            "printf 'PAIRED\\n'; bluetoothctl devices Paired | while read -r _ mac name; do " +
+            "conn=$(bluetoothctl info \"$mac\" | grep -q 'Connected: yes' && echo 1 || echo 0); " +
+            "bat=$(bluetoothctl info \"$mac\" | sed -n 's/.*Battery Percentage:.*(\\([0-9]*\\)).*/\\1/p' | head -n1); " +
+            "printf '%s|%s|%s|%s\\n' \"$mac\" \"$conn\" \"$name\" \"$bat\"; done; " +
+            "printf 'AVAILABLE\\n'; bluetoothctl devices | while read -r _ mac name; do " +
+            "printf '%s|%s\\n' \"$mac\" \"$name\"; done"
+        ]
         stdout: SplitParser {
             splitMarker: "\n"
             onRead: (line) => {
+                if (line === "PAIRED") { btSection = "PAIRED"; return; }
+                if (line === "AVAILABLE") { btSection = "AVAILABLE"; return; }
                 var p = line.split("|");
-                if (p.length >= 3) {
-                    btModel.append({ mac: p[0], connected: p[1] === "1", devName: p[2] });
+                if (btSection === "PAIRED" && p.length >= 4) {
+                    var bat = parseInt(p[3], 10);
+                    btModel.append({ mac: p[0], connected: p[1] === "1", devName: p[2], battery: isNaN(bat) ? -1 : bat });
+                } else if (btSection === "AVAILABLE" && p.length >= 2) {
+                    btAvailModel.append({ mac: p[0], devName: p[1] });
                 }
             }
         }
@@ -933,22 +1023,39 @@ Item {
 
     function refreshBt() {
         btModel.clear();
+        btAvailModel.clear();
+        btSection = "";
         btScanProc.running = true;
     }
+
+    property var cachedNoteItems: []
 
     FileView {
         id: sharedNotesFile
         path: theme.notesPath
         blockWrites: false
         onLoaded: {
-            if (quickNotes.text !== text()) quickNotes.text = text();
-        }
-    }
+            var raw = text().trim();
+            var parsedArr = [];
 
-    Timer {
-        id: notesSave
-        interval: 600
-        repeat: false
-        onTriggered: sharedNotesFile.setText(quickNotes.text)
+            if (raw !== "") {
+                try {
+                    var arr = JSON.parse(raw);
+                    if (Array.isArray(arr)) {
+                        parsedArr = arr;
+                    }
+                } catch (e) {
+                    var lines = raw.split(/\r?\n/);
+                    for (var i = 0; i < lines.length; i++) {
+                        var t = lines[i].trim();
+                        if (t !== "") {
+                            parsedArr.push({ id: String(Date.now() + i), text: t, done: false });
+                        }
+                    }
+                }
+            }
+
+            homeTab.cachedNoteItems = parsedArr;
+        }
     }
 }

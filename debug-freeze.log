@@ -1,0 +1,373 @@
+[34m DEBUG[97m quickshell.logging[0m: Created memfd 3 for early logs.
+[34m DEBUG[97m quickshell.logging[0m: Created memfd 4 for early detailed logs.
+[34m DEBUG[97m quickshell.logging[0m: Logger initialized.
+[33m  WARN[0m: [31mQuickshell was built against Qt 6.12.0 but the system has updated to Qt 6.12.1 without rebuilding the package. This is likely to cause crashes, so the quickshell package must be rebuilt.
+
+[32m  INFO[0m: Launching config: "/home/arch3/projects/notch-niri/shell.qml"
+[32m  INFO[0m: Shell ID: "658e4545b0a04020d50f0ab313953fba" Path ID "658e4545b0a04020d50f0ab313953fba"
+[34m DEBUG[97m quickshell.crashhandler[0m: Starting crash handler...
+[34m DEBUG[97m quickshell.crashhandler[0m: Created memfd 5 for holding possible stack traces.
+[32m  INFO[97m quickshell.crashhandler[0m: Crash handler initialized.
+[34m DEBUG[97m quickshell.crashhandler[0m: Stored instance info in memfd 8
+[34m DEBUG[97m quickshell.paths[0m: Initialized base runtime path: "/run/user/1000/quickshell"
+[34m DEBUG[97m quickshell.paths[0m: Initialized instance runtime path: "/run/user/1000/quickshell/by-id/ei111kvj7qt"
+[34m DEBUG[97m quickshell.paths[0m: Initialized runtime path: "/run/user/1000/quickshell/by-shell/658e4545b0a04020d50f0ab313953fba"
+[34m DEBUG[97m quickshell.paths[0m: Created shellid symlink "/run/user/1000/quickshell/by-shell/658e4545b0a04020d50f0ab313953fba/ei111kvj7qt" to instance runtime path "/run/user/1000/quickshell/by-id/ei111kvj7qt"
+[34m DEBUG[97m quickshell.paths[0m: Created PID symlink "/run/user/1000/quickshell/by-pid/1728230" to instance runtime path "/run/user/1000/quickshell/by-id/ei111kvj7qt"
+[34m DEBUG[97m quickshell.paths[0m: Created path symlink "/run/user/1000/quickshell/by-path/658e4545b0a04020d50f0ab313953fba" to shell runtime path "/run/user/1000/quickshell/by-shell/658e4545b0a04020d50f0ab313953fba"
+[34m DEBUG[97m quickshell.logging[0m: Moving logger to dedicated thread...
+[34m DEBUG[97m quickshell.logging[0m: Logger thread initialized.
+[34m DEBUG[97m quickshell.logging[0m: Starting filesystem logging...
+[32m  INFO[0m: Saving logs to "/run/user/1000/quickshell/by-id/ei111kvj7qt/log.qslog"
+[32m  INFO[97m quickshell.logging[0m: Saving detailed logs to "/run/user/1000/quickshell/by-id/ei111kvj7qt/log.log"
+[34m DEBUG[97m quickshell.logging[0m: Copying memfd logs to log file...
+[34m DEBUG[97m quickshell.logging[0m: Switched logging to disk logs.
+[34m DEBUG[97m quickshell.logging[0m: Switched threaded logger to queued event loop connection.
+[32m  INFO[97m quickshell.wayland.safederef[0m: Installed wl_proxy_get_listener hook.
+[32m  INFO[97m quickshell.ipc[0m: Started IPC server on path "/run/user/1000/quickshell/by-id/ei111kvj7qt/ipc.sock"
+[34m DEBUG[97m quickshell.paths[0m: Created instance lock at "/run/user/1000/quickshell/by-id/ei111kvj7qt/instance.lock"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/shell.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Found imports QList("./")
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning directory "/home/arch3/projects/notch-niri"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/AudioTab.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/CalendarTab.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/ClipboardTab.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/ConnectTab.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/GlossySlider.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/HomeTab.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/LivePill.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/MediaTab.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/NotchShape.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/NotchXHeader.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/NotesTab.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/NotifsTab.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/OutputDropdown.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/PeekPill.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/PowerTab.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/Scrubber.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/ShelfTab.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Scanning qml file "/home/arch3/projects/notch-niri/Theme.qml"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Synthesizing qmldir for directory "/home/arch3/projects/notch-niri"
+[34m DEBUG[97m quickshell.qmlscanner[0m: Synthesized qmldir for "/home/arch3/projects/notch-niri" 
+module qs
+AudioTab 1.0 AudioTab.qml
+CalendarTab 1.0 CalendarTab.qml
+ClipboardTab 1.0 ClipboardTab.qml
+ConnectTab 1.0 ConnectTab.qml
+GlossySlider 1.0 GlossySlider.qml
+HomeTab 1.0 HomeTab.qml
+LivePill 1.0 LivePill.qml
+MediaTab 1.0 MediaTab.qml
+NotchShape 1.0 NotchShape.qml
+NotchXHeader 1.0 NotchXHeader.qml
+NotesTab 1.0 NotesTab.qml
+NotifsTab 1.0 NotifsTab.qml
+OutputDropdown 1.0 OutputDropdown.qml
+PeekPill 1.0 PeekPill.qml
+PowerTab 1.0 PowerTab.qml
+Scrubber 1.0 Scrubber.qml
+ShelfTab 1.0 ShelfTab.qml
+Theme 1.0 Theme.qml
+
+[34m DEBUG[97m quickshell.paths[0m: Initialized runtime vfs path: "/run/user/1000/quickshell/vfs/658e4545b0a04020d50f0ab313953fba"
+[32m  INFO[97m quickshell.tooling[0m: Acquired tooling support lock
+[32m  INFO[97m quickshell.tooling[0m: Not enabling QML tooling support, qmlls.ini is missing at path "/home/arch3/projects/notch-niri/.qmlls.ini"
+[34m DEBUG[97m qt.scenegraph.general[0m: threaded render loop
+[34m DEBUG[97m qt.scenegraph.general[0m: Using sg animation driver
+[34m DEBUG[97m qt.scenegraph.general[0m: Animation Driver: using vsync: 8.33 ms
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/shell.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/shell.qml") to QUrl("file:///home/arch3/projects/notch-niri/shell.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/qmldir" contains "module qs\nAudioTab 1.0 AudioTab.qml\nCalendarTab 1.0 CalendarTab.qml\nClipboardTab 1.0 ClipboardTab.qml\nConnectTab 1.0 ConnectTab.qml\nGlossySlider 1.0 GlossySlider.qml\nHomeTab 1.0 HomeTab.qml\nLivePill 1.0 LivePill.qml\nMediaTab 1.0 MediaTab.qml\nNotchShape 1.0 NotchShape.qml\nNotchXHeader 1.0 NotchXHeader.qml\nNotesTab 1.0 NotesTab.qml\nNotifsTab 1.0 NotifsTab.qml\nOutputDropdown 1.0 OutputDropdown.qml\nPeekPill 1.0 PeekPill.qml\nPowerTab 1.0 PowerTab.qml\nScrubber 1.0 Scrubber.qml\nShelfTab 1.0 ShelfTab.qml\nTheme 1.0 Theme.qml\n"
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/Quickshell/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/Quickshell/_Window/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/Quickshell/_WaylandOverlay/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/Quickshell/Wayland/_WlrLayerShell/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/Quickshell/Services/Mpris/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/Quickshell/Services/Pipewire/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/Quickshell/Io/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/QtQuick/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/QtQml/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/QML/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/QtQml/Models/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/QtQml/WorkerScript/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/NotifsTab.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/NotifsTab.qml") to QUrl("file:///home/arch3/projects/notch-niri/NotifsTab.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/QtQuick/Layouts/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/Quickshell/Services/Notifications/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/CalendarTab.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/CalendarTab.qml") to QUrl("file:///home/arch3/projects/notch-niri/CalendarTab.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/QtQuick/Controls/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/QtQuick/Controls/Fusion/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/QtQuick/Controls/Basic/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/QtQuick/Templates/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/ShelfTab.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/ShelfTab.qml") to QUrl("file:///home/arch3/projects/notch-niri/ShelfTab.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/AudioTab.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/AudioTab.qml") to QUrl("file:///home/arch3/projects/notch-niri/AudioTab.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/QtQuick/Shapes/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/QtQuick/Controls/impl/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/QtQuick/Controls/Fusion/impl/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/OutputDropdown.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/OutputDropdown.qml") to QUrl("file:///home/arch3/projects/notch-niri/OutputDropdown.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/LivePill.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/LivePill.qml") to QUrl("file:///home/arch3/projects/notch-niri/LivePill.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/PeekPill.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/PeekPill.qml") to QUrl("file:///home/arch3/projects/notch-niri/PeekPill.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/NotesTab.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/NotesTab.qml") to QUrl("file:///home/arch3/projects/notch-niri/NotesTab.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/ClipboardTab.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/ClipboardTab.qml") to QUrl("file:///home/arch3/projects/notch-niri/ClipboardTab.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/NotchShape.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/NotchShape.qml") to QUrl("file:///home/arch3/projects/notch-niri/NotchShape.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/MediaTab.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/MediaTab.qml") to QUrl("file:///home/arch3/projects/notch-niri/MediaTab.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/PowerTab.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/PowerTab.qml") to QUrl("file:///home/arch3/projects/notch-niri/PowerTab.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/Quickshell/Services/UPower/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/NotchXHeader.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/NotchXHeader.qml") to QUrl("file:///home/arch3/projects/notch-niri/NotchXHeader.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/HomeTab.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/HomeTab.qml") to QUrl("file:///home/arch3/projects/notch-niri/HomeTab.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Blackholed import URL QUrl("qs:@/QtQuick/Window/qmldir")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/Theme.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/Theme.qml") to QUrl("file:///home/arch3/projects/notch-niri/Theme.qml")
+[34m DEBUG[97m quickshell.interceptor[0m: Got intercept for "/home/arch3/projects/notch-niri/ConnectTab.qml" contains ""
+[34m DEBUG[97m quickshell.interceptor[0m: Passing through intercept QUrl("qs:@/qs/ConnectTab.qml") to QUrl("file:///home/arch3/projects/notch-niri/ConnectTab.qml")
+[34m DEBUG[97m quickshell.service.upower[0m: Starting UPower Service
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updating all properties of org.freedesktop.UPower/org/freedesktop/UPower/org.freedesktop.UPower via GetAll
+[34m DEBUG[97m quickshell.service.mpris.watcher[0m: Starting MprisWatcher
+[34m DEBUG[97m quickshell.service.mpris.watcher[0m: Found Mpris service org.mpris.MediaPlayer2.firefox.instance_1_50
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updating all properties of org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2 via GetAll
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updating all properties of org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player via GetAll
+[34m DEBUG[97m quickshell.service.mpris.watcher[0m: Registered MprisPlayer "org.mpris.MediaPlayer2.firefox.instance_1_50"
+[34m DEBUG[97m quickshell.io.fileview[0m: Starting async load for FileView_QMLTYPE_27(0x7fbb2d7e2c00) of "/home/arch3/.local/share/glossy-notch-events.json"
+[34m DEBUG[97m quickshell.io.fileview[0m: Starting async load for FileView_QMLTYPE_27(0x7fbb2d627200) of "/home/arch3/.config/notch-niri/shelf.json"
+[34m DEBUG[97m quickshell.paths[0m: Initialized data path: "/home/arch3/.local/share/quickshell/by-shell/658e4545b0a04020d50f0ab313953fba"
+[34m DEBUG[97m quickshell.io.fileview[0m: Reader started for "/home/arch3/.local/share/glossy-notch-events.json"
+[34m DEBUG[97m quickshell.io.fileview[0m: Reader started for "/home/arch3/.config/notch-niri/shelf.json"
+[34m DEBUG[97m qml[0m: [notch-shelf] loadShelf: count=0 path=/home/arch3/.config/notch-niri/shelf.json
+[34m DEBUG[97m quickshell.interceptor[0m: Rewrote intercept QUrl("qs:@/qs/inline") to QUrl("file:///home/arch3/projects/notch-niri/inline")
+[34m DEBUG[97m quickshell.incubator[0m: Incubation mode changed: render loop driven
+[34m DEBUG[97m quickshell.ipchandler[0m: Created new IPC handler registry 0x7fbb101d94d0 for EngineGeneration(0x7fbb2d69ff00)
+[34m DEBUG[97m quickshell.ipchandler[0m: Registered qs::io::ipc::IpcHandler_QML_77(0x7fbb2d6a1400) to registry qs::io::ipc::IpcHandlerRegistry(0x7fbb101d94c0)
+[32m  INFO[0m: Configuration Loaded
+[34m DEBUG[97m quickshell.dbus.properties[0m: Received GetAll property set for org.freedesktop.UPower/org/freedesktop/UPower/org.freedesktop.UPower
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "DaemonVersion" for "org.freedesktop.UPower/org/freedesktop/UPower/org.freedesktop.UPower"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "LidIsClosed" for "org.freedesktop.UPower/org/freedesktop/UPower/org.freedesktop.UPower"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "LidIsPresent" for "org.freedesktop.UPower/org/freedesktop/UPower/org.freedesktop.UPower"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/org.freedesktop.UPower:OnBattery to false 
+[34m DEBUG[97m quickshell.service.upower[0m: UPower default device registered at "/org/freedesktop/UPower/devices/DisplayDevice"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updating all properties of org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device via GetAll
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updating all properties of org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device via GetAll
+[34m DEBUG[97m quickshell.service.upower[0m: Registered UPowerDevice "/org/freedesktop/UPower/devices/battery_BAT1"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updating all properties of org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device via GetAll
+[34m DEBUG[97m quickshell.service.upower[0m: Registered UPowerDevice "/org/freedesktop/UPower/devices/line_power_ADP1"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updating all properties of org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device via GetAll
+[34m DEBUG[97m quickshell.service.upower[0m: Registered UPowerDevice "/org/freedesktop/UPower/devices/mouse_hidpp_battery_0"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Received GetAll property set for org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2:CanQuit to false 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2:CanRaise to true 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2:DesktopEntry to "waterfox" 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "HasTrackList" for "org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2:Identity to "BrowserWorks waterfox" 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2:SupportedMimeTypes to QList() 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2:SupportedUriSchemes to QList() 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Received GetAll property set for org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:CanControl to true 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:CanGoNext to true 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:CanGoPrevious to true 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:CanPause to true 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:CanPlay to true 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:CanSeek to true 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updating property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:Position
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:Metadata to QMap(("mpris:artUrl", QVariant(QString, "file:///home/arch3/.waterfox/firefox-mpris/6872_459.png"))("mpris:length", QVariant(qlonglong, 192000000))("mpris:trackid", QVariant(QDBusObjectPath, QDBusObjectPath("/org/mpris/MediaPlayer2/firefox")))("xesam:album", QVariant(QString, ""))("xesam:artist", QVariant(QStringList, QList("BlushCrunch Studio")))("xesam:title", QVariant(QString, "Finishing the Work 💉📋 Lofi Remix| Dandy's World Official Song"))("xesam:url", QVariant(QString, "https://www.youtube.com/watch?v=8vqDbqTEEIw&list=RD8vqDbqTEEIw&start_radio=1"))) 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updating property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:Position
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updating property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:Position
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updating property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:Metadata
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:PlaybackStatus to qs::service::mpris::MprisPlaybackState::Paused 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:Position to 119000000 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:Rate to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:Volume to 1 
+[33m  WARN[97m scene[0m: QML FileView at @shell.qml[39:5]: Read of /home/arch3/.local/share/glossy-notch-events.json failed: File does not exist.
+[34m DEBUG[97m quickshell.io.fileview[0m: Async operation finished for FileView_QMLTYPE_27(0x7fbb2d7e2c00)
+[34m DEBUG[97m quickshell.io.fileview[0m: Async operation finished for FileView_QMLTYPE_27(0x7fbb2d627200)
+[34m DEBUG[97m qt.scenegraph.general[0m: Animation Driver: using vsync: 8.33 ms
+[34m DEBUG[97m qt.scenegraph.general[0m: Creating QRhi with backend OpenGL for window 0x7fbb101d8b90 (wflags 0x1)
+  Graphics API debug/validation layers: 0
+  Debug markers: 0
+  Timestamps: 0
+  Prefer software device: 0
+  Shader/pipeline cache collection: 1
+[34m DEBUG[97m qt.scenegraph.general[0m: Created QRhi 0x7fbb01a0c008 for window 0x7fbb101d8b90
+[34m DEBUG[97m qt.scenegraph.general[0m: Attempting to seed pipeline cache for QRhi 0x7fbb01a0c008 from '/home/arch3/.cache/quickshell/qtpipelinecache-x86_64-little_endian-lp64/qqpc_opengl'
+[34m DEBUG[97m qt.scenegraph.general[0m: MSAA sample count for the swapchain is 1. Alpha channel requested = yes.
+[34m DEBUG[97m qt.scenegraph.general[0m: rhi texture atlas dimensions: 2048x512
+[34m DEBUG[97m quickshell.dbus.properties[0m: Received GetAll property set for org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "BatteryLevel" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device:Capacity to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "CapacityLevel" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeCycles" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeEndThreshold" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeStartThreshold" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeThresholdEnabled" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeThresholdSettingsSupported" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeThresholdSupported" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device:Energy to 58.6568 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "EnergyEmpty" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device:EnergyFull to 67.64 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "EnergyFullDesign" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device:EnergyRate to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "HasHistory" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "HasStatistics" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device:IconName to "battery-full-charging-symbolic" 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device:IsPresent to true 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "IsRechargeable" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Luminosity" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device:Model to "" 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device:NativePath to "" 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Online" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device:Percentage to 0.87 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device:PowerSupply to true 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Serial" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device:State to qs::service::upower::UPowerDeviceState::PendingCharge 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Technology" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Temperature" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device:TimeToEmpty to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device:TimeToFull to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device:Type to qs::service::upower::UPowerDeviceType::Battery 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "UpdateTime" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Vendor" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Voltage" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "VoltageMaxDesign" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "VoltageMinDesign" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "WarningLevel" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/DisplayDevice/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.service.upower.device[0m: UPowerDevice "/org/freedesktop/UPower/devices/DisplayDevice" ready.
+[34m DEBUG[97m quickshell.dbus.properties[0m: Received GetAll property set for org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "BatteryLevel" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device:Capacity to 71.2 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "CapacityLevel" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeCycles" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeEndThreshold" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeStartThreshold" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeThresholdEnabled" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeThresholdSettingsSupported" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeThresholdSupported" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device:Energy to 58.6568 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "EnergyEmpty" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device:EnergyFull to 67.64 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "EnergyFullDesign" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device:EnergyRate to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "HasHistory" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "HasStatistics" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device:IconName to "battery-full-charging-symbolic" 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device:IsPresent to true 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "IsRechargeable" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Luminosity" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device:Model to "BIF0_9" 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device:NativePath to "BAT1" 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Online" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device:Percentage to 0.87 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device:PowerSupply to true 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Serial" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device:State to qs::service::upower::UPowerDeviceState::PendingCharge 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Technology" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Temperature" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device:TimeToEmpty to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device:TimeToFull to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device:Type to qs::service::upower::UPowerDeviceType::Battery 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "UpdateTime" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Vendor" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Voltage" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "VoltageMaxDesign" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "VoltageMinDesign" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "WarningLevel" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/battery_BAT1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.service.upower.device[0m: UPowerDevice "/org/freedesktop/UPower/devices/battery_BAT1" ready.
+[34m DEBUG[97m quickshell.dbus.properties[0m: Received GetAll property set for org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "BatteryLevel" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device:Capacity to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "CapacityLevel" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeCycles" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeEndThreshold" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeStartThreshold" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeThresholdEnabled" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeThresholdSettingsSupported" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeThresholdSupported" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device:Energy to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "EnergyEmpty" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device:EnergyFull to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "EnergyFullDesign" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device:EnergyRate to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "HasHistory" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "HasStatistics" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device:IconName to "ac-adapter-symbolic" 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device:IsPresent to false 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "IsRechargeable" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Luminosity" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device:Model to "" 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device:NativePath to "ADP1" 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Online" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device:Percentage to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device:PowerSupply to true 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Serial" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device:State to qs::service::upower::UPowerDeviceState::Unknown 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Technology" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Temperature" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device:TimeToEmpty to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device:TimeToFull to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device:Type to qs::service::upower::UPowerDeviceType::LinePower 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "UpdateTime" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Vendor" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Voltage" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "VoltageMaxDesign" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "VoltageMinDesign" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "WarningLevel" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/line_power_ADP1/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.service.upower.device[0m: UPowerDevice "/org/freedesktop/UPower/devices/line_power_ADP1" ready.
+[34m DEBUG[97m quickshell.dbus.properties[0m: Received GetAll property set for org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "BatteryLevel" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device:Capacity to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "CapacityLevel" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeCycles" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeEndThreshold" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeStartThreshold" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeThresholdEnabled" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeThresholdSettingsSupported" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "ChargeThresholdSupported" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device:Energy to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "EnergyEmpty" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device:EnergyFull to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "EnergyFullDesign" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device:EnergyRate to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "HasHistory" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "HasStatistics" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device:IconName to "battery-full-charged-symbolic" 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device:IsPresent to true 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "IsRechargeable" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Luminosity" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device:Model to "Logitech G304" 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device:NativePath to "hidpp_battery_0" 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Online" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device:Percentage to 1 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device:PowerSupply to false 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Serial" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device:State to qs::service::upower::UPowerDeviceState::FullyCharged 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Technology" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Temperature" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device:TimeToEmpty to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device:TimeToFull to 0 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device:Type to qs::service::upower::UPowerDeviceType::Mouse 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "UpdateTime" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Vendor" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "Voltage" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "VoltageMaxDesign" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "VoltageMinDesign" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.dbus.properties[0m: Ignoring untracked property update "WarningLevel" for "org.freedesktop.UPower/org/freedesktop/UPower/devices/mouse_hidpp_battery_0/org.freedesktop.UPower.Device"
+[34m DEBUG[97m quickshell.service.upower.device[0m: UPowerDevice "/org/freedesktop/UPower/devices/mouse_hidpp_battery_0" ready.
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:Position to 119000000 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:Position to 119000000 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:Position to 119000000 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:Metadata to QMap(("mpris:artUrl", QVariant(QString, "file:///home/arch3/.waterfox/firefox-mpris/6872_459.png"))("mpris:length", QVariant(qlonglong, 192000000))("mpris:trackid", QVariant(QDBusObjectPath, QDBusObjectPath("/org/mpris/MediaPlayer2/firefox")))("xesam:album", QVariant(QString, ""))("xesam:artist", QVariant(QStringList, QList("BlushCrunch Studio")))("xesam:title", QVariant(QString, "Finishing the Work 💉📋 Lofi Remix| Dandy's World Official Song"))("xesam:url", QVariant(QString, "https://www.youtube.com/watch?v=8vqDbqTEEIw&list=RD8vqDbqTEEIw&start_radio=1"))) 
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updating property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:Position
+[34m DEBUG[97m quickshell.dbus.properties[0m: Updated property org.mpris.MediaPlayer2.firefox.instance_1_50/org/mpris/MediaPlayer2/org.mpris.MediaPlayer2.Player:Position to 119000000 
+[34m DEBUG[97m quickshell.io.fileview[0m: Starting async load for FileView_QMLTYPE_27(0x7fbb101b2a00) of "/home/arch3/.local/share/quickshell/by-shell/658e4545b0a04020d50f0ab313953fba/glossy-notch-notes.txt"
+[34m DEBUG[97m quickshell.io.fileview[0m: Reader started for "/home/arch3/.local/share/quickshell/by-shell/658e4545b0a04020d50f0ab313953fba/glossy-notch-notes.txt"
+[34m DEBUG[97m quickshell.interceptor[0m: Rewrote intercept QUrl("qs:@/qs/inline") to QUrl("file:///home/arch3/projects/notch-niri/inline")

@@ -13,22 +13,13 @@ Item {
 
     property real pendingVol: -1
     property real displayPos: 0
-    readonly property var rates: [1.0, 1.25, 1.5, 2.0, 0.75]
-    property int rateIdx: 0
 
     property string lastFetchedKey: ""
     property string lyricsStatus: "No synced lyrics"
     property bool hasSyncedTimestamps: false
     property int activeLyricIdx: -1
 
-    readonly property var currentPlayer: {
-        var list = Mpris.players.values;
-        if (!list || list.length === 0) return null;
-        for (var i = 0; i < list.length; i++) {
-            if (list[i].isPlaying) return list[i];
-        }
-        return list[0];
-    }
+    readonly property var currentPlayer: shell.activeMediaPlayer
 
     readonly property bool isPlaying: currentPlayer !== null && currentPlayer.isPlaying
     readonly property real trackLen: (currentPlayer && currentPlayer.length > 0) ? currentPlayer.length : 0
@@ -530,42 +521,6 @@ Item {
                     }
                 }
 
-                Rectangle {
-                    width: 48
-                    height: 24
-                    radius: 8
-                    color: theme.controlBg
-                    border.color: theme.rimLight
-                    border.width: 1
-                    Row {
-                        anchors.centerIn: parent
-                        spacing: 4
-                        Text {
-                            text: mediaTab.rates[mediaTab.rateIdx] + "x"
-                            color: theme.text
-                            font.pixelSize: 10
-                            font.bold: true
-                            font.family: theme.uiFont
-                        }
-                        Text {
-                            text: "\uf078"
-                            color: theme.textMuted
-                            font.pixelSize: 8
-                            font.family: theme.iconFont
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            mediaTab.rateIdx = (mediaTab.rateIdx + 1) % mediaTab.rates.length;
-                            if (mediaTab.currentPlayer) {
-                                mediaTab.currentPlayer.rate = mediaTab.rates[mediaTab.rateIdx];
-                            }
-                        }
-                    }
-                }
             }
 
             Item { Layout.fillHeight: true }

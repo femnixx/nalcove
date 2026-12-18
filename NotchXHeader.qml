@@ -12,6 +12,7 @@ Item {
     property bool moreExpanded: true
     property int sysBatPct: -1
     property bool sysBatCharging: false
+    property bool sysAcOnline: false
 
     readonly property real btnSize: 24
 
@@ -20,10 +21,11 @@ Item {
                                 ? Math.round(uBat.percentage * 100)
                                 : sysBatPct
     readonly property bool batCharging: (uBat && uBat.state === UPowerDeviceState.Charging) || sysBatCharging
+    readonly property bool onAc: batCharging || sysAcOnline || (uBat && uBat.state === UPowerDeviceState.FullyCharged)
     readonly property bool hasBattery: batPct >= 0
 
     width: parent.width
-    implicitHeight: moreExpanded ? 90 : 44
+    implicitHeight: moreExpanded ? 68 : 38
     height: implicitHeight
 
     SystemClock {
@@ -51,6 +53,32 @@ Item {
         }
     }
 
+    // AC online detection so the pill turns green whenever on AC (e.g. held at charge limit)
+    Process {
+        id: acProc
+        running: true
+        command: ["sh", "-c", "for f in /sys/class/power_supply/AC*/online /sys/class/power_supply/ACAD/online; do [ -f \"$f\" ] && cat \"$f\" && break; done; echo 0"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var v = parseInt(text.trim(), 10);
+                if (!isNaN(v)) notchHeader.sysAcOnline = (v === 1);
+            }
+        }
+    }
+
+    Timer {
+        id: batRefreshTimer
+        interval: 5000
+        repeat: true
+        running: true
+        onTriggered: {
+            sysBatProc.running = false;
+            sysBatProc.running = true;
+            acProc.running = false;
+            acProc.running = true;
+        }
+    }
+
     function iconForTab(name) {
         if (name === "Home")      return "\uf015";
         if (name === "Media")     return "\uf001";
@@ -58,8 +86,10 @@ Item {
         if (name === "Notes")     return "\uf02d";
         if (name === "Calendar")  return "\uf073";
         if (name === "Audio")     return "\uf1de";
+        if (name === "Apps")      return "\uf00a";
+        if (name === "Wallpaper") return "\uf03e";
         if (name === "Clipboard") return "\uf0ea";
-        if (name === "Connect")   return "\uf1eb";
+        if (name === "Network")   return "\uf1eb";
         if (name === "Power")     return "\uf0e7";
         if (name === "Notifs")    return "\uf0f3";
         if (name === "Bluetooth") return "\uf294";
@@ -75,6 +105,15 @@ Item {
         return "\uf244";
     }
 
+    // Battery pill state color: on AC/charging = green; low battery = yellow→orange→red; discharging normal = gray
+    function batColor() {
+        if (notchHeader.onAc) return "#34D399";
+        if (notchHeader.batPct <= 10) return "#F87171";
+        if (notchHeader.batPct <= 20) return "#FBBF24";
+        if (notchHeader.batPct <= 35) return "#F59E0B";
+        return "#8e8e93";
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.leftMargin: 16
@@ -84,23 +123,23 @@ Item {
         spacing: 4
 
         // ---- Row 1: 6 Primary Tabs + More Toggle | Date/Time + Battery + Action Pill ----
-        RowLayout {
+            RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 34
-            spacing: 10
+            Layout.preferredHeight: 30
+            spacing: 8
 
             Row {
                 Layout.alignment: Qt.AlignVCenter
                 spacing: 4
 
                 Repeater {
-                    model: ["Home", "Media", "Shelf", "Notes", "Calendar", "Audio"]
+                    model: ["Home", "Media", "Shelf", "Notes", "Calendar", "Audio", "Apps", "Wallpaper"]
                     Rectangle {
                         id: primaryChip
                         readonly property bool isActive: shell.currentTab === modelData
-                        width: 62
-                        height: 32
-                        radius: 10
+                        width: 50
+                        height: 28
+                        radius: 8
                         color: isActive ? theme.chipActiveBg : (pHover.hovered ? "#17171C" : "transparent")
                         border.color: isActive ? Qt.rgba(0.66, 0.50, 0.98, 0.45) : "transparent"
                         border.width: 1
@@ -115,14 +154,14 @@ Item {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: notchHeader.iconForTab(modelData)
                                 color: primaryChip.isActive ? theme.accent : theme.chipInactiveText
-                                font.pixelSize: 12
+                                font.pixelSize: 10
                                 font.family: theme.iconFont
                             }
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: modelData
                                 color: primaryChip.isActive ? theme.accent : theme.chipInactiveText
-                                font.pixelSize: 10
+                                font.pixelSize: 8
                                 font.bold: primaryChip.isActive
                                 font.family: theme.uiFont
                             }
@@ -132,10 +171,10 @@ Item {
 
                 // "More ▾" Button to Toggle Row 2 (Just like NotchX!)
                 Rectangle {
-                    readonly property bool hasActiveSecondary: ["Clipboard", "Connect", "Power", "Notifs"].indexOf(shell.currentTab) !== -1
-                    width: 54
-                    height: 32
-                    radius: 10
+                    readonly property bool hasActiveSecondary: ["Clipboard", "Network", "Power", "Notifs", "Apps", "Wallpaper"].indexOf(shell.currentTab) !== -1
+                    width: 50
+                    height: 28
+                    radius: 8
                     color: (notchHeader.moreExpanded || hasActiveSecondary) ? theme.chipActiveBg : (mHover.hovered ? "#17171C" : "transparent")
                     border.color: hasActiveSecondary ? Qt.rgba(0.66, 0.50, 0.98, 0.45) : "transparent"
                     border.width: 1
@@ -187,8 +226,8 @@ Item {
                     width: batRow.implicitWidth + 14
                     height: 26
                     radius: 13
-                    color: notchHeader.batCharging ? theme.chipActiveBg : theme.darkPill
-                    border.color: notchHeader.batCharging ? theme.accent : (notchHeader.batPct <= 20 ? "#F87171" : theme.darkPillBorder)
+                    color: notchHeader.batColor()
+                    border.color: notchHeader.batColor()
                     border.width: 1
 
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -200,7 +239,7 @@ Item {
                         spacing: 5
                         Text {
                             text: notchHeader.batPct + "%"
-                            color: notchHeader.batPct <= 20 && !notchHeader.batCharging ? "#F87171" : theme.text
+                            color: "#FFFFFF"
                             font.pixelSize: 11
                             font.bold: true
                             font.family: theme.uiFont
@@ -208,7 +247,7 @@ Item {
                         }
                         Text {
                             text: notchHeader.batGlyph(notchHeader.batPct, notchHeader.batCharging)
-                            color: notchHeader.batCharging ? theme.accent : (notchHeader.batPct <= 20 ? "#F87171" : theme.textMuted)
+                            color: "#FFFFFF"
                             font.pixelSize: 11
                             font.family: theme.iconFont
                             anchors.verticalCenter: parent.verticalCenter
@@ -269,38 +308,38 @@ Item {
             Layout.fillHeight: true
             Layout.preferredHeight: 34
             spacing: 10
-            Repeater {
-                model: ["Clipboard", "Bluetooth", "Connect", "Power", "Notifs"]
-                Rectangle {
-                    readonly property bool isActive: shell.currentTab === modelData
-                    width: 62
-                    height: 32
-                    radius: 10
-                    color: isActive ? theme.chipActiveBg : "transparent"
-                    border.color: isActive ? Qt.rgba(0.66, 0.50, 0.98, 0.45) : "transparent"
-                    border.width: 1
+                Repeater {
+                    model: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs"]
+                    Rectangle {
+                        readonly property bool isActive: shell.currentTab === modelData
+                        width: 50
+                        height: 28
+                        radius: 8
+                        color: isActive ? theme.chipActiveBg : "transparent"
+                        border.color: isActive ? Qt.rgba(0.66, 0.50, 0.98, 0.45) : "transparent"
+                        border.width: 1
 
-                    Column {
-                        anchors.centerIn: parent
-                        spacing: 1
-                        Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: notchHeader.iconForTab(modelData)
-                            color: isActive ? theme.accent : theme.chipInactiveText
-                            font.pixelSize: 12
-                            font.family: theme.iconFont
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 1
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: notchHeader.iconForTab(modelData)
+                                color: isActive ? theme.accent : theme.chipInactiveText
+                                font.pixelSize: 10
+                                font.family: theme.iconFont
+                            }
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: modelData
+                                color: isActive ? theme.accent : theme.chipInactiveText
+                                font.pixelSize: 8
+                                font.bold: isActive
+                                font.family: theme.uiFont
+                            }
                         }
-                        Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: modelData
-                            color: isActive ? theme.accent : theme.chipInactiveText
-                            font.pixelSize: 10
-                            font.bold: isActive
-                            font.family: theme.uiFont
-                        }
-                    }
 
-                    TapHandler { onTapped: shell.selectTab(modelData) }
+                        TapHandler { onTapped: shell.selectTab(modelData) }
                 }
             }
         }

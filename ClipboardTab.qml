@@ -106,7 +106,7 @@ Item {
     Process {
         id: listProc
         running: false
-        command: ["sh", "-c", "cliphist list | head -n 60 | while IFS=$'\\t' read -r id rest; do ocr=''; if [ -f \"/tmp/notch-clip-thumbs/${id}.txt\" ]; then ocr=$(tr '\\n' ' ' < \"/tmp/notch-clip-thumbs/${id}.txt\" | cut -c1-240); fi; printf '%s\\t%s\\t%s\\n' \"$id\" \"$rest\" \"$ocr\"; done"]
+        command: ["sh", "-c", "cliphist list | head -n 60 | while IFS=$'\\t' read -r id rest; do ocr=''; if [ -f \"/tmp/notch-clip-thumbs/${id}.txt\" ]; then ocr=$(tr '\\n' ' ' < \"/tmp/notch-clip-thumbs/${id}.txt\" | cut -c1-240); fi; thumbAvail=0; if [ -f \"/tmp/notch-clip-thumbs/${id}.png\" ]; then thumbAvail=1; fi; printf '%s\\t%s\\t%s\\t%s\\n' \"$id\" \"$rest\" \"$ocr\" \"$thumbAvail\"; done"]
         stdout: StdioCollector {
             onStreamFinished: {
                 var lines = text.split(/\r?\n/);
@@ -121,6 +121,7 @@ Item {
                     var id = parts[0].trim();
                     var rawPreview = parts[1].trim();
                     var cachedOcr = (parts[2] || "").trim();
+                    var thumbAvail = (parts[3] || "").trim() === "1";
                     var isImg = /^\[\[ binary data .* (png|jpg|jpeg|webp|bmp|gif)/i.test(rawPreview);
                     var thumb = "/tmp/notch-clip-thumbs/" + id + ".png";
                     var ocrFile = "/tmp/notch-clip-thumbs/" + id + ".txt";
@@ -149,7 +150,7 @@ Item {
                         preview: displayTitle,
                         ocrText: cachedOcr,
                         isImage: isImg,
-                        thumbPath: isImg ? ("file://" + thumb) : "",
+                        thumbPath: (isImg && thumbAvail) ? ("file://" + thumb) : "",
                         timeStr: clipboardTab.formatClipTime(clipboardTab.clipTimes[id])
                     });
                 }
@@ -158,7 +159,7 @@ Item {
                 clipboardTab.rebuildFilteredModel();
 
                 if (decodeAndOcrCmds.length > 0 && !thumbDecodeProc.running) {
-                    thumbDecodeProc.command = ["sh", "-c", decodeAndOcrCmds.slice(0, 8).join(" ; ")];
+                    thumbDecodeProc.command = ["sh", "-c", decodeAndOcrCmds.join(" ; ")];
                     thumbDecodeProc.running = true;
                 }
             }
@@ -171,7 +172,15 @@ Item {
         onExited: clipboardTab.refreshClips()
     }
 
-    // Live watcher: triggers refreshClips() the exact millisecond anything is copied!
+    // Live watcher with debounce: batches rapid clipboard updates into a single
+    // refresh to avoid ListView delegate rebuild flicker on every copy.
+    Timer {
+        id: liveDebounceTimer
+        interval: 150
+        repeat: false
+        onTriggered: clipboardTab.refreshClips()
+    }
+
     Process {
         id: liveWatchProc
         running: true
@@ -180,7 +189,7 @@ Item {
             splitMarker: "\n"
             onRead: (line) => {
                 if (line.trim() === "UPDATED") {
-                    clipboardTab.refreshClips();
+                    liveDebounceTimer.restart();
                 }
             }
         }
@@ -321,12 +330,13 @@ Item {
                 width: clipList.width
                 height: 48
                 radius: 12
-                color: rowHover.hovered ? "#1B1B22" : "#131317"
+                color: (rowHover.hovered || copyBtnHover.hovered || pinBtnHover.hovered || delBtnHover.hovered) ? "#1B1B22" : "#131317"
                 border.color: model.pinned ? Qt.rgba(0.66, 0.50, 0.98, 0.5) : "#222228"
                 border.width: 1
 
                 HoverHandler {
                     id: rowHover
+                    cursorShape: Qt.PointingHandCursor
                 }
 
                 // TapHandler clicks the row without ever fighting child button cursors!
@@ -378,6 +388,7 @@ Item {
                             font.family: theme.uiFont
                             elide: Text.ElideRight
                             maximumLineCount: 1
+                            textFormat: Text.PlainText
                         }
                         Row {
                             spacing: 6
@@ -386,6 +397,7 @@ Item {
                                 color: theme.textDim
                                 font.pixelSize: 10
                                 font.family: theme.uiFont
+                                textFormat: Text.PlainText
                             }
                             Text {
                                 visible: model.pinned

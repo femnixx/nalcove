@@ -81,7 +81,7 @@ Item {
         }
     }
 
-    readonly property bool hasUnread: notifServer.trackedNotifications.length > 0
+    readonly property bool hasUnread: (notifServer.trackedNotifications || []).length > 0
 
     // Scrollable notification list
     ListView {

@@ -25,14 +25,7 @@ Item {
         precision: SystemClock.Minutes
     }
 
-    readonly property var currentPlayer: {
-        var list = Mpris.players.values;
-        if (!list || list.length === 0) return null;
-        for (var i = 0; i < list.length; i++) {
-            if (list[i].isPlaying) return list[i];
-        }
-        return list[0];
-    }
+    readonly property var currentPlayer: shell.activeMediaPlayer
     readonly property bool hasMedia: currentPlayer !== null && (currentPlayer.isPlaying || (currentPlayer.trackTitle && currentPlayer.trackTitle !== ""))
 
     Process {

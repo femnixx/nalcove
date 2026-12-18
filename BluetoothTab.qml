@@ -10,9 +10,10 @@ Item {
     width: parent.width
     height: parent.height
 
-    property bool btPowered: true
     property bool scanning: false
     property string statusMsg: ""
+
+    readonly property bool btPowered: shell.bluetoothPowered
 
     ListModel { id: pairedModel }
     ListModel { id: availableModel }
@@ -36,29 +37,44 @@ Item {
     }
 
     function toggleAdapterPower() {
-        var nextState = !btPowered;
-        btPowered = nextState;
-        Quickshell.execDetached(["bluetoothctl", "power", nextState ? "on" : "off"]);
-        refreshDelayTimer.restart();
+        var nextState = !shell.bluetoothPowered;
+        shell.bluetoothPowered = nextState; // optimistic UI update
+        if (nextState) {
+            powerProc.running = false;
+            powerProc.running = true;
+        } else {
+            powerOffProc.running = false;
+            powerOffProc.running = true;
+        }
+        statusMsg = nextState ? "Turning on..." : "Turning off...";
     }
 
     function toggleDeviceConnection(mac, currentlyConnected) {
         var action = currentlyConnected ? "disconnect" : "connect";
         statusMsg = (currentlyConnected ? "Disconnecting " : "Connecting ") + mac + "...";
-        Quickshell.execDetached(["bluetoothctl", action, mac]);
-        refreshDelayTimer.restart();
+        deviceCmdProc.cmdAction = action;
+        deviceCmdProc.cmdMac = mac;
+        deviceCmdProc.command = ["bluetoothctl", action, mac];
+        deviceCmdProc.running = false;
+        deviceCmdProc.running = true;
     }
 
     function pairAndConnect(mac) {
         statusMsg = "Pairing & connecting " + mac + "...";
+        pairCmdProc.cmdMac = mac;
         var script = "bluetoothctl trust '" + mac + "' && bluetoothctl pair '" + mac + "' && bluetoothctl connect '" + mac + "'";
-        Quickshell.execDetached(["sh", "-c", script]);
-        refreshDelayTimer.restart();
+        pairCmdProc.command = ["sh", "-c", script];
+        pairCmdProc.running = false;
+        pairCmdProc.running = true;
     }
 
     function forgetDevice(mac) {
-        Quickshell.execDetached(["bluetoothctl", "remove", mac]);
-        refreshDelayTimer.restart();
+        statusMsg = "Removing " + mac + "...";
+        deviceCmdProc.cmdAction = "remove";
+        deviceCmdProc.cmdMac = mac;
+        deviceCmdProc.command = ["bluetoothctl", "remove", mac];
+        deviceCmdProc.running = false;
+        deviceCmdProc.running = true;
     }
 
     function deviceIcon(name) {
@@ -70,16 +86,6 @@ Item {
         if (n.indexOf("speaker") !== -1 || n.indexOf("sound") !== -1 || n.indexOf("jbl") !== -1) return "\uf028";
         if (n.indexOf("phone") !== -1 || n.indexOf("pixel") !== -1 || n.indexOf("galaxy") !== -1 || n.indexOf("iphone") !== -1) return "\uf3cd";
         return "\uf294";
-    }
-
-    Timer {
-        id: refreshDelayTimer
-        interval: 1800
-        repeat: false
-        onTriggered: {
-            btTab.statusMsg = "";
-            btTab.refreshBluetooth();
-        }
     }
 
     Process {
@@ -107,9 +113,10 @@ Item {
                     else if (sec.startsWith("ALL\n")) allRaw = sec.substring(4).trim();
                 }
 
-                btTab.btPowered = (pwr === "yes");
+                shell.bluetoothPowered = (pwr === "yes");
                 pairedModel.clear();
                 availableModel.clear();
+                shell.pairedDeviceRevision++;
 
                 var pairedMacs = {};
                 if (pairedRaw !== "") {
@@ -146,16 +153,125 @@ Item {
                 }
             }
         }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                if (text && text.trim().length > 0) {
+                    console.warn("[BluetoothTab] statusProc stderr: " + text);
+                }
+            }
+        }
+    }
+
+    Process {
+        id: powerProc
+        running: false
+        command: ["sh", "-c", "rfkill unblock bluetooth; bluetoothctl power on"]
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0) {
+                console.warn("[BluetoothTab] powerProc failed with exit code " + exitCode);
+                btTab.statusMsg = "Failed to turn on (code " + exitCode + ")";
+                shell.bluetoothPowered = false;
+            } else {
+                btTab.statusMsg = "";
+                btTab.refreshBluetooth();
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                if (text && text.trim().length > 0) {
+                    console.warn("[BluetoothTab] powerProc stderr: " + text);
+                    btTab.statusMsg = "Error: " + text.trim();
+                }
+            }
+        }
+    }
+
+    Process {
+        id: powerOffProc
+        running: false
+        command: ["bluetoothctl", "power", "off"]
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0) {
+                console.warn("[BluetoothTab] powerOffProc failed with exit code " + exitCode);
+                btTab.statusMsg = "Failed to turn off (code " + exitCode + ")";
+                shell.bluetoothPowered = true;
+            } else {
+                btTab.statusMsg = "";
+                btTab.refreshBluetooth();
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                if (text && text.trim().length > 0) {
+                    console.warn("[BluetoothTab] powerOffProc stderr: " + text);
+                    btTab.statusMsg = "Error: " + text.trim();
+                }
+            }
+        }
     }
 
     Process {
         id: scanProc
         running: false
         command: ["bluetoothctl", "--timeout", "6", "scan", "on"]
-        onExited: {
+        onExited: (exitCode, exitStatus) => {
             btTab.scanning = false;
             btTab.statusMsg = "";
             btTab.refreshBluetooth();
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                if (text && text.trim().length > 0) {
+                    console.warn("[BluetoothTab] scanProc stderr: " + text);
+                }
+            }
+        }
+    }
+
+    Process {
+        id: deviceCmdProc
+        running: false
+        property string cmdMac: ""
+        property string cmdAction: ""
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0) {
+                console.warn("[BluetoothTab] deviceCmdProc (" + deviceCmdProc.cmdAction + ") failed with exit code " + exitCode);
+                btTab.statusMsg = deviceCmdProc.cmdAction + " failed (code " + exitCode + ")";
+            } else {
+                btTab.statusMsg = "";
+            }
+            btTab.refreshBluetooth();
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                if (text && text.trim().length > 0) {
+                    console.warn("[BluetoothTab] deviceCmdProc stderr: " + text);
+                    btTab.statusMsg = "Error: " + text.trim();
+                }
+            }
+        }
+    }
+
+    Process {
+        id: pairCmdProc
+        running: false
+        property string cmdMac: ""
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0) {
+                console.warn("[BluetoothTab] pairCmdProc failed with exit code " + exitCode);
+                btTab.statusMsg = "Pair failed (code " + exitCode + ")";
+            } else {
+                btTab.statusMsg = "";
+            }
+            btTab.refreshBluetooth();
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                if (text && text.trim().length > 0) {
+                    console.warn("[BluetoothTab] pairCmdProc stderr: " + text);
+                    btTab.statusMsg = "Error: " + text.trim();
+                }
+            }
         }
     }
 
@@ -174,7 +290,7 @@ Item {
             spacing: 10
 
             Rectangle {
-                width: pwrRow.implicitWidth + 20
+                Layout.preferredWidth: pwrRow.implicitWidth + 20
                 Layout.fillHeight: true
                 radius: 11
                 color: btTab.btPowered ? theme.chipActiveBg : "#151519"
@@ -207,16 +323,18 @@ Item {
             }
 
             Text {
-                Layout.fillWidth: true
+                Layout.fillWidth: false
                 text: btTab.statusMsg
                 color: theme.accent
                 font.pixelSize: 11
                 font.family: theme.uiFont
                 elide: Text.ElideRight
+                Layout.maximumWidth: 200
             }
+            Item { Layout.fillWidth: true }
 
             Rectangle {
-                width: scanRow.implicitWidth + 20
+                Layout.preferredWidth: scanRow.implicitWidth + 20
                 Layout.fillHeight: true
                 radius: 11
                 opacity: btTab.btPowered ? 1.0 : 0.45
@@ -237,6 +355,11 @@ Item {
                         font.pixelSize: 11
                         font.family: theme.iconFont
                         anchors.verticalCenter: parent.verticalCenter
+                        NumberAnimation on rotation {
+                            running: btTab.scanning
+                            loops: Animation.Infinite
+                            from: 0; to: -360; duration: 1000
+                        }
                     }
                     Text {
                         text: btTab.scanning ? "Scanning..." : "Scan"

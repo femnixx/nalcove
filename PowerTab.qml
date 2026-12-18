@@ -12,6 +12,7 @@ Item {
 
     property string currentProfile: "balanced"
     property int chargeLimit: 100
+    property bool chargeLimit80: false
     property bool hasChargeThreshold: false
     property string batSysPath: ""
 
@@ -21,6 +22,15 @@ Item {
     readonly property bool isCharging: hasBattery && bat.state === UPowerDeviceState.Charging
     readonly property bool isDischarging: hasBattery && bat.state === UPowerDeviceState.Discharging
 
+    Component.onCompleted: powerHwReadProc.running = true
+
+    onVisibleChanged: {
+        if (visible) {
+            powerHwReadProc.running = false;
+            powerHwReadProc.running = true;
+        }
+    }
+
     function formatDuration(secs) {
         if (!secs || secs <= 0 || isNaN(secs)) return "--";
         var h = Math.floor(secs / 3600);
@@ -29,50 +39,64 @@ Item {
     }
 
     function exec(cmd, args) {
-        Quickshell.execDetached(cmd, args);
+        Quickshell.execDetached([cmd].concat(args || []));
     }
 
-    // Read active power-profiles-daemon mode on tab open
+    // Read actual hardware state on tab open (profile + charge threshold + conservation mode)
     Process {
-        id: profileReadProc
-        running: true
-        command: ["powerprofilesctl", "get"]
+        id: powerHwReadProc
+        running: false
+        command: [
+            "sh", "-c",
+            "printf 'PROF\\n'; powerprofilesctl get 2>/dev/null || cat /sys/firmware/acpi/platform_profile 2>/dev/null || echo balanced; " +
+            "printf 'THRESH\\n'; cat /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null | head -n1; " +
+            "printf 'CONS\\n'; cat /sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode 2>/dev/null | head -n1"
+        ]
         stdout: StdioCollector {
             onStreamFinished: {
-                var p = text.trim();
-                if (p !== "") powerTab.currentProfile = p;
-            }
-        }
-    }
-
-    // Detect sysfs charge_control_end_threshold (BAT0 / BAT1)
-    Process {
-        id: thresholdReadProc
-        running: true
-        command: ["sh", "-c", "for f in /sys/class/power_supply/BAT*/charge_control_end_threshold; do if [ -e \"$f\" ]; then printf '%s|%s\\n' \"$f\" \"$(cat \"$f\")\"; break; fi; done"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var line = text.trim();
-                if (line.indexOf("|") !== -1) {
-                    var parts = line.split("|");
-                    powerTab.batSysPath = parts[0];
-                    powerTab.chargeLimit = parseInt(parts[1], 10) || 100;
-                    powerTab.hasChargeThreshold = true;
+                var lines = text.split(/\r?\n/);
+                var section = "";
+                for (var i = 0; i < lines.length; i++) {
+                    var l = lines[i].trim();
+                    if (l === "PROF" || l === "THRESH" || l === "CONS") { section = l; continue; }
+                    if (section === "PROF" && l !== "") {
+                        powerTab.currentProfile = (l === "power-saver" || l === "low-power") ? "Saver"
+                                               : (l === "performance") ? "Turbo" : "Balanced";
+                    } else if (section === "THRESH" && l !== "") {
+                        powerTab.chargeLimit = parseInt(l, 10) || 100;
+                        powerTab.chargeLimit80 = (powerTab.chargeLimit <= 85);
+                        powerTab.hasChargeThreshold = true;
+                    } else if (section === "CONS" && l !== "") {
+                        powerTab.chargeLimit80 = (l === "1");
+                        powerTab.chargeLimit = l === "1" ? 80 : 100;
+                        powerTab.hasChargeThreshold = true;
+                    }
                 }
             }
         }
     }
 
-    function setPowerProfile(profile) {
-        powerTab.currentProfile = profile;
-        exec("powerprofilesctl", ["set", profile]);
+    function setPerformanceProfile(label) {
+        powerTab.currentProfile = label;
+        var ppd = (label === "Saver") ? "power-saver" : (label === "Turbo" ? "performance" : "balanced");
+        var acpi = (label === "Saver") ? "low-power" : (label === "Turbo" ? "performance" : "balanced");
+        var cmd = "if command -v powerprofilesctl >/dev/null 2>&1; then powerprofilesctl set " + ppd + "; " +
+                  "elif [ -w /sys/firmware/acpi/platform_profile ]; then echo " + acpi + " > /sys/firmware/acpi/platform_profile; fi";
+        Quickshell.execDetached(["sh", "-c", cmd]);
     }
 
-    function setChargeThreshold(limit) {
-        if (!powerTab.hasChargeThreshold || powerTab.batSysPath === "") return;
-        powerTab.chargeLimit = limit;
-        var cmd = "echo " + limit + " > '" + powerTab.batSysPath + "' 2>/dev/null || pkexec sh -c 'echo " + limit + " > \"" + powerTab.batSysPath + "\"'";
-        exec("sh", ["-c", cmd]);
+    function setChargeLimit(limit80) {
+        powerTab.chargeLimit80 = limit80;
+        var pct = limit80 ? "80" : "100";
+        var cons = limit80 ? "1" : "0";
+        var cmd =
+            "for f in /sys/class/power_supply/BAT*/charge_control_end_threshold; do " +
+            "  [ -e \"$f\" ] && (echo " + pct + " > \"$f\" 2>/dev/null || pkexec sh -c \"echo " + pct + " > '$f'\"); " +
+            "done; " +
+            "for c in /sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode; do " +
+            "  [ -e \"$c\" ] && (echo " + cons + " > \"$c\" 2>/dev/null || pkexec sh -c \"echo " + cons + " > '$c'\"); " +
+            "done";
+        Quickshell.execDetached(["sh", "-c", cmd]);
     }
 
     // ---- 3-Column Power & Battery Bento Layout ----
@@ -112,18 +136,17 @@ Item {
                         width: stateTxt.implicitWidth + 14
                         height: 22
                         radius: 11
-                        color: powerTab.isCharging ? theme.chipActiveBg : theme.cardInner
-                        border.color: powerTab.isCharging ? theme.accent : theme.cardBorder
+                        color: powerTab.isCharging ? theme.chipActiveBg : (!powerTab.isDischarging ? "#13241C" : theme.cardInner)
+                        border.color: powerTab.isCharging ? theme.accent : (!powerTab.isDischarging ? "#34D399" : theme.cardBorder)
                         border.width: 1
 
                         Text {
                             id: stateTxt
                             anchors.centerIn: parent
-                            text: !powerTab.hasBattery ? "AC Power"
-                                : powerTab.isCharging ? "Charging"
-                                : powerTab.isDischarging ? "On Battery"
-                                : "Full"
-                            color: powerTab.isCharging ? theme.accent : theme.textMuted
+                            text: powerTab.isCharging ? "Charging"
+                                : powerTab.isDischarging ? "Discharging"
+                                : "Normal · AC"
+                            color: powerTab.isCharging ? theme.accent : (!powerTab.isDischarging ? "#34D399" : theme.textMuted)
                             font.pixelSize: 10
                             font.bold: true
                             font.family: theme.uiFont
@@ -135,7 +158,7 @@ Item {
                     spacing: 8
                     Text {
                         text: powerTab.batPct + "%"
-                        color: powerTab.batPct <= 20 && !powerTab.isCharging ? "#F87171" : theme.text
+                        color: powerTab.batPct <= 20 && powerTab.isDischarging ? "#F87171" : theme.text
                         font.pixelSize: 36
                         font.bold: true
                         font.family: theme.uiFont
@@ -161,7 +184,7 @@ Item {
                         width: parent.width * Math.max(0, Math.min(1, powerTab.batPct / 100.0))
                         height: parent.height
                         radius: 4
-                        color: powerTab.batPct <= 20 && !powerTab.isCharging ? "#F87171" : theme.accent
+                        color: powerTab.batPct <= 20 && powerTab.isDischarging ? "#F87171" : theme.accent
                     }
                 }
 
@@ -203,9 +226,9 @@ Item {
                                 color: theme.textDim; font.pixelSize: 9; font.bold: true; font.family: theme.uiFont
                             }
                             Text {
-                                text: !powerTab.hasBattery ? "Plugged"
-                                    : powerTab.isCharging ? powerTab.formatDuration(powerTab.bat.timeToFull)
-                                    : powerTab.formatDuration(powerTab.bat.timeToEmpty)
+                                text: powerTab.isCharging ? powerTab.formatDuration(powerTab.bat.timeToFull)
+                                    : powerTab.isDischarging ? powerTab.formatDuration(powerTab.bat.timeToEmpty)
+                                    : "Plugged"
                                 color: theme.text
                                 font.pixelSize: 12
                                 font.bold: true
@@ -263,7 +286,7 @@ Item {
                             { id: "performance", label: "Turbo", icon: "\uf0e7" }
                         ]
                         Rectangle {
-                            readonly property bool active: powerTab.currentProfile === modelData.id
+                            readonly property bool active: powerTab.currentProfile === modelData.label
                             Layout.fillWidth: true
                             height: 64
                             radius: 13
@@ -292,7 +315,7 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: powerTab.setPowerProfile(modelData.id)
+                                onClicked: powerTab.setPerformanceProfile(modelData.label)
                             }
                         }
                     }
@@ -324,7 +347,7 @@ Item {
                                 }
                                 Text {
                                     text: powerTab.hasChargeThreshold
-                                        ? "Protects battery lifespan when plugged in"
+                                        ? (powerTab.chargeLimit80 ? "80% Conservation active" : "100% Full Charge active")
                                         : "Sysfs charge threshold not exposed by kernel"
                                     color: theme.textDim
                                     font.pixelSize: 10
@@ -342,12 +365,12 @@ Item {
                                 Layout.fillWidth: true
                                 height: 28
                                 radius: 8
-                                color: powerTab.chargeLimit <= 80 ? theme.accent : theme.controlBg
-                                border.color: powerTab.chargeLimit <= 80 ? theme.accent : theme.rimLight
+                                color: powerTab.chargeLimit80 ? theme.accent : theme.controlBg
+                                border.color: powerTab.chargeLimit80 ? theme.accent : theme.rimLight
                                 Text {
                                     anchors.centerIn: parent
                                     text: "80% Conservation"
-                                    color: powerTab.chargeLimit <= 80 ? "#050505" : theme.text
+                                    color: powerTab.chargeLimit80 ? "#050505" : theme.text
                                     font.pixelSize: 11
                                     font.bold: true
                                     font.family: theme.uiFont
@@ -355,19 +378,19 @@ Item {
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: powerTab.setChargeThreshold(80)
+                                    onClicked: powerTab.setChargeLimit(true)
                                 }
                             }
                             Rectangle {
                                 Layout.fillWidth: true
                                 height: 28
                                 radius: 8
-                                color: powerTab.chargeLimit > 80 ? theme.accent : theme.controlBg
-                                border.color: powerTab.chargeLimit > 80 ? theme.accent : theme.rimLight
+                                color: !powerTab.chargeLimit80 ? theme.accent : theme.controlBg
+                                border.color: !powerTab.chargeLimit80 ? theme.accent : theme.rimLight
                                 Text {
                                     anchors.centerIn: parent
                                     text: "100% Full Charge"
-                                    color: powerTab.chargeLimit > 80 ? "#050505" : theme.text
+                                    color: !powerTab.chargeLimit80 ? "#050505" : theme.text
                                     font.pixelSize: 11
                                     font.bold: true
                                     font.family: theme.uiFont
@@ -375,7 +398,7 @@ Item {
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: powerTab.setChargeThreshold(100)
+                                    onClicked: powerTab.setChargeLimit(false)
                                 }
                             }
                         }
@@ -413,7 +436,7 @@ Item {
                     columnSpacing: 8
                     Repeater {
                         model: [
-                            { label: "Lock",     icon: "\uf023", accentColor: theme.accent, cmd: ["loginctl", "lock-session"] },
+                            { label: "Lock",     icon: "\uf023", accentColor: theme.accent, action: "lock" },
                             { label: "Suspend",  icon: "\uf186", accentColor: theme.text,   cmd: ["systemctl", "suspend"] },
                             { label: "Reboot",   icon: "\uf01e", accentColor: "#FBBF24",    cmd: ["systemctl", "reboot"] },
                             { label: "Shutdown", icon: "\uf011", accentColor: "#F87171",    cmd: ["systemctl", "poweroff"] }
@@ -448,7 +471,13 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: exec(modelData.cmd[0], modelData.cmd.slice(1))
+                                onClicked: {
+                                    if (modelData.action === "lock") {
+                                        shell.lockSession();
+                                    } else {
+                                        powerTab.exec(modelData.cmd[0], modelData.cmd.slice(1));
+                                    }
+                                }
                             }
                         }
                     }

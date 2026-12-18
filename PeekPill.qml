@@ -12,14 +12,7 @@ Item {
     property bool isInteracting: false
     property int focusedIndex: 0
 
-    readonly property var currentPlayer: {
-        var list = Mpris.players.values;
-        if (!list || list.length === 0) return null;
-        for (var i = 0; i < list.length; i++) {
-            if (list[i].isPlaying) return list[i];
-        }
-        return list[0];
-    }
+    readonly property var currentPlayer: shell.activeMediaPlayer
     readonly property bool hasMedia: currentPlayer !== null && (currentPlayer.isPlaying || (currentPlayer.trackTitle && currentPlayer.trackTitle !== ""))
 
     width: parent.width
@@ -268,7 +261,7 @@ Item {
                             width: 20; height: 20
                             anchors.verticalCenter: parent.verticalCenter
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: if (peekPill.currentPlayer) peekPill.currentPlayer.previous() }
+                            TapHandler { onTapped: { event.accepted = true; if (peekPill.currentPlayer) peekPill.currentPlayer.previous() } }
                             Text {
                                 anchors.centerIn: parent
                                 text: "\uf048"
@@ -282,7 +275,7 @@ Item {
                             width: 24; height: 24
                             anchors.verticalCenter: parent.verticalCenter
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: if (peekPill.currentPlayer) peekPill.currentPlayer.togglePlaying() }
+                            TapHandler { onTapped: { event.accepted = true; if (peekPill.currentPlayer) peekPill.currentPlayer.togglePlaying() } }
                             Text {
                                 anchors.centerIn: parent
                                 text: (peekPill.currentPlayer && peekPill.currentPlayer.isPlaying) ? "\uf04c" : "\uf04b"
@@ -296,7 +289,7 @@ Item {
                             width: 20; height: 20
                             anchors.verticalCenter: parent.verticalCenter
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: if (peekPill.currentPlayer) peekPill.currentPlayer.next() }
+                            TapHandler { onTapped: { event.accepted = true; if (peekPill.currentPlayer) peekPill.currentPlayer.next() } }
                             Text {
                                 anchors.centerIn: parent
                                 text: "\uf051"

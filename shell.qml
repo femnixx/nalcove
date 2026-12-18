@@ -16,6 +16,8 @@ ShellRoot {
     property int notchState: 0
     property string currentTab: "Home"
     property string currentWallpaper: ""
+    property bool bluetoothPowered: false
+    property int pairedDeviceRevision: 0
 
     function setWallpaper(imgPath) {
         if (!imgPath || imgPath === shell.currentWallpaper) return;
@@ -26,9 +28,85 @@ ShellRoot {
         Quickshell.execDetached(["mkdir", "-p", Quickshell.env("HOME") + "/.config/notch-niri"]);
         startupWallFile.setText(JSON.stringify({ wallpaper: imgPath }));
     }
+
+    function setBluetoothPowered(enabled) {
+        if (shell.bluetoothPowered === enabled) return;
+        shell.bluetoothPowered = enabled;
+        if (enabled) {
+            Quickshell.execDetached(["sh", "-c", "rfkill unblock bluetooth; bluetoothctl power on"]);
+        } else {
+            Quickshell.execDetached(["bluetoothctl", "power", "off"]);
+        }
+    }
     property bool userSelected: false
     property bool dragOver: false
     property bool dragOpened: false
+
+    // ---- Smart Active Media Player (ignores WhatsApp/browser stubs, prefers playing, then oldest first-seen) ----
+    property var playerFirstSeen: ({})
+    property int playerSeqCounter: 0
+
+    // Periodically record first-seen order for each MPRIS identity (separate from activeMediaPlayer to avoid binding loops)
+    Timer {
+        id: mediaPlayerOrderTimer
+        interval: 1500
+        repeat: true
+        running: true
+        onTriggered: {
+            var list = Mpris.players.values;
+            if (!list || list.length === 0) return;
+            var seen = Object.assign({}, shell.playerFirstSeen);
+            var changed = false;
+            for (var i = 0; i < list.length; i++) {
+                var id = list[i].identity || ("player" + i);
+                if (!(id in seen)) {
+                    seen[id] = ++shell.playerSeqCounter;
+                    changed = true;
+                }
+            }
+            if (changed) shell.playerFirstSeen = seen;
+        }
+    }
+
+    readonly property var activeMediaPlayer: {
+        var list = Mpris.players.values;
+        if (!list || list.length === 0) return null;
+
+        var isStub = function(p) {
+            var ident = (p.identity || "").toLowerCase();
+            var title = p.trackTitle || "";
+            var stubs = ["whatsapp", "telegram", "discord", "signal", "slack", "teams", "zoom"];
+            for (var s = 0; s < stubs.length; s++) {
+                if (ident.indexOf(stubs[s]) !== -1) return true;
+            }
+            return title === "";
+        };
+
+        var realPlayers = [];
+        var stubPlayers = [];
+        for (var i = 0; i < list.length; i++) {
+            if (isStub(list[i])) stubPlayers.push(list[i]);
+            else realPlayers.push(list[i]);
+        }
+
+        // Only fall back to stubs when there are no real media players at all
+        var candidates = realPlayers.length > 0 ? realPlayers : stubPlayers;
+
+        var best = null;
+        var bestScore = -1;
+        for (var i = 0; i < candidates.length; i++) {
+            var p = candidates[i];
+            var score = 0;
+            if (p.isPlaying) score += 10000;                      // actively playing wins
+            var seq = shell.playerFirstSeen[p.identity || ("player" + i)] || 999999;
+            score += (100000 - seq);                              // older first-seen = higher score (primary player stays)
+            if (score > bestScore) {
+                bestScore = score;
+                best = p;
+            }
+        }
+        return best;
+    }
 
     Theme { id: theme }
 
@@ -39,6 +117,7 @@ ShellRoot {
         function open() { shell.open(); }
         function collapse() { shell.collapse(); }
         function peek() { shell.peek(); }
+        function lock() { shell.lockSession(); }
     }
 
     FileView {
@@ -84,6 +163,25 @@ ShellRoot {
     Component.onCompleted: {
         shell.loadShelf();
         shell.ensureShelfDir();
+        shell.initBluetoothState();
+    }
+
+    function initBluetoothState() {
+        bluetoothStateProc.running = false;
+        bluetoothStateProc.running = true;
+    }
+
+    Process {
+        id: bluetoothStateProc
+        running: false
+        command: ["sh", "-c", "bluetoothctl show | awk '/Powered:/ {print $2; exit}'"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var pwr = text.trim();
+                shell.bluetoothPowered = (pwr === "yes");
+            }
+        }
+        stderr: StdioCollector {}
     }
 
     function loadShelf() {
@@ -495,6 +593,10 @@ ShellRoot {
         WallpaperTab { width: tabLoader.width; height: tabLoader.height }
     }
 
+    LockScreen {
+        id: lockScreen
+    }
+
     function peek() {
         if (shell.notchState === 2) return;
         shell.notchState = 1;
@@ -521,6 +623,11 @@ ShellRoot {
         shell.currentTab = "Home";
         shell.userSelected = false;
         shell.dragOpened = false;
+    }
+
+    function lockSession() {
+        shell.collapse();
+        lockScreen.lock();
     }
 
     function selectTab(tab) {
