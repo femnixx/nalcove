@@ -15,6 +15,17 @@ ShellRoot {
     // 0 = collapsed pill, 1 = hover peek, 2 = expanded hub
     property int notchState: 0
     property string currentTab: "Home"
+    property string currentWallpaper: ""
+
+    function setWallpaper(imgPath) {
+        if (!imgPath || imgPath === shell.currentWallpaper) return;
+
+        wallpaperLayer.applyWallpaper(imgPath);
+        shell.currentWallpaper = imgPath;
+
+        Quickshell.execDetached(["mkdir", "-p", Quickshell.env("HOME") + "/.config/notch-niri"]);
+        startupWallFile.setText(JSON.stringify({ wallpaper: imgPath }));
+    }
     property bool userSelected: false
     property bool dragOver: false
     property bool dragOpened: false
@@ -45,6 +56,21 @@ ShellRoot {
             if (raw !== "") {
                 try { shell.calendarEvents = JSON.parse(raw); } catch (e) { shell.calendarEvents = ({}); }
             }
+        }
+    }
+
+    FileView {
+        id: startupWallFile
+        path: Quickshell.env("HOME") + "/.config/notch-niri/wallpaper.json"
+        blockWrites: false
+        onLoaded: {
+            try {
+                var obj = JSON.parse(text());
+                if (obj && obj.wallpaper) {
+                    shell.currentWallpaper = obj.wallpaper;
+                    wallpaperLayer.applyWallpaper(obj.wallpaper);
+                }
+            } catch (e) {}
         }
     }
 
@@ -174,6 +200,75 @@ ShellRoot {
     }
 
     readonly property string autoTab: "Notes"
+
+    // Native Noctalia-Style Background Layer with Smooth Animated Transition
+    WlrLayershell {
+        id: wallpaperLayer
+        layer: WlrLayer.Background
+        namespace: "notch-wallpaper"
+        exclusionMode: ExclusionMode.Ignore
+        mask: Region {}
+        anchors { left: true; right: true; top: true; bottom: true }
+        visible: shell.currentWallpaper !== ""
+
+        property string currentSource: ""
+
+        // Outgoing previous wallpaper fading out smoothly
+        Image {
+            id: prevWallImg
+            anchors.fill: parent
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            smooth: true
+            opacity: 0.0
+            visible: opacity > 0.01
+
+            NumberAnimation {
+                id: wallFadeAnim
+                target: prevWallImg
+                property: "opacity"
+                from: 1.0
+                to: 0.0
+                duration: 600
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        // Incoming new wallpaper
+        Image {
+            id: nextWallImg
+            anchors.fill: parent
+            source: wallpaperLayer.currentSource
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            smooth: true
+            opacity: 0.0
+            scale: (prevWallImg && wallFadeAnim && wallFadeAnim.running) ? 1.05 : 1.0
+            Behavior on scale { NumberAnimation { duration: 700; easing.type: Easing.OutBack } }
+            NumberAnimation {
+                id: wallFadeInAnim
+                target: nextWallImg
+                property: "opacity"
+                from: 0.0
+                to: 1.0
+                duration: 700
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        function applyWallpaper(newPath) {
+            if (!newPath || newPath === wallpaperLayer.currentSource) return;
+
+            var hasPrev = wallpaperLayer.currentSource !== "";
+            if (hasPrev) {
+                prevWallImg.source = wallpaperLayer.currentSource;
+                prevWallImg.opacity = 1.0;
+                wallFadeAnim.restart();
+            }
+            wallpaperLayer.currentSource = "file://" + newPath;
+            wallFadeInAnim.restart();
+        }
+    }
 
     WlrLayershell {
         id: panel
@@ -318,10 +413,12 @@ ShellRoot {
                                : shell.currentTab === "Calendar"  ? calendarComp
                                : shell.currentTab === "Clipboard" ? clipboardComp
                                : shell.currentTab === "Audio"     ? audioComp
-                               : shell.currentTab === "Connect"   ? connectComp
+                               : shell.currentTab === "Network"   ? connectComp
                                : shell.currentTab === "Power"     ? powerComp
                                : shell.currentTab === "Bluetooth" ? bluetoothComp
                                : shell.currentTab === "Notifs"    ? notifsComp
+                               : shell.currentTab === "Apps"      ? appsComp
+                               : shell.currentTab === "Wallpaper" ? wallpaperComp
                                : homeComp
             }
 
@@ -388,6 +485,14 @@ ShellRoot {
     Component {
         id: notifsComp
         NotifsTab { width: tabLoader.width; height: tabLoader.height }
+    }
+    Component {
+        id: appsComp
+        AppsTab { width: tabLoader.width; height: tabLoader.height }
+    }
+    Component {
+        id: wallpaperComp
+        WallpaperTab { width: tabLoader.width; height: tabLoader.height }
     }
 
     function peek() {
