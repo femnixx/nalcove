@@ -816,6 +816,8 @@ Item {
                                         x: -140
                                         width: 220
                                         padding: 5
+                                        focus: false
+                                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                                         background: Rectangle { color: "#14141A"; radius: 10; border.color: theme.accent; border.width: 1 }
                                         contentItem: Column {
                                             spacing: 3
@@ -893,6 +895,8 @@ Item {
                                         x: -140
                                         width: 220
                                         padding: 5
+                                        focus: false
+                                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                                         background: Rectangle { color: "#14141A"; radius: 10; border.color: "#60A5FA"; border.width: 1 }
                                         contentItem: Column {
                                             spacing: 3
@@ -1065,6 +1069,8 @@ Item {
                                                     x: -120
                                                     width: 220
                                                     padding: 5
+                                                    focus: false
+                                                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                                                     background: Rectangle { color: "#14141A"; radius: 10; border.color: theme.accent; border.width: 1 }
                                                     contentItem: Column {
                                                         spacing: 3
