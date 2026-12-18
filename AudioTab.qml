@@ -19,6 +19,7 @@ Item {
     property bool globalMicMuted: false
     property real pendingOutVol: -1
     property real pendingMicVol: -1
+    property bool activeRefresh: false
 
     property var expandedApps: ({})
     property var appStreamsMap: ({}) // appName -> [ { type: "out"|"in", streamId, tabTitle, vol, muted, deviceName, deviceDesc } ]
@@ -47,8 +48,13 @@ Item {
 
     Component.onCompleted: refreshAll()
     onVisibleChanged: {
-        if (visible) refreshAll();
-        else {
+        if (visible) {
+            refreshAll();
+            activeRefresh = true;
+            refreshTimer.running = true;
+        } else {
+            activeRefresh = false;
+            refreshTimer.running = false;
             globalOutPopup.close();
             globalInPopup.close();
         }
@@ -118,6 +124,11 @@ Item {
     function setWholeAppTypeVolume(groupIdx, appName, streamType, pct) {
         var list = appStreamsMap[appName] || [];
         var rounded = Math.round(pct);
+        var hasReal = false;
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].type === streamType) { hasReal = true; break; }
+        }
+        if (!hasReal) return;
         if (groupIdx >= 0 && groupIdx < groupedAppsModel.count) {
             groupedAppsModel.setProperty(groupIdx, streamType === "out" ? "outVol" : "inVol", rounded);
         }
@@ -166,6 +177,11 @@ Item {
 
     function moveWholeAppDevice(appName, streamType, devName, devDesc) {
         var list = appStreamsMap[appName] || [];
+        var hasReal = false;
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].type === streamType) { hasReal = true; break; }
+        }
+        if (!hasReal) return;
         var cmds = [];
         var cmd = (streamType === "out") ? "move-sink-input" : "move-source-output";
         for (var i = 0; i < list.length; i++) {
@@ -200,6 +216,16 @@ Item {
             if (audioTab.pendingMicVol >= 0) {
                 Quickshell.execDetached(["wpctl", "set-volume", "@DEFAULT_AUDIO_SOURCE@", Math.round(audioTab.pendingMicVol) + "%"]);
             }
+        }
+    }
+
+    Timer {
+        id: refreshTimer
+        interval: 3000
+        repeat: true
+        running: false
+        onTriggered: {
+            if (audioTab.activeRefresh) audioTab.refreshAll();
         }
     }
 
@@ -342,9 +368,9 @@ Item {
                         iconName: grp.iconName,
                         outVol: grp.outVol,
                         hasOut: grp.hasOut,
-                        inVol: grp.inVol,
-                        hasIn: grp.hasIn,
-                        inDeviceDesc: grp.inDeviceDesc
+                        inVol: grp.hasIn ? grp.inVol : 100,
+                        hasIn: grp.hasIn || grp.hasOut,
+                        inDeviceDesc: grp.inDeviceDesc || audioTab.defaultSourceDesc
                     });
                 }
                 audioTab.appStreamsMap = nextMap;
