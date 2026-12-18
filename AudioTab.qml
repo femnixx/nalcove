@@ -19,7 +19,6 @@ Item {
     property bool globalMicMuted: false
     property real pendingOutVol: -1
     property real pendingMicVol: -1
-    property bool activeRefresh: false
 
     property var expandedApps: ({})
     property var appStreamsMap: ({}) // appName -> [ { type: "out"|"in", streamId, tabTitle, vol, muted, deviceName, deviceDesc } ]
@@ -48,13 +47,8 @@ Item {
 
     Component.onCompleted: refreshAll()
     onVisibleChanged: {
-        if (visible) {
-            refreshAll();
-            activeRefresh = true;
-            refreshTimer.running = true;
-        } else {
-            activeRefresh = false;
-            refreshTimer.running = false;
+        if (visible) refreshAll();
+        else {
             globalOutPopup.close();
             globalInPopup.close();
         }
@@ -216,16 +210,6 @@ Item {
             if (audioTab.pendingMicVol >= 0) {
                 Quickshell.execDetached(["wpctl", "set-volume", "@DEFAULT_AUDIO_SOURCE@", Math.round(audioTab.pendingMicVol) + "%"]);
             }
-        }
-    }
-
-    Timer {
-        id: refreshTimer
-        interval: 3000
-        repeat: true
-        running: false
-        onTriggered: {
-            if (audioTab.activeRefresh) audioTab.refreshAll();
         }
     }
 
