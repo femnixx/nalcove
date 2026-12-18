@@ -22,6 +22,27 @@ Scope {
 
     readonly property string userName: Quickshell.env("USER") || "User"
 
+    // Fallback animated visualizer (runs when cava is not available or as supplement)
+    property int visualizerPhase: 0
+
+    Timer {
+        id: visualizerTimer
+        interval: 80
+        repeat: true
+        running: lockRoot.locked && lockRoot.isPlaying
+        onTriggered: {
+            var newBars = [];
+            var phase = lockRoot.visualizerPhase;
+            for (var i = 0; i < 14; i++) {
+                var base = 4 + Math.abs(Math.sin((phase + i * 0.5) * 0.3)) * 14;
+                var variation = Math.sin((phase + i * 0.7) * 0.15) * 3;
+                newBars.push(Math.max(4, Math.round(base + variation)));
+            }
+            lockRoot.cavaBars = newBars;
+            lockRoot.visualizerPhase = (phase + 1) % 1000;
+        }
+    }
+
     function lock() {
         passwordText = "";
         statusMessage = "";
