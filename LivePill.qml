@@ -107,14 +107,6 @@ Item {
         spacing: 11
 
         // Rounded album art thumbnail (22x22 leaves clean top/bottom breathing room)
-        MediaArtwork {
-            id: mediaArtwork
-            Layout.preferredWidth: 22
-            Layout.preferredHeight: 22
-            Layout.alignment: Qt.AlignVCenter
-            player: livePill.currentPlayer
-        }
-
         Rectangle {
             Layout.preferredWidth: 22
             Layout.preferredHeight: 22
@@ -127,7 +119,7 @@ Item {
             Image {
                 id: albumArt
                 anchors.fill: parent
-                source: mediaArtwork.artworkSource
+                source: livePill.currentPlayer ? (livePill.currentPlayer.trackArtUrl || "") : ""
                 asynchronous: true
                 cache: false
                 fillMode: Image.PreserveAspectCrop
@@ -137,7 +129,7 @@ Item {
             Text {
                 visible: !albumArt.visible
                 anchors.centerIn: parent
-                text: mediaArtwork.fallbackGlyph
+                text: "\uf001"
                 color: theme.accent
                 font.pixelSize: 10
                 font.family: theme.iconFont

@@ -180,7 +180,7 @@ Item {
                         Image {
                             id: peekArt
                             anchors.fill: parent
-                            source: mediaArtwork.artworkSource
+                            source: peekPill.currentPlayer ? (peekPill.currentPlayer.trackArtUrl || "") : ""
                             asynchronous: true
                             cache: false
                             fillMode: Image.PreserveAspectCrop
@@ -190,16 +190,11 @@ Item {
                         Text {
                             visible: !peekArt.visible
                             anchors.centerIn: parent
-                            text: mediaArtwork.fallbackGlyph
+                            text: "\uf001"
                             color: theme.accent
                             font.pixelSize: 24
                             font.family: theme.iconFont
                         }
-                    }
-
-                    MediaArtwork {
-                        id: mediaArtwork
-                        player: peekPill.currentPlayer
                     }
 
                     Rectangle {
