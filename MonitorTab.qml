@@ -281,6 +281,20 @@ Item {
                                 }
                             }
 
+                            // Sync modelData with visual position during drag
+                            onXChanged: {
+                                if (screenCard.dragging) {
+                                    var visualX = x - canvasBox.offsetX;
+                                    modelData.x = visualX / canvasBox.fitScale;
+                                }
+                            }
+                            onYChanged: {
+                                if (screenCard.dragging) {
+                                    var visualY = y - canvasBox.offsetY;
+                                    modelData.y = y / canvasBox.fitScale;
+                                }
+                            }
+
                             width: Math.max(58, modelData.width * canvasBox.fitScale)
                             height: Math.max(38, modelData.height * canvasBox.fitScale)
                             radius: 7
@@ -319,25 +333,32 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.OpenHandCursor
-                                property real startMX: 0
-                                property real startMY: 0
-                                property real startLX: 0
-                                property real startLY: 0
+                                drag.target: screenCard
+                                drag.axis: Drag.XAndYAxis
+                                drag.minimumX: -canvasBox.width * 2
+                                drag.maximumX: canvasBox.width * 2
+                                drag.minimumY: -canvasBox.height * 2
+                                drag.maximumY: canvasBox.height * 2
+                                drag.filterChildren: true
+
                                 onPressed: (mouse) => {
                                     monitorTab.selectedMonitorIdx = index;
-                                    startMX = mouse.x + screenCard.x;
-                                    startMY = mouse.y + screenCard.y;
-                                    startLX = modelData.x;
-                                    startLY = modelData.y;
                                     screenCard.dragging = true;
                                     cursorShape = Qt.ClosedHandCursor;
                                 }
-                                onPositionChanged: (mouse) => {
+
+                                onReleased: {
                                     if (!screenCard.dragging) return;
-                                    var dx = ((mouse.x + screenCard.x) - startMX) / canvasBox.fitScale;
-                                    var dy = ((mouse.y + screenCard.y) - startMY) / canvasBox.fitScale;
-                                    var cx = Math.round((startLX + dx) / 10) * 10;
-                                    var cy = Math.round((startLY + dy) / 10) * 10;
+                                    screenCard.dragging = false;
+                                    cursorShape = Qt.OpenHandCursor;
+
+                                    // Convert visual position back to model coordinates
+                                    var visualX = screenCard.x - canvasBox.offsetX;
+                                    var visualY = screenCard.y - canvasBox.offsetY;
+                                    var cx = Math.round((visualX / canvasBox.fitScale) / 10) * 10;
+                                    var cy = Math.round((visualY / canvasBox.fitScale) / 10) * 10;
+
+                                    // Magnetic snapping to other monitors
                                     for (var j = 0; j < monitorTab.monitors.length; j++) {
                                         if (j === index) continue;
                                         var o = monitorTab.monitors[j];
@@ -348,13 +369,9 @@ Item {
                                         if (Math.abs(cy - (o.y + o.height)) < 60) cy = o.y + o.height;
                                         if (Math.abs((cy + modelData.height) - o.y) < 60) cy = o.y - modelData.height;
                                     }
+
                                     monitorTab.updatePositionLocally(index, cx, cy);
-                                }
-                                onReleased: {
-                                    screenCard.dragging = false;
-                                    cursorShape = Qt.OpenHandCursor;
-                                    var cur = monitorTab.monitors[index];
-                                    monitorTab.runNiriOutput([cur.name, "position", "set", cur.x.toString(), cur.y.toString()]);
+                                    monitorTab.runNiriOutput([modelData.name, "position", "set", cx.toString(), cy.toString()]);
                                 }
                             }
                         }
