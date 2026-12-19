@@ -1,18 +1,20 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 
 Item {
-    id: dock
+    id: dockWindow
 
-    property int iconSize: 48
-    property int maxIconSize: 72
-    property int spacing: 8
-    property real magnification: 1.5
-    property bool autoHide: true
-    property int hideTimeout: 2000
+    property int baseIconSize: 42
+    property int maxIconSize: 62
+    property real magnification: 1.48
+    property int spacing: 6
+    property int edgeMargin: 16
+    property int autoHideDelay: 600
+    property bool autoHideEnabled: true
 
     readonly property var pinnedApps: [
         { desktopId: "org.mozilla.firefox", name: "Firefox", exec: "firefox" },
@@ -21,154 +23,396 @@ Item {
         { desktopId: "com.visualstudio.code", name: "VS Code", exec: "code" },
         { desktopId: "org.keepassxc.KeePassXC", name: "KeePassXC", exec: "keepassxc" },
         { desktopId: "vesktop", name: "Vesktop", exec: "vesktop" },
-        { desktopId: "spotify", name: "Spotify", exec: "spotify" }
+        { desktopId: "spotify", name: "Spotify", exec: "spotify" },
+        { desktopId: "org.gnome.Nautilus", name: "Files", exec: "nautilus" }
     ]
 
     ListModel { id: runningApps }
+    ListModel { id: combinedApps }
+
+    property real dockY: 0
+    property bool isVisible: true
+    property bool isPinned: false
+    property int hoveredIndex: -1
+    property real cursorX: -1000
 
     Timer {
+        id: refreshTimer
         interval: 2000
         repeat: true
         running: true
-        onTriggered: updateRunningApps()
+        onTriggered: updateCombinedApps()
     }
 
-    Component.onCompleted: updateRunningApps()
+    Timer {
+        id: hideTimer
+        interval: autoHideDelay
+        repeat: false
+        onTriggered: {
+            if (autoHideEnabled && !isPinned && !dockContent.containsMouse) {
+                dockWindow.hideDock();
+            }
+        }
+    }
 
-    function updateRunningApps() {
-        var p = Qt.createQmlObject('import Quickshell.Io; Process {}', dock);
-        p.command = ["sh", "-c", "niri msg -j windows | jq -r '.[] | select(.pid) | .app_id' 2>/dev/null | sort -u"];
+    Timer {
+        id: showTimer
+        interval: 40
+        repeat: false
+        onTriggered: dockWindow.showDock();
+    }
+
+    Component.onCompleted: {
+        updateCombinedApps();
+    }
+
+    function updateCombinedApps() {
+        var p = Qt.createQmlObject('import Quickshell.Io; Process {}', dockWindow);
+        p.command = ["sh", "-c", "niri msg -j windows 2>/dev/null | jq -r '.[] | select(.pid) | .app_id' | sort -u"];
         p.stdout = Qt.createQmlObject('import Quickshell.Io; StdioCollector {}', p);
         p.stdout.onStreamFinished.connect(function() {
-            var apps = text.trim().split("\n").filter(function(a) { return a !== ""; });
-            runningApps.clear();
-            for (var i = 0; i < apps.length; i++) {
-                var appId = apps[i];
-                var pinned = null;
-                for (var j = 0; j < pinnedApps.length; j++) {
-                    if (pinnedApps[j].desktopId === appId || pinnedApps[j].exec === appId) {
-                        pinned = pinnedApps[j];
-                        break;
-                    }
-                }
-                runningApps.append({
-                    appId: appId,
-                    name: pinned ? pinned.name : appId,
-                    icon: pinned ? pinned.desktopId : appId,
-                    exec: pinned ? pinned.exec : appId,
-                    isPinned: !!pinned,
-                    isRunning: true
+            var apps = text.trim().split("\n").filter(function(a) { return a && a.length > 0; });
+            var seen = {};
+            var combined = [];
+
+            for (var i = 0; i < pinnedApps.length; i++) {
+                var pin = pinnedApps[i];
+                var isRunning = apps.indexOf(pin.desktopId) !== -1 || apps.indexOf(pin.exec) !== -1;
+                seen[pin.desktopId] = true;
+                seen[pin.exec] = true;
+                combined.push({
+                    desktopId: pin.desktopId,
+                    name: pin.name,
+                    exec: pin.exec,
+                    icon: pin.desktopId,
+                    isPinned: true,
+                    isRunning: isRunning,
+                    windowCount: isRunning ? 1 : 0
                 });
             }
-            for (var k = 0; k < pinnedApps.length; k++) {
-                var found = false;
-                for (var r = 0; r < runningApps.count; r++) {
-                    if (runningApps.get(r).appId === pinnedApps[k].desktopId || runningApps.get(r).exec === pinnedApps[k].exec) {
-                        found = true; break;
-                    }
-                }
-                if (!found) {
-                    runningApps.append({
-                        appId: pinnedApps[k].desktopId,
-                        name: pinnedApps[k].name,
-                        icon: pinnedApps[k].desktopId,
-                        exec: pinnedApps[k].exec,
-                        isPinned: true,
-                        isRunning: false
+
+            for (var j = 0; j < apps.length; j++) {
+                var appId = apps[j];
+                if (!seen[appId]) {
+                    combined.push({
+                        desktopId: appId,
+                        name: appId,
+                        exec: appId,
+                        icon: appId,
+                        isPinned: false,
+                        isRunning: true,
+                        windowCount: 1
                     });
+                    seen[appId] = true;
                 }
+            }
+
+            combinedApps.clear();
+            for (var k = 0; k < combined.length; k++) {
+                combinedApps.append(combined[k]);
             }
         });
         p.startDetached();
-    }
-
-    function launchApp(app) {
-        if (app.exec) {
-            Quickshell.execDetached(["niri", "msg", "action", "spawn", "--", "sh", "-c", app.exec]);
-        }
     }
 
     function getIconPath(appId) {
         return Quickshell.iconPath(appId, true);
     }
 
-    width: runningApps.count * (iconSize + spacing) + spacing
-    height: iconSize + 16
+    function launchOrFocus(app) {
+        if (!app.isRunning) {
+            Quickshell.execDetached(["niri", "msg", "action", "spawn", "--", "sh", "-c", app.exec]);
+        } else {
+            Quickshell.execDetached(["niri", "msg", "action", "focus-window", "--", "app-id", app.desktopId]);
+        }
+    }
 
+    function spawnNewInstance(app) {
+        Quickshell.execDetached(["niri", "msg", "action", "spawn", "--", "sh", "-c", app.exec]);
+    }
+
+    function quitApp(app) {
+        if (app.isRunning) {
+            Quickshell.execDetached(["niri", "msg", "action", "close-window", "--", "app-id", app.desktopId]);
+        }
+    }
+
+    function showDock() {
+        if (!isVisible) {
+            isVisible = true;
+            dockContent.visible = true;
+            dockYAnimation.to = 0;
+            dockYAnimation.running = true;
+        }
+        hideTimer.stop();
+    }
+
+    function hideDock() {
+        if (isVisible && !isPinned) {
+            dockYAnimation.to = dockContent.height + 8;
+            dockYAnimation.running = true;
+            isVisible = false;
+        }
+    }
+
+    function togglePin() {
+        isPinned = !isPinned;
+        if (isPinned) {
+            hideTimer.stop();
+            showDock();
+        } else if (!dockContent.containsMouse) {
+            hideTimer.start();
+        }
+    }
+
+    // Bottom edge trigger strip
     Rectangle {
-        anchors.fill: parent
-        anchors.margins: 8
-        radius: (iconSize + 16) / 2
-        color: "#131317"
-        border.color: "#222228"
-        border.width: 1
+        id: triggerStrip
+        width: parent.width
+        height: 2
+        anchors.bottom: parent.bottom
+        color: "transparent"
+        visible: !isVisible && autoHideEnabled && !isPinned
+        HoverHandler {
+            onHoveredChanged: {
+                if (hovered) {
+                    showTimer.start();
+                }
+            }
+        }
+    }
 
-        Row {
+    // Dock Content
+    Item {
+        id: dockContent
+        width: combinedApps.count * (baseIconSize + spacing) + edgeMargin * 2 + 40
+        height: baseIconSize + 24
+        anchors.bottom: parent.bottom
+        y: dockY
+        visible: isVisible
+
+        Behavior on y {
+            NumberAnimation { id: dockYAnimation; duration: 240; easing.type: Easing.OutCubic }
+        }
+
+        // Dock background pill
+        Shape {
             anchors.fill: parent
-            anchors.leftMargin: spacing
-            anchors.rightMargin: spacing
-            spacing: dock.spacing
+            ShapePath {
+                fillColor: Qt.rgba(0.074, 0.074, 0.090, 0.88)
+                strokeColor: Qt.rgba(0.149, 0.149, 0.188, 0.6)
+                strokeWidth: 1
+                startX: 0; startY: parent.height
+                PathLine { x: 0; y: 0 }
+                PathLine { x: parent.width; y: 0 }
+                PathLine { x: parent.width; y: parent.height }
+                PathLine { x: 0; y: parent.height }
+            }
+        }
+
+        // App Icons Row
+        Row {
+            id: iconsRow
+            anchors.fill: parent
+            anchors.leftMargin: edgeMargin
+            anchors.rightMargin: edgeMargin + 40
+            spacing: dockWindow.spacing
 
             Repeater {
-                model: runningApps
+                model: combinedApps
                 delegate: Item {
-                    width: dock.iconSize
-                    height: dock.iconSize
-
-                    property var appData: modelData
+                    width: baseIconSize
+                    height: baseIconSize + 8
+                    required property var appData
+                    required property int index
                     property real scale: 1.0
+                    property real translateY: 0
+                    property bool isHovered: false
+
+                    function distanceToCursor() {
+                        var centerX = x + width / 2;
+                        return Math.abs(dockWindow.cursorX - centerX);
+                    }
 
                     Image {
-                        id: iconImg
-                        anchors.centerIn: parent
-                        width: dock.iconSize * scale
-                        height: dock.iconSize * scale
-                        source: dock.getIconPath(appData.icon)
+                        id: appIcon
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 4 + translateY
+                        width: baseIconSize * scale
+                        height: baseIconSize * scale
+                        source: dockWindow.getIconPath(appData.icon)
                         fillMode: Image.PreserveAspectFit
                         smooth: true
                         visible: source.toString() !== "" && status !== Image.Error
                     }
 
                     Text {
-                        visible: !iconImg.visible
+                        visible: !appIcon.visible
                         anchors.centerIn: parent
+                        y: 4 + translateY
                         text: "\uf108"
                         color: theme.accent
-                        font.pixelSize: dock.iconSize * 0.5
+                        font.pixelSize: baseIconSize * 0.55
                         font.family: theme.iconFont
                     }
 
-                    Rectangle {
-                        visible: appData.isRunning
-                        width: 6
-                        height: 6
-                        radius: 3
-                        color: "#34D399"
+                    Row {
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: 2
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: 2
+
+                        Repeater {
+                            model: Math.min(appData.windowCount || (appData.isRunning ? 1 : 0), 3)
+                            Rectangle {
+                                width: 4
+                                height: 4
+                                radius: 2
+                                color: index === 0 && appData.isRunning ? theme.accent : "#8E8E98"
+                                Behavior on color { ColorAnimation { duration: 150 } }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        visible: appData.isPinned && !appData.isRunning
+                        width: baseIconSize * 0.6
+                        height: 2
+                        radius: 1
+                        color: theme.accent
+                        opacity: 0.5
+                        anchors.top: parent.top
+                        anchors.topMargin: 2
                         anchors.horizontalCenter: parent.horizontalCenter
                     }
 
                     HoverHandler {
+                        id: hoverHandler
                         onHoveredChanged: {
-                            scale = hovered ? dock.magnification : 1.0;
+                            if (hovered) {
+                                dockWindow.hoveredIndex = index;
+                                dockWindow.cursorX = x + width / 2;
+                                dockWindow.showDock();
+                            } else {
+                                if (dockWindow.hoveredIndex === index) dockWindow.hoveredIndex = -1;
+                                if (!dockWindow.isPinned) dockWindow.hideTimer.start();
+                            }
                         }
                     }
 
                     TapHandler {
-                        onTapped: {
-                            dock.launchApp(appData);
+                        id: tapHandler
+                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                        onTapped: (eventPoint, button) => {
+                            if (button === Qt.LeftButton) {
+                                dockWindow.launchOrFocus(appData);
+                            } else if (button === Qt.MiddleButton) {
+                                dockWindow.spawnNewInstance(appData);
+                            } else if (button === Qt.RightButton) {
+                                contextMenu.open();
+                            }
                         }
                     }
 
                     Behavior on scale {
-                        NumberAnimation {
-                            duration: 150
-                            easing.type: Easing.OutCubic
+                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                    }
+                    Behavior on translateY {
+                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                    }
+
+                    Timer {
+                        interval: 16
+                        running: dockWindow.isVisible
+                        repeat: true
+                        onTriggered: {
+                            if (!dockWindow.isVisible) return;
+                            var dist = distanceToCursor();
+                            var maxDist = baseIconSize * 3.5;
+                            var t = Math.max(0, 1 - dist / maxDist);
+                            var eased = t * t * (3 - 2 * t);
+                            scale = 1 + (dockWindow.magnification - 1) * eased;
+                            translateY = -(dockWindow.maxIconSize - baseIconSize) * 0.6 * eased;
+                        }
+                    }
+
+                    Menu {
+                        id: contextMenu
+                        x: parent.x
+                        y: parent.y - 8
+                        transformOrigin: Menu.Bottom
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+                        background: Rectangle {
+                            color: "#18181E"
+                            radius: 8
+                            border.color: "#2A2A34"
+                            border.width: 1
+                        }
+
+                        MenuItem {
+                            text: appData.isRunning ? "Focus" : "Launch"
+                            onTriggered: dockWindow.launchOrFocus(appData)
+                        }
+
+                        MenuItem {
+                            text: "New Window"
+                            onTriggered: dockWindow.spawnNewInstance(appData)
+                        }
+
+                        MenuItem {
+                            text: appData.isPinned ? "Unpin from Dock" : "Pin to Dock"
+                            onTriggered: {
+                            }
+                        }
+
+                        MenuItem {
+                            text: "Quit"
+                            enabled: appData.isRunning
+                            onTriggered: dockWindow.quitApp(appData)
                         }
                     }
                 }
             }
+
+            // Divider & Utilities
+            Item {
+                width: 40
+                height: parent.height
+
+                Rectangle {
+                    width: 1
+                    height: 28
+                    color: "#2A2A34"
+                    anchors.centerIn: parent
+                }
+            }
+        }
+    }
+
+    // Tooltip
+    Rectangle {
+        id: tooltip
+        width: tooltipText.implicitWidth + 16
+        height: 24
+        radius: 6
+        color: "#18181E"
+        border.color: "#2A2A34"
+        border.width: 1
+        visible: dockWindow.hoveredIndex >= 0 && dockWindow.hoveredIndex < combinedApps.count
+        x: dockWindow.cursorX - width / 2
+        y: dockContent.y - height - 8
+        Behavior on x { NumberAnimation { duration: 80 } }
+        Behavior on opacity { NumberAnimation { duration: 100 } }
+
+        Text {
+            id: tooltipText
+            anchors.centerIn: parent
+            text: (dockWindow.hoveredIndex >= 0 && dockWindow.hoveredIndex < combinedApps.count) ? combinedApps.get(dockWindow.hoveredIndex).name : ""
+            color: theme.text
+            font.pixelSize: 11
+            font.bold: true
+            font.family: theme.uiFont
         }
     }
 }

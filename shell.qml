@@ -851,7 +851,6 @@ ShellRoot {
         Dock {
             id: dock
             anchors.fill: parent
-            anchors.verticalCenter: parent.verticalCenter
         }
     }
 
