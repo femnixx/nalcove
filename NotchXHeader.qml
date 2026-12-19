@@ -161,7 +161,7 @@ Item {
 
                 // "More ▾" Button to Toggle Row 2
                 Rectangle {
-                    readonly property bool hasActiveSecondary: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs", "Weather", "System"].indexOf(shell.currentTab) !== -1
+                    readonly property bool hasActiveSecondary: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs", "Weather"].indexOf(shell.currentTab) !== -1
                     width: 50
                     height: 28
                     radius: 9
@@ -310,7 +310,7 @@ Item {
             Layout.preferredHeight: 34
             spacing: 10
                 Repeater {
-                    model: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs", "Weather", "System"]
+                    model: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs", "Weather"]
                     Rectangle {
                         readonly property bool isActive: shell.currentTab === modelData
                         width: 50

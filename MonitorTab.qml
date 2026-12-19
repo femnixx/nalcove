@@ -429,7 +429,9 @@ Item {
             color: "#131317"
             border.color: "#222228"
             border.width: 1
-            readonly property var mon: monitorTab.selectedMon
+
+            property var mon: monitorTab.selectedMon
+
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
