@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 
@@ -205,37 +204,51 @@ Item {
                 }
             }
 
-            // Center Circular Progress Ring (Adjusts slightly when Custom stepper is visible so nothing ever clips)
+            // Center Circular Progress Ring (Canvas renders reliably on Wayland)
             Item {
                 Layout.alignment: Qt.AlignHCenter
                 readonly property int ringSize: (timerTab.mode === "Custom" && !timerTab.running) ? 126 : 146
                 width: ringSize
                 height: ringSize
 
-                Shape {
+                Canvas {
+                    id: ringCanvas
                     anchors.fill: parent
-                    ShapePath {
-                        fillColor: "transparent"
-                        strokeColor: "#26262E"
-                        strokeWidth: 6
-                        capStyle: ShapePath.RoundCap
-                        PathAngleArc {
-                            centerX: parent.width / 2; centerY: parent.height / 2
-                            radiusX: (parent.width / 2) - 8; radiusY: (parent.height / 2) - 8
-                            startAngle: -90
-                            sweepAngle: 360
-                        }
-                    }
-                    ShapePath {
-                        fillColor: "transparent"
-                        strokeColor: theme.accent
-                        strokeWidth: 6
-                        capStyle: ShapePath.RoundCap
-                        PathAngleArc {
-                            centerX: parent.width / 2; centerY: parent.height / 2
-                            radiusX: (parent.width / 2) - 8; radiusY: (parent.height / 2) - 8
-                            startAngle: -90
-                            sweepAngle: 360 * timerTab.smoothProgress
+                    antialiasing: true
+
+                    readonly property real progress: timerTab.smoothProgress
+                    readonly property color ringAccent: theme.accent
+                    onProgressChanged: requestPaint()
+                    onRingAccentChanged: requestPaint()
+                    onWidthChanged: requestPaint()
+                    onHeightChanged: requestPaint()
+                    Component.onCompleted: requestPaint()
+
+                    onPaint: {
+                        var ctx = getContext("2d");
+                        ctx.clearRect(0, 0, width, height);
+
+                        var cx = width / 2;
+                        var cy = height / 2;
+                        var radius = (Math.min(width, height) / 2) - 8;
+                        var start = -Math.PI / 2;
+
+                        // Background Track
+                        ctx.beginPath();
+                        ctx.arc(cx, cy, radius, 0, Math.PI * 2, false);
+                        ctx.strokeStyle = "#26262E";
+                        ctx.lineWidth = 6;
+                        ctx.lineCap = "round";
+                        ctx.stroke();
+
+                        // Active Progress Arc
+                        if (progress > 0.001) {
+                            ctx.beginPath();
+                            ctx.arc(cx, cy, radius, start, start + (Math.PI * 2 * progress), false);
+                            ctx.strokeStyle = ringAccent;
+                            ctx.lineWidth = 6;
+                            ctx.lineCap = "round";
+                            ctx.stroke();
                         }
                     }
                 }

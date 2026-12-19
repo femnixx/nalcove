@@ -11,8 +11,9 @@ Item {
     height: parent.height
 
     property var monitors: []
-    property int selectedMonitorIdx: -1
+    property int selectedMonitorIdx: 0
     property bool refreshing: false
+    property var brightnessMap: ({})
 
     function refreshMonitors() {
         refreshing = true;
@@ -45,34 +46,68 @@ Item {
                 try {
                     var obj = JSON.parse(text);
                     var next = [];
-                    for (var key in obj) {
+                    var keys = Object.keys(obj);
+                    for (var i = 0; i < keys.length; i++) {
+                        var key = keys[i];
                         var o = obj[key];
+                        var logical = o.logical || null;
+                        var modes = o.modes || [];
+                        var curIdx = (typeof o.current_mode === "number") ? o.current_mode : 0;
+                        var curMode = (modes.length > 0 && modes[curIdx]) ? modes[curIdx] : { width: 1920, height: 1080, refresh_rate: 60000 };
+                        var curHz = curMode.refresh_rate ? (curMode.refresh_rate / 1000.0).toFixed(2) : "60.00";
+
+                        var formattedModes = [];
+                        for (var m = 0; m < modes.length; m++) {
+                            var md = modes[m];
+                            var hz = md.refresh_rate ? (md.refresh_rate / 1000.0).toFixed(2) : "60.00";
+                            formattedModes.push({
+                                width: md.width,
+                                height: md.height,
+                                hz: hz,
+                                label: md.width + " × " + md.height + " @ " + hz + " Hz",
+                                modeArg: md.width + "x" + md.height + "@" + hz,
+                                isCurrent: m === curIdx
+                            });
+                        }
+
+                        var bKeys = Object.keys(monitorTab.brightnessMap);
+                        var bInfo = null;
+                        for (var b = 0; b < bKeys.length; b++) {
+                            var dev = bKeys[b];
+                            if (dev.toLowerCase().indexOf((o.name || key).toLowerCase().replace(/[^a-z0-9]/gi, "")) !== -1 ||
+                                (o.name || key).toLowerCase().indexOf(dev.toLowerCase().replace(/[^a-z0-9]/gi, "")) !== -1 ||
+                                bKeys.length === 1) {
+                                bInfo = monitorTab.brightnessMap[dev];
+                                break;
+                            }
+                        }
+
                         next.push({
                             name: o.name || key,
                             make: o.make || "",
-                            model: o.model || "",
+                            modelName: o.model || "",
                             serial: o.serial || "",
-                            currentMode: o.current_mode || {},
-                            modes: o.modes || [],
-                            scale: o.scale || 1.0,
-                            transform: o.transform || "normal",
-                            enabled: o.enabled !== false,
-                            x: o.logical.x || 0,
-                            y: o.logical.y || 0,
-                            width: o.logical.width || 0,
-                            height: o.logical.height || 0,
-                            physicalWidth: o.physical_width || 0,
-                            physicalHeight: o.physical_height || 0
+                            enabled: logical !== null,
+                            x: logical ? (logical.x || 0) : 0,
+                            y: logical ? (logical.y || 0) : 0,
+                            width: logical ? (logical.width || curMode.width) : curMode.width,
+                            height: logical ? (logical.height || curMode.height) : curMode.height,
+                            scale: logical ? (logical.scale || 1.0) : 1.0,
+                            transform: logical ? (logical.transform || "Normal") : "Normal",
+                            currentModeLabel: curMode.width + " × " + curMode.height + " @ " + curHz + " Hz",
+                            modes: formattedModes,
+                            brightnessDev: bInfo ? bInfo.dev : "",
+                            brightness: bInfo ? bInfo.pct : -1
                         });
                     }
                     monitorTab.monitors = next;
-                    if (monitorTab.selectedMonitorIdx >= next.length) {
-                        monitorTab.selectedMonitorIdx = next.length > 0 ? 0 : -1;
-                    } else if (monitorTab.selectedMonitorIdx === -1 && next.length > 0) {
+                    if (next.length === 0) {
+                        monitorTab.selectedMonitorIdx = -1;
+                    } else if (monitorTab.selectedMonitorIdx < 0 || monitorTab.selectedMonitorIdx >= next.length) {
                         monitorTab.selectedMonitorIdx = 0;
                     }
                 } catch (e) {
-                    console.warn("[MonitorTab] niriProc JSON parse error: " + e);
+                    console.warn("[MonitorTab] JSON parse error: " + e);
                     monitorTab.monitors = [];
                 }
                 monitorTab.refreshing = false;
@@ -93,559 +128,550 @@ Item {
         stdout: StdioCollector {
             onStreamFinished: {
                 var lines = text.trim().split("\n");
-                var brightnessMap = {};
+                var map = {};
                 for (var i = 0; i < lines.length; i++) {
                     var parts = lines[i].split("|");
                     if (parts.length === 3) {
-                        brightnessMap[parts[0]] = {
-                            current: parseInt(parts[1], 10),
-                            max: parseInt(parts[2], 10)
-                        };
-                    }
-                }
-                var updated = monitorTab.monitors.slice();
-                for (var j = 0; j < updated.length; j++) {
-                    var m = updated[j];
-                    var matched = false;
-                    for (var dev in brightnessMap) {
-                        if (dev.toLowerCase().indexOf(m.name.toLowerCase().replace(/[^a-z0-9]/gi, "")) !== -1 ||
-                            m.name.toLowerCase().indexOf(dev.toLowerCase().replace(/[^a-z0-9]/gi, "")) !== -1) {
-                            m.brightnessDev = dev;
-                            m.brightness = Math.round(100 * brightnessMap[dev].current / brightnessMap[dev].max);
-                            matched = true;
-                            break;
+                        var cur = parseInt(parts[1], 10);
+                        var max = parseInt(parts[2], 10);
+                        if (max > 0) {
+                            map[parts[0]] = { dev: parts[0], pct: Math.round(100 * cur / max) };
                         }
                     }
-                    if (!matched && Object.keys(brightnessMap).length === 1) {
-                        var dev = Object.keys(brightnessMap)[0];
-                        m.brightnessDev = dev;
-                        m.brightness = Math.round(100 * brightnessMap[dev].current / brightnessMap[dev].max);
-                    }
                 }
-                monitorTab.monitors = updated;
+                monitorTab.brightnessMap = map;
             }
         }
-        stderr: StdioCollector {
-            onStreamFinished: {
-                if (text && text.trim()) console.warn("[MonitorTab] brightnessProc stderr: " + text);
-            }
-        }
+    }
+
+    Timer {
+        id: postActionRefresh
+        interval: 300
+        repeat: false
+        onTriggered: monitorTab.refreshMonitors()
+    }
+
+    function runNiriOutput(args) {
+        Quickshell.execDetached(["niri", "msg", "output"].concat(args));
+        postActionRefresh.restart();
     }
 
     function setBrightness(dev, pct) {
-        var p = Qt.createQmlObject('import Quickshell.Io; Process {}', monitorTab);
-        p.command = ["sh", "-c", "echo " + Math.round(pct / 100.0 * 255) + " > /sys/class/backlight/" + dev + "/brightness 2>/dev/null || brightnessctl -d " + dev + " set " + pct + "% 2>/dev/null"];
-        p.startDetached();
-        p.stdout = Qt.createQmlObject('import Quickshell.Io; StdioCollector {}', p);
-        p.stdout.onStreamFinished.connect(function() {
-            monitorTab.refreshMonitors();
-        });
+        if (!dev) return;
+        Quickshell.execDetached(["sh", "-c", "brightnessctl -d " + dev + " set " + Math.round(pct) + "% 2>/dev/null || echo " + Math.round(pct / 100.0 * 255) + " > /sys/class/backlight/" + dev + "/brightness"]);
+        postActionRefresh.restart();
     }
 
-    function setMode(monitor, mode) {
-        var p = Qt.createQmlObject('import Quickshell.Io; Process {}', monitorTab);
-        var cmd = "niri msg action set-output-mode " + monitor.name + " " + mode.width + "x" + mode.height + "@" + mode.refresh;
-        p.command = ["sh", "-c", cmd];
-        p.startDetached();
-        p.stdout = Qt.createQmlObject('import Quickshell.Io; StdioCollector {}', p);
-        p.stdout.onStreamFinished.connect(function() {
-            monitorTab.refreshMonitors();
-        });
+    function updatePositionLocally(idx, newX, newY) {
+        var copy = monitors.slice();
+        var m = Object.assign({}, copy[idx]);
+        m.x = Math.round(newX);
+        m.y = Math.round(newY);
+        copy[idx] = m;
+        monitors = copy;
     }
 
-    function setTransform(monitor, transform) {
-        var p = Qt.createQmlObject('import Quickshell.Io; Process {}', monitorTab);
-        var cmd = "niri msg action set-output-transform " + monitor.name + " " + transform;
-        p.command = ["sh", "-c", cmd];
-        p.startDetached();
-        p.stdout = Qt.createQmlObject('import Quickshell.Io; StdioCollector {}', p);
-        p.stdout.onStreamFinished.connect(function() {
-            monitorTab.refreshMonitors();
-        });
-    }
+    readonly property var selectedMon: (selectedMonitorIdx >= 0 && selectedMonitorIdx < monitors.length) ? monitors[selectedMonitorIdx] : null
 
-    function setScale(monitor, scale) {
-        var p = Qt.createQmlObject('import Quickshell.Io; Process {}', monitorTab);
-        var cmd = "niri msg action set-output-scale " + monitor.name + " " + scale;
-        p.command = ["sh", "-c", cmd];
-        p.startDetached();
-        p.stdout = Qt.createQmlObject('import Quickshell.Io; StdioCollector {}', p);
-        p.stdout.onStreamFinished.connect(function() {
-            monitorTab.refreshMonitors();
-        });
-    }
-
-    function setPosition(monitor, x, y) {
-        var p = Qt.createQmlObject('import Quickshell.Io; Process {}', monitorTab);
-        var cmd = "niri msg action set-output-position " + monitor.name + " " + x + " " + y;
-        p.command = ["sh", "-c", cmd];
-        p.startDetached();
-        p.stdout = Qt.createQmlObject('import Quickshell.Io; StdioCollector {}', p);
-        p.stdout.onStreamFinished.connect(function() {
-            monitorTab.refreshMonitors();
-        });
-    }
-
-    function toggleEnabled(monitor) {
-        var p = Qt.createQmlObject('import Quickshell.Io; Process {}', monitorTab);
-        var cmd = monitor.enabled
-            ? "niri msg action disable-output " + monitor.name
-            : "niri msg action enable-output " + monitor.name;
-        p.command = ["sh", "-c", cmd];
-        p.startDetached();
-        p.stdout = Qt.createQmlObject('import Quickshell.Io; StdioCollector {}', p);
-        p.stdout.onStreamFinished.connect(function() {
-            monitorTab.refreshMonitors();
-        });
-    }
-
-    function transformLabel(t) {
-        if (t === "normal") return "Normal";
-        if (t === "90") return "90°";
-        if (t === "180") return "180°";
-        if (t === "270") return "270°";
-        if (t === "flipped") return "Flipped";
-        if (t === "flipped-90") return "Flipped 90°";
-        if (t === "flipped-180") return "Flipped 180°";
-        if (t === "flipped-270") return "Flipped 270°";
-        return t;
-    }
-
-    ColumnLayout {
+    RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 16
         anchors.rightMargin: 16
         anchors.topMargin: 8
         anchors.bottomMargin: 14
-        spacing: 10
+        spacing: 12
 
-        // Header with refresh button
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 36
-            spacing: 10
-
-            Row {
-                spacing: 6
-                Text { text: "\uf108"; color: theme.accent; font.pixelSize: 12; font.family: theme.iconFont; Layout.alignment: Qt.AlignVCenter }
-                Text { text: "DISPLAYS"; color: theme.textMuted; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont; Layout.alignment: Qt.AlignVCenter }
-                Text { text: monitorTab.monitors.length; color: theme.textDim; font.pixelSize: 10; font.family: theme.uiFont; Layout.alignment: Qt.AlignVCenter }
-            }
-
-            Item { Layout.fillWidth: true }
-
-            Rectangle {
-                width: 32; height: 32; radius: 10
-                color: "#151519"
-                border.color: monitorTab.refreshing ? theme.accent : "#26262C"
-                border.width: 1
-                HoverHandler { id: refHov; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: monitorTab.refreshMonitors() }
-                NumberAnimation on rotation { running: monitorTab.refreshing; loops: Animation.Infinite; from: 0; to: -360; duration: 1000 }
-                Text { anchors.centerIn: parent; text: "\uf021"; color: refHov.hovered ? theme.accent : theme.textMuted; font.pixelSize: 12; font.family: theme.iconFont }
-            }
-        }
-
-        Item {
-            visible: monitorTab.monitors.length === 0
+        // ============================================================
+        // LEFT PANEL: wdisplays Arrangement Canvas + Output Selector
+        // ============================================================
+        Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Text {
-                anchors.centerIn: parent
-                text: monitorTab.refreshing ? "Detecting displays..." : "No displays found"
-                color: theme.textDim
-                font.pixelSize: 12
-                font.family: theme.uiFont
-            }
-        }
+            radius: 14
+            color: "#131317"
+            border.color: "#222228"
+            border.width: 1
 
-        RowLayout {
-            visible: monitorTab.monitors.length > 0
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: 12
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 12
+                spacing: 8
 
-            // Monitor List Sidebar
-            Rectangle {
-                Layout.preferredWidth: 200
-                Layout.fillHeight: true
-                radius: 14
-                color: "#131317"
-                border.color: "#222228"
-                border.width: 1
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 8
-
-                    Text { text: "MONITORS (" + monitorTab.monitors.length + ")"; color: theme.textMuted; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont }
-
-                    ListView {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
+                RowLayout {
+                    Layout.fillWidth: true
+                    Row {
                         spacing: 6
-                        clip: true
+                        Text { text: "\uf108"; color: theme.accent; font.pixelSize: 11; font.family: theme.iconFont; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: "DISPLAYS"; color: theme.textMuted; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: monitorTab.monitors.length; color: theme.textDim; font.pixelSize: 10; font.family: theme.uiFont; anchors.verticalCenter: parent.verticalCenter }
+                    }
+                    Item { Layout.fillWidth: true }
+                    Text { text: "Drag screens to arrange"; color: theme.textDim; font.pixelSize: 9; font.family: theme.uiFont }
+                    Rectangle {
+                        width: 24; height: 24; radius: 7
+                        color: "#18181E"
+                        border.color: monitorTab.refreshing ? theme.accent : "#26262C"
+                        border.width: 1
+                        HoverHandler { id: refHov; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: monitorTab.refreshMonitors() }
+                        Text { anchors.centerIn: parent; text: "\uf021"; color: refHov.hovered ? theme.accent : theme.textMuted; font.pixelSize: 10; font.family: theme.iconFont }
+                    }
+                }
+
+                // Interactive wdisplays Arrangement Canvas
+                Rectangle {
+                    id: canvasBox
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    radius: 10
+                    color: "#0C0C10"
+                    border.color: "#1E1E26"
+                    border.width: 1
+                    clip: true
+
+                    readonly property var bounds: {
+                        if (monitorTab.monitors.length === 0) return { minX: 0, minY: 0, maxX: 1920, maxY: 1080 };
+                        var minX = 999999, minY = 999999, maxX = -999999, maxY = -999999;
+                        for (var i = 0; i < monitorTab.monitors.length; i++) {
+                            var m = monitorTab.monitors[i];
+                            minX = Math.min(minX, m.x);
+                            minY = Math.min(minY, m.y);
+                            maxX = Math.max(maxX, m.x + m.width);
+                            maxY = Math.max(maxY, m.y + m.height);
+                        }
+                        return { minX: minX, minY: minY, maxX: maxX, maxY: maxY };
+                    }
+                    readonly property real fitScale: {
+                        var totalW = Math.max(1, bounds.maxX - bounds.minX);
+                        var totalH = Math.max(1, bounds.maxY - bounds.minY);
+                        return Math.max(0.02, Math.min((width - 40) / totalW, (height - 40) / totalH, 0.14));
+                    }
+                    readonly property real offsetX: (width - (bounds.maxX - bounds.minX) * fitScale) / 2 - bounds.minX * fitScale
+                    readonly property real offsetY: (height - (bounds.maxY - bounds.minY) * fitScale) / 2 - bounds.minY * fitScale
+                    Repeater {
                         model: monitorTab.monitors
                         delegate: Rectangle {
-                            width: ListView.view.width
-                            height: 48
-                            radius: 10
-                            color: index === monitorTab.selectedMonitorIdx ? theme.chipActiveBg : (monHov.hovered ? "#1A1A20" : "#18181E")
-                            border.color: index === monitorTab.selectedMonitorIdx ? theme.accent : "#24242C"
-                            border.width: 1
-                            HoverHandler { id: monHov; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: monitorTab.selectedMonitorIdx = index }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 10
-                                spacing: 8
-
+                            id: screenCard
+                            required property var modelData
+                            required property int index
+                            readonly property bool isSelected: index === monitorTab.selectedMonitorIdx
+                            property bool dragging: false
+                            x: canvasBox.offsetX + modelData.x * canvasBox.fitScale
+                            y: canvasBox.offsetY + modelData.y * canvasBox.fitScale
+                            width: Math.max(58, modelData.width * canvasBox.fitScale)
+                            height: Math.max(38, modelData.height * canvasBox.fitScale)
+                            radius: 7
+                            color: isSelected ? "#1F1D30" : "#16161D"
+                            border.color: isSelected ? theme.accent : "#32323E"
+                            border.width: isSelected ? 2 : 1
+                            opacity: modelData.enabled ? 1.0 : 0.45
+                            z: isSelected ? 10 : 1
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: 2
                                 Rectangle {
-                                    width: 28; height: 28; radius: 7
-                                    color: model.enabled ? "#34D399" : "#4A4A52"
-                                    Text { anchors.centerIn: parent; text: "\uf108"; color: model.enabled ? "#050505" : theme.textDim; font.pixelSize: 11; font.family: theme.iconFont }
-                                }
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 0
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: tagLbl.implicitWidth + 10
+                                    height: 16
+                                    radius: 4
+                                    color: isSelected ? theme.accent : "#252530"
                                     Text {
-                                        Layout.fillWidth: true
-                                        text: model.name
-                                        color: theme.text
-                                        font.pixelSize: 11
+                                        id: tagLbl
+                                        anchors.centerIn: parent
+                                        text: modelData.name
+                                        color: isSelected ? "#050505" : theme.text
+                                        font.pixelSize: 9
                                         font.bold: true
                                         font.family: theme.uiFont
-                                        elide: Text.ElideRight
                                     }
-                                    Text {
-                                        text: (model.currentMode.width || model.width) + "×" + (model.currentMode.height || model.height) + (model.currentMode.refresh ? "@" + model.currentMode.refresh + "Hz" : "")
-                                        color: theme.textDim
-                                        font.pixelSize: 9
-                                        font.family: theme.uiFont
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: modelData.width + "×" + modelData.height
+                                    color: theme.textMuted
+                                    font.pixelSize: 8
+                                    font.family: theme.uiFont
+                                }
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.OpenHandCursor
+                                property real startMX: 0
+                                property real startMY: 0
+                                property real startLX: 0
+                                property real startLY: 0
+                                onPressed: (mouse) => {
+                                    monitorTab.selectedMonitorIdx = index;
+                                    startMX = mouse.x + screenCard.x;
+                                    startMY = mouse.y + screenCard.y;
+                                    startLX = modelData.x;
+                                    startLY = modelData.y;
+                                    screenCard.dragging = true;
+                                    cursorShape = Qt.ClosedHandCursor;
+                                }
+                                onPositionChanged: (mouse) => {
+                                    if (!screenCard.dragging) return;
+                                    var dx = ((mouse.x + screenCard.x) - startMX) / canvasBox.fitScale;
+                                    var dy = ((mouse.y + screenCard.y) - startMY) / canvasBox.fitScale;
+                                    var cx = Math.round((startLX + dx) / 10) * 10;
+                                    var cy = Math.round((startLY + dy) / 10) * 10;
+                                    for (var j = 0; j < monitorTab.monitors.length; j++) {
+                                        if (j === index) continue;
+                                        var o = monitorTab.monitors[j];
+                                        if (Math.abs(cx - (o.x + o.width)) < 60) cx = o.x + o.width;
+                                        if (Math.abs((cx + modelData.width) - o.x) < 60) cx = o.x - modelData.width;
+                                        if (Math.abs(cx - o.x) < 60) cx = o.x;
+                                        if (Math.abs(cy - o.y) < 60) cy = o.y;
+                                        if (Math.abs(cy - (o.y + o.height)) < 60) cy = o.y + o.height;
+                                        if (Math.abs((cy + modelData.height) - o.y) < 60) cy = o.y - modelData.height;
                                     }
+                                    monitorTab.updatePositionLocally(index, cx, cy);
+                                }
+                                onReleased: {
+                                    screenCard.dragging = false;
+                                    cursorShape = Qt.OpenHandCursor;
+                                    var cur = monitorTab.monitors[index];
+                                    monitorTab.runNiriOutput([cur.name, "position", "set", cur.x.toString(), cur.y.toString()]);
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            // Monitor Details Panel
-            Rectangle {
-                visible: monitorTab.selectedMonitorIdx >= 0 && monitorTab.selectedMonitorIdx < monitorTab.monitors.length
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                radius: 14
-                color: "#131317"
-                border.color: "#222228"
-                border.width: 1
-
-                property var mon: monitorTab.monitors[monitorTab.selectedMonitorIdx]
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 16
-                    spacing: 12
-
-                    // Monitor Header
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 10
-
-                        Rectangle {
-                            width: 48; height: 48; radius: 12
-                            color: mon.enabled ? "#1A3A2A" : "#3A1A1A"
-                            border.color: mon.enabled ? "#34D399" : "#F87171"
-                            border.width: 1
-                            Text { anchors.centerIn: parent; text: "\uf108"; color: mon.enabled ? "#34D399" : "#F87171"; font.pixelSize: 18; font.family: theme.iconFont }
-                        }
-
-                        ColumnLayout {
+                // Output Selector Tabs (wdisplays style)
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Repeater {
+                        model: monitorTab.monitors
+                        delegate: Rectangle {
+                            required property var modelData
+                            required property int index
+                            readonly property bool active: index === monitorTab.selectedMonitorIdx
                             Layout.fillWidth: true
-                            spacing: 2
-                            Text {
-                                Layout.fillWidth: true
-                                text: mon.name
-                                color: theme.text
-                                font.pixelSize: 16
-                                font.bold: true
-                                font.family: theme.uiFont
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                text: (mon.make ? mon.make + " " : "") + (mon.model || "Unknown Model") + (mon.serial ? " (" + mon.serial + ")" : "")
-                                color: theme.textMuted
-                                font.pixelSize: 11
-                                font.family: theme.uiFont
-                                elide: Text.ElideRight
-                            }
-                        }
-
-                        Rectangle {
-                            width: 32; height: 32; radius: 8
-                            color: "#151519"
-                            border.color: "#26262C"
+                            height: 28
+                            radius: 8
+                            color: active ? theme.accent : "#18181E"
+                            border.color: active ? theme.accent : "#262630"
                             border.width: 1
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: monitorTab.toggleEnabled(mon) }
-                            Text { anchors.centerIn: parent; text: mon.enabled ? "\uf2ed" : "\uf04b"; color: mon.enabled ? theme.accent : theme.textMuted; font.pixelSize: 11; font.family: theme.iconFont }
-                        }
-                    }
-
-                    // Brightness Slider (if available)
-                    Rectangle {
-                        visible: mon.brightness !== undefined
-                        Layout.fillWidth: true
-                        radius: 12
-                        color: "#18181E"
-                        border.color: "#24242C"
-                        border.width: 1
-
-                        ColumnLayout {
-                            anchors.fill: parent
-                            anchors.margins: 12
-                            spacing: 8
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-                                Text { text: "\uf185"; color: theme.accent; font.pixelSize: 12; font.family: theme.iconFont }
-                                Text { text: "BRIGHTNESS"; color: theme.textMuted; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont }
-                                Item { Layout.fillWidth: true }
-                                Text { text: mon.brightness + "%"; color: theme.text; font.pixelSize: 12; font.bold: true; font.family: theme.uiFont }
-                            }
-
-                            Slider {
-                                Layout.fillWidth: true
-                                implicitHeight: 20
-                                from: 1; to: 100; value: mon.brightness
-                                onMoved: {
+                            TapHandler { onTapped: monitorTab.selectedMonitorIdx = index }
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 5
+                                Rectangle {
+                                    width: 6; height: 6; radius: 3
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: active ? "#050505" : (modelData.enabled ? "#34D399" : "#6E6E76")
                                 }
-                                onPressedChanged: {
-                                    if (!pressed) {
-                                        monitorTab.setBrightness(mon.brightnessDev, value);
-                                    }
-                                }
-                                background: Rectangle {
-                                    x: parent.leftPadding
-                                    y: parent.topPadding + parent.availableHeight / 2 - height / 2
-                                    width: parent.availableWidth; height: 6; radius: 3; color: "#242429"
-                                    Rectangle { width: parent.visualPosition * parent.width; height: parent.height; radius: 3; color: theme.accent }
-                                }
-                                handle: Rectangle {
-                                    x: parent.leftPadding + parent.visualPosition * (parent.availableWidth - width)
-                                    y: parent.topPadding + parent.availableHeight / 2 - height / 2
-                                    width: 16; height: 16; radius: 8; color: "#FFFFFF"
-                                }
-                            }
-                        }
-                    }
-
-                    // Resolution & Refresh Rate
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 44
-                            radius: 10
-                            color: "#151519"
-                            border.color: resPopup.visible ? theme.accent : "#26262C"
-                            border.width: 1
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: resPopup.visible ? resPopup.close() : resPopup.open() }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 12
-                                spacing: 8
-                                Text { text: "\uf108"; color: theme.textMuted; font.pixelSize: 11; font.family: theme.iconFont }
                                 Text {
-                                    Layout.fillWidth: true
-                                    text: (mon.currentMode.width || mon.width) + "×" + (mon.currentMode.height || mon.height)
-                                    color: theme.text
-                                    font.pixelSize: 11
+                                    text: modelData.name
+                                    color: active ? "#050505" : theme.text
+                                    font.pixelSize: 10
                                     font.bold: true
                                     font.family: theme.uiFont
-                                    elide: Text.ElideRight
-                                }
-                                Text { text: "\uf078"; color: theme.textMuted; font.pixelSize: 9; font.family: theme.iconFont }
-                            }
-
-                            Popup {
-                                id: resPopup
-                                y: parent.height + 4
-                                width: 220
-                                padding: 6
-                                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                                background: Rectangle { color: "#14141A"; radius: 10; border.color: theme.accent; border.width: 1 }
-                                contentItem: Column {
-                                    spacing: 3
-                                    Repeater {
-                                        model: mon.modes
-                                        Rectangle {
-                                            width: 208; height: 28; radius: 7
-                                            color: (mon.currentMode.width === modelData.width && mon.currentMode.height === modelData.height && mon.currentMode.refresh === modelData.refresh) ? theme.chipActiveBg : (resHov.hovered ? "#1E1E26" : "transparent")
-                                            HoverHandler { id: resHov; cursorShape: Qt.PointingHandCursor }
-                                            TapHandler {
-                                                onTapped: {
-                                                    monitorTab.setMode(mon, modelData);
-                                                    resPopup.close();
-                                                }
-                                            }
-                                            Text {
-                                                anchors.fill: parent
-                                                anchors.leftMargin: 8; anchors.rightMargin: 8
-                                                verticalAlignment: Text.AlignVCenter
-                                                text: modelData.width + "×" + modelData.height + "@" + modelData.refresh + "Hz"
-                                                color: (mon.currentMode.width === modelData.width && mon.currentMode.height === modelData.height && mon.currentMode.refresh === modelData.refresh) ? theme.accent : theme.text
-                                                font.pixelSize: 10
-                                                font.family: theme.uiFont
-                                                elide: Text.ElideRight
-                                            }
-                                        }
-                                    }
                                 }
                             }
                         }
                     }
-
-                    // Transform / Orientation
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-
-                        Text { text: "\uf047"; color: theme.textMuted; font.pixelSize: 12; font.family: theme.iconFont; Layout.alignment: Qt.AlignVCenter }
-                        Text { text: "ORIENTATION"; color: theme.textMuted; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont; Layout.alignment: Qt.AlignVCenter }
-                        Item { Layout.fillWidth: true }
-
-                        Row {
-                            spacing: 6
-                            Repeater {
-                                model: ["normal", "90", "180", "270"]
-                                Rectangle {
-                                    width: 44; height: 30; radius: 8
-                                    color: mon.transform === modelData ? theme.accent : "#16161C"
-                                    border.color: mon.transform === modelData ? theme.accent : "transparent"
-                                    border.width: 1
-                                    Text { anchors.centerIn: parent; text: monitorTab.transformLabel(modelData); color: mon.transform === modelData ? "#050505" : theme.textMuted; font.pixelSize: 10; font.bold: mon.transform === modelData; font.family: theme.uiFont }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: monitorTab.setTransform(mon, modelData) }
-                                }
-                            }
-                        }
-                    }
-
-                    // Scale
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-
-                        Text { text: "\uf065"; color: theme.textMuted; font.pixelSize: 12; font.family: theme.iconFont; Layout.alignment: Qt.AlignVCenter }
-                        Text { text: "SCALE"; color: theme.textMuted; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont; Layout.alignment: Qt.AlignVCenter }
-                        Item { Layout.fillWidth: true }
-
-                        Row {
-                            spacing: 6
-                            Repeater {
-                                model: [1.0, 1.25, 1.5, 1.75, 2.0]
-                                Rectangle {
-                                    width: 44; height: 30; radius: 8
-                                    color: Math.abs(mon.scale - modelData) < 0.01 ? theme.accent : "#16161C"
-                                    border.color: Math.abs(mon.scale - modelData) < 0.01 ? theme.accent : "transparent"
-                                    border.width: 1
-                                    Text { anchors.centerIn: parent; text: modelData + "×"; color: Math.abs(mon.scale - modelData) < 0.01 ? "#050505" : theme.textMuted; font.pixelSize: 10; font.bold: Math.abs(mon.scale - modelData) < 0.01; font.family: theme.uiFont }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: monitorTab.setScale(mon, modelData) }
-                                }
-                            }
-                        }
-                    }
-
-                    // Position (for multi-monitor layout)
-                    RowLayout {
-                        visible: monitorTab.monitors.length > 1
-                        Layout.fillWidth: true
-                        spacing: 12
-
-                        Text { text: "\uf041"; color: theme.textMuted; font.pixelSize: 12; font.family: theme.iconFont; Layout.alignment: Qt.AlignVCenter }
-                        Text { text: "POSITION"; color: theme.textMuted; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont; Layout.alignment: Qt.AlignVCenter }
-                        Item { Layout.fillWidth: true }
-
-                        Row {
-                            spacing: 8
-                            Rectangle {
-                                width: 60; height: 30; radius: 8
-                                color: "#16161C"
-                                border.color: "#32323E"
-                                border.width: 1
-                                RowLayout { anchors.fill: parent; anchors.margins: 4; spacing: 4
-                                    Text { text: "X"; color: theme.textDim; font.pixelSize: 9; font.family: theme.uiFont }
-                                    TextInput {
-                                        id: posXInput
-                                        Layout.fillWidth: true
-                                        color: theme.text
-                                        font.pixelSize: 10
-                                        font.family: theme.uiFont
-                                        text: mon.x
-                                        selectByMouse: true
-                                        Keys.onReturnPressed: monitorTab.setPosition(mon, parseInt(text), mon.y)
-                                    }
-                                }
-                            }
-                            Rectangle {
-                                width: 60; height: 30; radius: 8
-                                color: "#16161C"
-                                border.color: "#32323E"
-                                border.width: 1
-                                RowLayout { anchors.fill: parent; anchors.margins: 4; spacing: 4
-                                    Text { text: "Y"; color: theme.textDim; font.pixelSize: 9; font.family: theme.uiFont }
-                                    TextInput {
-                                        id: posYInput
-                                        Layout.fillWidth: true
-                                        color: theme.text
-                                        font.pixelSize: 10
-                                        font.family: theme.uiFont
-                                        text: mon.y
-                                        selectByMouse: true
-                                        Keys.onReturnPressed: monitorTab.setPosition(mon, mon.x, parseInt(text))
-                                    }
-                                }
-                            }
-                            Rectangle {
-                                Layout.preferredWidth: 90; height: 30; radius: 8
-                                color: theme.accent
-                                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: monitorTab.setPosition(mon, parseInt(posXInput.text), parseInt(posYInput.text)) }
-                                Text { anchors.centerIn: parent; text: "Apply"; color: "#050505"; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont }
-                            }
-                        }
-                    }
-
-                    Item { Layout.fillHeight: true }
                 }
             }
+        }
 
-            // Placeholder when no monitor selected
-            Rectangle {
-                visible: monitorTab.selectedMonitorIdx < 0 || monitorTab.selectedMonitorIdx >= monitorTab.monitors.length
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                radius: 14
-                color: "#131317"
-                border.color: "#222228"
-                border.width: 1
+        // ============================================================
+        // RIGHT PANEL: Monitor Properties & Controls
+        // ============================================================
+        Rectangle {
+            visible: monitorTab.selectedMon !== null
+            Layout.preferredWidth: 345
+            Layout.fillHeight: true
+            radius: 14
+            color: "#131317"
+            border.color: "#222228"
+            border.width: 1
+            readonly property var mon: monitorTab.selectedMon
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 12
+                spacing: 8
 
-                Text {
-                    anchors.centerIn: parent
-                    text: "Select a monitor to configure"
-                    color: theme.textDim
-                    font.pixelSize: 12
-                    font.family: theme.uiFont
+                // Monitor Header + Power Toggle
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Rectangle {
+                        width: 28; height: 28; radius: 8
+                        color: mon && mon.enabled ? "#1A3A2A" : "#3A1A1A"
+                        border.color: mon && mon.enabled ? "#34D399" : "#F87171"
+                        border.width: 1
+                        Text { anchors.centerIn: parent; text: "\uf108"; color: mon && mon.enabled ? "#34D399" : "#F87171"; font.pixelSize: 12; font.family: theme.iconFont }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        Text {
+                            Layout.fillWidth: true
+                            text: mon ? mon.name : ""
+                            color: theme.text
+                            font.pixelSize: 12
+                            font.bold: true
+                            font.family: theme.uiFont
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: mon ? ((mon.make ? mon.make + " " : "") + (mon.modelName || mon.name)) : ""
+                            color: theme.textMuted
+                            font.pixelSize: 9
+                            font.family: theme.uiFont
+                            elide: Text.ElideRight
+                        }
+                    }
+                    Rectangle {
+                        width: 56; height: 24; radius: 12
+                        color: mon && mon.enabled ? "#162E24" : "#26181B"
+                        border.color: mon && mon.enabled ? "#34D399" : "#F87171"
+                        border.width: 1
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: if (mon) monitorTab.runNiriOutput([mon.name, mon.enabled ? "off" : "on"]) }
+                        Text {
+                            anchors.centerIn: parent
+                            text: mon && mon.enabled ? "Active" : "Off"
+                            color: mon && mon.enabled ? "#34D399" : "#F87171"
+                            font.pixelSize: 9
+                            font.bold: true
+                            font.family: theme.uiFont
+                        }
+                    }
+                }
+
+                // Compact Brightness Bar (when supported)
+                Rectangle {
+                    visible: mon && mon.brightness >= 0
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 30
+                    radius: 8
+                    color: "#18181E"
+                    border.color: "#24242C"
+                    border.width: 1
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 8
+                        Text { text: "\uf185"; color: theme.accent; font.pixelSize: 11; font.family: theme.iconFont }
+                        Slider {
+                            id: bSlider
+                            Layout.fillWidth: true
+                            implicitHeight: 18
+                            from: 1; to: 100
+                            value: mon ? Math.max(1, mon.brightness) : 50
+                            onPressedChanged: if (!pressed && mon) monitorTab.setBrightness(mon.brightnessDev, value)
+                            background: Rectangle {
+                                x: parent.leftPadding; y: parent.topPadding + parent.availableHeight / 2 - height / 2
+                                width: parent.availableWidth; height: 4; radius: 2; color: "#26262E"
+                                Rectangle { width: parent.visualPosition * parent.width; height: parent.height; radius: 2; color: theme.accent }
+                            }
+                            handle: Rectangle {
+                                x: parent.leftPadding + parent.visualPosition * (parent.availableWidth - width)
+                                y: parent.topPadding + parent.availableHeight / 2 - height / 2
+                                width: 12; height: 12; radius: 6; color: "#FFFFFF"
+                            }
+                        }
+                        Text { text: Math.round(bSlider.value) + "%"; color: theme.text; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont }
+                    }
+                }
+
+                // Resolution & Refresh Dropdown
+                Rectangle {
+                    id: modeBox
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 32
+                    radius: 8
+                    color: "#18181E"
+                    border.color: resPopup.visible ? theme.accent : "#26262C"
+                    border.width: 1
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: resPopup.visible ? resPopup.close() : resPopup.open() }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 8
+                        Text { text: "\uf108"; color: theme.textMuted; font.pixelSize: 10; font.family: theme.iconFont }
+                        Text {
+                            Layout.fillWidth: true
+                            text: mon ? mon.currentModeLabel : "Select mode..."
+                            color: theme.text
+                            font.pixelSize: 10
+                            font.bold: true
+                            font.family: theme.uiFont
+                            elide: Text.ElideRight
+                        }
+                        Text { text: "\uf078"; color: theme.textMuted; font.pixelSize: 9; font.family: theme.iconFont }
+                    }
+                    Popup {
+                        id: resPopup
+                        y: parent.height + 4
+                        width: modeBox.width
+                        height: Math.min(180, (mon ? mon.modes.length : 1) * 30 + 12)
+                        padding: 6
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                        background: Rectangle { color: "#14141A"; radius: 10; border.color: theme.accent; border.width: 1 }
+                        contentItem: ListView {
+                            clip: true
+                            spacing: 2
+                            model: mon ? mon.modes : []
+                            delegate: Rectangle {
+                                required property var modelData
+                                width: ListView.view.width
+                                height: 26
+                                radius: 6
+                                color: modelData.isCurrent ? theme.chipActiveBg : (mHov.hovered ? "#1E1E26" : "transparent")
+                                HoverHandler { id: mHov; cursorShape: Qt.PointingHandCursor }
+                                TapHandler {
+                                    onTapped: {
+                                        if (mon) monitorTab.runNiriOutput([mon.name, "mode", modelData.modeArg]);
+                                        resPopup.close();
+                                    }
+                                }
+                                Text {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8; anchors.rightMargin: 8
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: modelData.label
+                                    color: modelData.isCurrent ? theme.accent : theme.text
+                                    font.pixelSize: 10
+                                    font.family: theme.uiFont
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Orientation Row
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 5
+                    Text { text: "ORIENTATION"; color: theme.textMuted; font.pixelSize: 9; font.bold: true; font.family: theme.uiFont; Layout.preferredWidth: 74 }
+                    Repeater {
+                        model: [
+                            { label: "Normal", val: "normal", match: "Normal" },
+                            { label: "90°", val: "90", match: "90" },
+                            { label: "180°", val: "180", match: "180" },
+                            { label: "270°", val: "270", match: "270" }
+                        ]
+                        Rectangle {
+                            required property var modelData
+                            readonly property bool active: mon && (mon.transform === modelData.match || mon.transform.toLowerCase() === modelData.val)
+                            Layout.fillWidth: true
+                            height: 24
+                            radius: 7
+                            color: active ? theme.accent : "#18181E"
+                            border.color: active ? theme.accent : "#262630"
+                            border.width: 1
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: if (mon) monitorTab.runNiriOutput([mon.name, "transform", modelData.val]) }
+                            Text {
+                                anchors.centerIn: parent
+                                text: modelData.label
+                                color: active ? "#050505" : theme.textMuted
+                                font.pixelSize: 9
+                                font.bold: active
+                                font.family: theme.uiFont
+                            }
+                        }
+                    }
+                }
+
+                // Scale Row
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Text { text: "SCALE"; color: theme.textMuted; font.pixelSize: 9; font.bold: true; font.family: theme.uiFont; Layout.preferredWidth: 74 }
+                    Repeater {
+                        model: [1.0, 1.25, 1.5, 1.75, 2.0]
+                        Rectangle {
+                            required property real modelData
+                            readonly property bool active: mon && Math.abs(mon.scale - modelData) < 0.01
+                            Layout.fillWidth: true
+                            height: 24
+                            radius: 7
+                            color: active ? theme.accent : "#18181E"
+                            border.color: active ? theme.accent : "#262630"
+                            border.width: 1
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: if (mon) monitorTab.runNiriOutput([mon.name, "scale", modelData.toString()]) }
+                            Text {
+                                anchors.centerIn: parent
+                                text: modelData + "×"
+                                color: active ? "#050505" : theme.textMuted
+                                font.pixelSize: 9
+                                font.bold: active
+                                font.family: theme.uiFont
+                            }
+                        }
+                    }
+                }
+
+                // Position (X / Y) + Apply Row
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Text { text: "POSITION"; color: theme.textMuted; font.pixelSize: 9; font.bold: true; font.family: theme.uiFont; Layout.preferredWidth: 74 }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 26
+                        radius: 7
+                        color: "#18181E"
+                        border.color: posXInput.activeFocus ? theme.accent : "#262630"
+                        border.width: 1
+                        RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: 7; anchors.rightMargin: 7; spacing: 4
+                            Text { text: "X"; color: theme.textDim; font.pixelSize: 9; font.bold: true; font.family: theme.uiFont }
+                            TextInput {
+                                id: posXInput
+                                Layout.fillWidth: true
+                                color: theme.text
+                                font.pixelSize: 10
+                                font.bold: true
+                                font.family: theme.uiFont
+                                text: mon ? mon.x.toString() : "0"
+                                selectByMouse: true
+                                Keys.onReturnPressed: if (mon) monitorTab.runNiriOutput([mon.name, "position", "set", posXInput.text, posYInput.text])
+                            }
+                        }
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 26
+                        radius: 7
+                        color: "#18181E"
+                        border.color: posYInput.activeFocus ? theme.accent : "#262630"
+                        border.width: 1
+                        RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: 7; anchors.rightMargin: 7; spacing: 4
+                            Text { text: "Y"; color: theme.textDim; font.pixelSize: 9; font.bold: true; font.family: theme.uiFont }
+                            TextInput {
+                                id: posYInput
+                                Layout.fillWidth: true
+                                color: theme.text
+                                font.pixelSize: 10
+                                font.bold: true
+                                font.family: theme.uiFont
+                                text: mon ? mon.y.toString() : "0"
+                                selectByMouse: true
+                                Keys.onReturnPressed: if (mon) monitorTab.runNiriOutput([mon.name, "position", "set", posXInput.text, posYInput.text])
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: 56; height: 26; radius: 7
+                        color: theme.accent
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: if (mon) monitorTab.runNiriOutput([mon.name, "position", "set", posXInput.text, posYInput.text]) }
+                        Text { anchors.centerIn: parent; text: "Apply"; color: "#050505"; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont }
+                    }
                 }
             }
         }
