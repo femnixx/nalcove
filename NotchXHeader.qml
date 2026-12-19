@@ -93,6 +93,7 @@ Item {
         if (name === "Power")     return "\uf0e7";
         if (name === "Notifs")    return "\uf0f3";
         if (name === "Bluetooth") return "\uf294";
+        if (name === "Weather")   return "\uf6c4";
         return "\uf141";
     }
 
@@ -171,7 +172,7 @@ Item {
 
                 // "More ▾" Button to Toggle Row 2 (Just like NotchX!)
                 Rectangle {
-                    readonly property bool hasActiveSecondary: ["Clipboard", "Network", "Power", "Notifs", "Apps", "Wallpaper"].indexOf(shell.currentTab) !== -1
+                    readonly property bool hasActiveSecondary: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs", "Weather"].indexOf(shell.currentTab) !== -1
                     width: 50
                     height: 28
                     radius: 8
@@ -309,7 +310,7 @@ Item {
             Layout.preferredHeight: 34
             spacing: 10
                 Repeater {
-                    model: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs"]
+                    model: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs", "Weather"]
                     Rectangle {
                         readonly property bool isActive: shell.currentTab === modelData
                         width: 50

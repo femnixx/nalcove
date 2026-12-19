@@ -505,19 +505,20 @@ ShellRoot {
                 visible: shell.notchState === 2
                 active: shell.notchState === 2
                 sourceComponent: shell.currentTab === "Home"      ? homeComp
-                               : shell.currentTab === "Media"     ? mediaComp
-                               : shell.currentTab === "Shelf"     ? shelfComp
-                               : shell.currentTab === "Notes"     ? notesComp
-                               : shell.currentTab === "Calendar"  ? calendarComp
-                               : shell.currentTab === "Clipboard" ? clipboardComp
-                               : shell.currentTab === "Audio"     ? audioComp
-                               : shell.currentTab === "Network"   ? connectComp
-                               : shell.currentTab === "Power"     ? powerComp
-                               : shell.currentTab === "Bluetooth" ? bluetoothComp
-                               : shell.currentTab === "Notifs"    ? notifsComp
-                               : shell.currentTab === "Apps"      ? appsComp
-                               : shell.currentTab === "Wallpaper" ? wallpaperComp
-                               : homeComp
+                           : shell.currentTab === "Media"     ? mediaComp
+                           : shell.currentTab === "Shelf"     ? shelfComp
+                           : shell.currentTab === "Notes"     ? notesComp
+                           : shell.currentTab === "Calendar"  ? calendarComp
+                           : shell.currentTab === "Clipboard" ? clipboardComp
+                           : shell.currentTab === "Audio"     ? audioComp
+                           : shell.currentTab === "Network"   ? connectComp
+                           : shell.currentTab === "Power"     ? powerComp
+                           : shell.currentTab === "Bluetooth" ? bluetoothComp
+                           : shell.currentTab === "Notifs"    ? notifsComp
+                           : shell.currentTab === "Apps"      ? appsComp
+                           : shell.currentTab === "Wallpaper" ? wallpaperComp
+                           : shell.currentTab === "Weather"   ? weatherComp
+                           : homeComp
             }
 
 
@@ -591,6 +592,10 @@ ShellRoot {
     Component {
         id: wallpaperComp
         WallpaperTab { width: tabLoader.width; height: tabLoader.height }
+    }
+    Component {
+        id: weatherComp
+        WeatherTab { width: tabLoader.width; height: tabLoader.height }
     }
 
     LockScreen {

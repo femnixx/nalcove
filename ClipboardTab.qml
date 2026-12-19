@@ -12,13 +12,14 @@ Item {
 
     property var allClips: []
     property var pinnedIds: ({})
-    property var clipTimes: ({})    // clip id -> timestamp (ms) when first seen
+    property var clipTimes: ({})
+    property var attemptedOcrIds: ({})
+    property bool ignoreNextWatch: false
     property string searchQuery: ""
 
     ListModel { id: filteredModel }
 
     Component.onCompleted: {
-        // Ensure thumbnail dir exists; liveWatchProc (below) starts cliphist watchers automatically
         Quickshell.execDetached(["mkdir", "-p", "/tmp/notch-clip-thumbs"]);
         refreshClips();
         searchInput.forceActiveFocus();
@@ -68,6 +69,7 @@ Item {
     onSearchQueryChanged: rebuildFilteredModel()
 
     function copyClip(clipId) {
+        ignoreNextWatch = true;
         Quickshell.execDetached(["sh", "-c", "cliphist decode " + clipId + " | wl-copy"]);
     }
 
@@ -89,8 +91,7 @@ Item {
     function formatClipTime(ms) {
         var d = new Date(ms);
         var now = Date.now();
-        var diff = now - ms;
-        if (diff < 60000) return "just now";
+        if (now - ms < 60000) return "just now";
         return Qt.formatTime(d, "h:mm AP") + " · " + Qt.formatDate(d, "d MMM");
     }
 
@@ -98,11 +99,11 @@ Item {
         Quickshell.execDetached(["cliphist", "wipe"]);
         Quickshell.execDetached(["sh", "-c", "rm -f /tmp/notch-clip-thumbs/*"]);
         pinnedIds = ({});
+        attemptedOcrIds = ({});
         allClips = [];
         filteredModel.clear();
     }
 
-    // Fetch up to 60 entries + read cached OCR .txt files
     Process {
         id: listProc
         running: false
@@ -126,14 +127,13 @@ Item {
                     var thumb = "/tmp/notch-clip-thumbs/" + id + ".png";
                     var ocrFile = "/tmp/notch-clip-thumbs/" + id + ".txt";
 
-                    // Preserve first-seen timestamp across refreshes
                     if (!clipboardTab.clipTimes[id]) clipboardTab.clipTimes[id] = Date.now();
 
-                    if (isImg) {
-                        // Decode image + run fast Tesseract OCR once, caching the result in .txt
+                    if (isImg && !clipboardTab.attemptedOcrIds[id]) {
+                        clipboardTab.attemptedOcrIds[id] = true;
                         decodeAndOcrCmds.push(
                             "[ -f '" + thumb + "' ] || cliphist decode " + id + " > '" + thumb + "' 2>/dev/null; " +
-                            "if [ -f '" + thumb + "' ] && [ ! -f '" + ocrFile + "' ]; then " +
+                            "if [ -f '" + thumb + "' ] && [ ! -f '" + ocrFile + "' ] && command -v tesseract >/dev/null 2>&1; then " +
                             "tesseract '" + thumb + "' stdout --oem 1 -l eng 2>/dev/null | tr -s '[:space:]' ' ' > '" + ocrFile + "'; fi"
                         );
                     }
@@ -172,11 +172,9 @@ Item {
         onExited: clipboardTab.refreshClips()
     }
 
-    // Live watcher with debounce: batches rapid clipboard updates into a single
-    // refresh to avoid ListView delegate rebuild flicker on every copy.
     Timer {
         id: liveDebounceTimer
-        interval: 150
+        interval: 200
         repeat: false
         onTriggered: clipboardTab.refreshClips()
     }
@@ -189,13 +187,16 @@ Item {
             splitMarker: "\n"
             onRead: (line) => {
                 if (line.trim() === "UPDATED") {
+                    if (clipboardTab.ignoreNextWatch) {
+                        clipboardTab.ignoreNextWatch = false;
+                        return;
+                    }
                     liveDebounceTimer.restart();
                 }
             }
         }
     }
 
-    // ---- Main NotchX Clipboard Layout ----
     ColumnLayout {
         anchors.fill: parent
         anchors.leftMargin: 16
@@ -204,7 +205,6 @@ Item {
         anchors.bottomMargin: 14
         spacing: 10
 
-        // Fixed-Height Top Search Bar + Clear Button (38px tall, never stretches!)
         RowLayout {
             Layout.fillWidth: true
             Layout.preferredHeight: 38
@@ -259,17 +259,12 @@ Item {
                         color: theme.textMuted
                         font.pixelSize: 11
                         font.family: theme.iconFont
-                        MouseArea {
-                            anchors.fill: parent
-                            anchors.margins: -4
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: searchInput.text = ""
-                        }
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: searchInput.text = "" }
                     }
                 }
             }
 
-            // Clear Button
             Rectangle {
                 Layout.preferredWidth: 68
                 Layout.fillHeight: true
@@ -278,7 +273,8 @@ Item {
                 border.color: "#26262C"
                 border.width: 1
 
-                HoverHandler { id: clearHover }
+                HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: clipboardTab.clearAllUnpinned() }
                 Text {
                     anchors.centerIn: parent
                     text: "Clear"
@@ -287,15 +283,9 @@ Item {
                     font.bold: true
                     font.family: theme.uiFont
                 }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: clipboardTab.clearAllUnpinned()
-                }
             }
         }
 
-        // Empty State (Takes full remaining height cleanly)
         Rectangle {
             visible: filteredModel.count === 0
             Layout.fillWidth: true
@@ -314,7 +304,6 @@ Item {
             }
         }
 
-        // Scrollable Clip List
         ListView {
             id: clipList
             visible: filteredModel.count > 0
@@ -322,10 +311,12 @@ Item {
             Layout.fillHeight: true
             spacing: 7
             clip: true
+            cacheBuffer: 400
             boundsBehavior: Flickable.StopAtBounds
             model: filteredModel
 
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
             delegate: Rectangle {
                 width: clipList.width
                 height: 48
@@ -339,7 +330,6 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                 }
 
-                // TapHandler clicks the row without ever fighting child button cursors!
                 TapHandler {
                     onTapped: clipboardTab.copyClip(model.clipId)
                 }
@@ -349,7 +339,7 @@ Item {
                     anchors.leftMargin: 8
                     anchors.rightMargin: 12
                     spacing: 12
-                    // Left Thumbnail / Type Icon Box
+
                     Rectangle {
                         Layout.preferredWidth: 34
                         Layout.preferredHeight: 34
@@ -358,27 +348,30 @@ Item {
                         border.color: "#222228"
                         border.width: 1
                         clip: true
+
                         Image {
                             anchors.fill: parent
                             source: model.isImage ? model.thumbPath : ""
                             asynchronous: true
                             sourceSize: Qt.size(64, 64)
                             fillMode: Image.PreserveAspectCrop
-                            visible: !!model.isImage
+                            visible: !!model.isImage && model.thumbPath !== ""
                         }
+
                         Text {
-                            visible: !model.isImage
+                            visible: !model.isImage || model.thumbPath === ""
                             anchors.centerIn: parent
-                            text: "\uf0f6"
+                            text: model.isImage ? "\uf03e" : "\uf0f6"
                             color: theme.accent
                             font.pixelSize: 14
                             font.family: theme.iconFont
                         }
                     }
-                    // Center Two-Line Clip Text + Tag
+
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 1
+
                         Text {
                             Layout.fillWidth: true
                             text: model.preview
@@ -390,8 +383,10 @@ Item {
                             maximumLineCount: 1
                             textFormat: Text.PlainText
                         }
+
                         Row {
                             spacing: 6
+
                             Text {
                                 text: model.timeStr || (model.isImage ? "Image" : "Text")
                                 color: theme.textDim
@@ -399,6 +394,7 @@ Item {
                                 font.family: theme.uiFont
                                 textFormat: Text.PlainText
                             }
+
                             Text {
                                 visible: model.pinned
                                 text: "· Pinned"
@@ -409,14 +405,14 @@ Item {
                             }
                         }
                     }
-                    // Right Action Buttons: Copy | Pin | Delete (Using HoverHandler + TapHandler = zero cursor flicker)
+
                     Row {
                         spacing: 10
                         Layout.alignment: Qt.AlignVCenter
 
                         Item {
                             width: 24; height: 24
-                            HoverHandler { id: copyBtnHover; cursorShape: Qt.PointingHandCursor }
+                            HoverHandler { id: copyBtnHover }
                             TapHandler { onTapped: clipboardTab.copyClip(model.clipId) }
                             Text {
                                 anchors.centerIn: parent
@@ -429,7 +425,7 @@ Item {
 
                         Item {
                             width: 24; height: 24
-                            HoverHandler { id: pinBtnHover; cursorShape: Qt.PointingHandCursor }
+                            HoverHandler { id: pinBtnHover }
                             TapHandler { onTapped: clipboardTab.togglePin(model.clipId) }
                             Text {
                                 anchors.centerIn: parent
@@ -442,7 +438,7 @@ Item {
 
                         Item {
                             width: 24; height: 24
-                            HoverHandler { id: delBtnHover; cursorShape: Qt.PointingHandCursor }
+                            HoverHandler { id: delBtnHover }
                             TapHandler { onTapped: clipboardTab.deleteClip(model.clipId) }
                             Text {
                                 anchors.centerIn: parent
