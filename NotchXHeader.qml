@@ -86,6 +86,7 @@ Item {
         if (name === "Notes")     return "\uf02d";
         if (name === "Calendar")  return "\uf073";
         if (name === "Audio")     return "\uf1de";
+        if (name === "Timer")     return "\uf017";
         if (name === "Apps")      return "\uf00a";
         if (name === "Wallpaper") return "\uf03e";
         if (name === "Clipboard") return "\uf0ea";
@@ -93,7 +94,9 @@ Item {
         if (name === "Power")     return "\uf0e7";
         if (name === "Notifs")    return "\uf0f3";
         if (name === "Bluetooth") return "\uf294";
-        if (name === "Weather")   return "\uf6c4";
+        if (name === "Weather")   return "\uf0c2";
+        if (name === "System")    return "\uf085";
+        if (name === "Monitor")   return "\uf108";
         return "\uf141";
     }
 
@@ -134,7 +137,7 @@ Item {
                 spacing: 4
 
                 Repeater {
-                    model: ["Home", "Media", "Shelf", "Notes", "Calendar", "Audio", "Apps", "Wallpaper"]
+                    model: ["Home", "Media", "Shelf", "Notes", "Calendar", "Audio", "Timer", "Apps", "Wallpaper", "System", "Monitor"]
                     Rectangle {
                         id: primaryChip
                         readonly property bool isActive: shell.currentTab === modelData
@@ -170,14 +173,14 @@ Item {
                     }
                 }
 
-                // "More ▾" Button to Toggle Row 2 (Just like NotchX!)
+                // "More ▾" Button to Toggle Row 2
                 Rectangle {
-                    readonly property bool hasActiveSecondary: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs", "Weather"].indexOf(shell.currentTab) !== -1
+                    readonly property bool hasActiveSecondary: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs", "Weather", "System", "Monitor"].indexOf(shell.currentTab) !== -1
                     width: 50
                     height: 28
-                    radius: 8
-                    color: (notchHeader.moreExpanded || hasActiveSecondary) ? theme.chipActiveBg : (mHover.hovered ? "#17171C" : "transparent")
-                    border.color: hasActiveSecondary ? Qt.rgba(0.66, 0.50, 0.98, 0.45) : "transparent"
+                    radius: 9
+                    color: (notchHeader.moreExpanded || hasActiveSecondary) ? "#2A2534" : (mHover.hovered ? "#1A1A20" : "transparent")
+                    border.color: (notchHeader.moreExpanded || hasActiveSecondary) ? "#5A4A78" : (mHover.hovered ? "#2E2E36" : "transparent")
                     border.width: 1
 
                     HoverHandler { id: mHover; cursorShape: Qt.PointingHandCursor }
@@ -207,98 +210,109 @@ Item {
 
             Item { Layout.fillWidth: true }
 
-            // Right: Date/Time + Guaranteed Working Battery Readout + Action Pill
-            Row {
-                Layout.alignment: Qt.AlignVCenter
-                spacing: 10
+            // Right: Column with Date/Battery/ActionPill on top, SystemTray below
+            ColumnLayout {
+                Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                spacing: 6
 
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: Qt.formatDateTime(headerClock.date, "ddd d MMM · h:mm AP")
-                    color: theme.textMuted
-                    font.pixelSize: 11
-                    font.family: theme.uiFont
-                }
+                // Top Row: Date/Time + Battery Readout + Action Pill
+                Row {
+                    Layout.alignment: Qt.AlignRight
+                    spacing: 10
 
-                // Working Battery Readout ("80% 🔋")
-                Rectangle {
-                    visible: notchHeader.hasBattery
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: batRow.implicitWidth + 14
-                    height: 26
-                    radius: 13
-                    color: notchHeader.batColor()
-                    border.color: notchHeader.batColor()
-                    border.width: 1
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Qt.formatDateTime(headerClock.date, "ddd d MMM · h:mm AP")
+                        color: theme.textMuted
+                        font.pixelSize: 11
+                        font.family: theme.uiFont
+                    }
 
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: shell.selectTab("Power") }
+                    // Working Battery Readout ("80% 🔋")
+                    Rectangle {
+                        visible: notchHeader.hasBattery
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: batRow.implicitWidth + 14
+                        height: 26
+                        radius: 13
+                        color: notchHeader.batColor()
+                        border.color: notchHeader.batColor()
+                        border.width: 1
 
-                    Row {
-                        id: batRow
-                        anchors.centerIn: parent
-                        spacing: 5
-                        Text {
-                            text: notchHeader.batPct + "%"
-                            color: "#FFFFFF"
-                            font.pixelSize: 11
-                            font.bold: true
-                            font.family: theme.uiFont
-                            anchors.verticalCenter: parent.verticalCenter
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: shell.selectTab("Power") }
+
+                        Row {
+                            id: batRow
+                            anchors.centerIn: parent
+                            spacing: 5
+                            Text {
+                                text: notchHeader.batPct + "%"
+                                color: "#FFFFFF"
+                                font.pixelSize: 11
+                                font.bold: true
+                                font.family: theme.uiFont
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Text {
+                                text: notchHeader.batGlyph(notchHeader.batPct, notchHeader.batCharging)
+                                color: "#FFFFFF"
+                                font.pixelSize: 11
+                                font.family: theme.iconFont
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
                         }
-                        Text {
-                            text: notchHeader.batGlyph(notchHeader.batPct, notchHeader.batCharging)
-                            color: "#FFFFFF"
-                            font.pixelSize: 11
-                            font.family: theme.iconFont
-                            anchors.verticalCenter: parent.verticalCenter
+                    }
+
+                    // Window Action Pill (Pin, Notes, Close)
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: actionRow.implicitWidth + 8
+                        height: 28
+                        radius: 14
+                        color: theme.darkPill
+                        border.color: theme.darkPillBorder
+                        border.width: 1
+
+                        Row {
+                            id: actionRow
+                            anchors.centerIn: parent
+                            spacing: 4
+
+                            Rectangle {
+                                width: notchHeader.btnSize
+                                height: notchHeader.btnSize
+                                radius: 8
+                                color: shell.userSelected ? theme.chipActiveBg : "#1E1E22"
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: shell.userSelected = !shell.userSelected }
+                                Text { text: "\uf08d"; anchors.centerIn: parent; color: shell.userSelected ? theme.accent : theme.textMuted; font.pixelSize: 11; font.family: theme.iconFont }
+                            }
+                            Rectangle {
+                                width: notchHeader.btnSize
+                                height: notchHeader.btnSize
+                                radius: 8
+                                color: "#1E1E22"
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: shell.selectTab("Notes") }
+                                Text { text: "\uf02d"; anchors.centerIn: parent; color: theme.textMuted; font.pixelSize: 11; font.family: theme.iconFont }
+                            }
+                            Rectangle {
+                                width: notchHeader.btnSize
+                                height: notchHeader.btnSize
+                                radius: 8
+                                color: "#1E1E22"
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: notchHeader.collapse() }
+                                Text { text: "\uf00d"; anchors.centerIn: parent; color: theme.textMuted; font.pixelSize: 11; font.family: theme.iconFont }
+                            }
                         }
                     }
                 }
 
-                // Window Action Pill (Pin, Notes, Close)
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: actionRow.implicitWidth + 8
-                    height: 28
-                    radius: 14
-                    color: theme.darkPill
-                    border.color: theme.darkPillBorder
-                    border.width: 1
-
-                    Row {
-                        id: actionRow
-                        anchors.centerIn: parent
-                        spacing: 4
-
-                        Rectangle {
-                            width: notchHeader.btnSize
-                            height: notchHeader.btnSize
-                            radius: 8
-                            color: shell.userSelected ? theme.chipActiveBg : "#1E1E22"
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: shell.userSelected = !shell.userSelected }
-                            Text { text: "\uf08d"; anchors.centerIn: parent; color: shell.userSelected ? theme.accent : theme.textMuted; font.pixelSize: 11; font.family: theme.iconFont }
-                        }
-                        Rectangle {
-                            width: notchHeader.btnSize
-                            height: notchHeader.btnSize
-                            radius: 8
-                            color: "#1E1E22"
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: shell.selectTab("Notes") }
-                            Text { text: "\uf02d"; anchors.centerIn: parent; color: theme.textMuted; font.pixelSize: 11; font.family: theme.iconFont }
-                        }
-                        Rectangle {
-                            width: notchHeader.btnSize
-                            height: notchHeader.btnSize
-                            radius: 8
-                            color: "#1E1E22"
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: notchHeader.collapse() }
-                            Text { text: "\uf00d"; anchors.centerIn: parent; color: theme.textMuted; font.pixelSize: 11; font.family: theme.iconFont }
-                        }
-                    }
+                // Second Row: SystemTray right below Date & Battery
+                SystemTray {
+                    Layout.alignment: Qt.AlignRight
                 }
             }
         }
@@ -310,7 +324,7 @@ Item {
             Layout.preferredHeight: 34
             spacing: 10
                 Repeater {
-                    model: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs", "Weather"]
+                    model: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs", "Weather", "System", "Monitor"]
                     Rectangle {
                         readonly property bool isActive: shell.currentTab === modelData
                         width: 50

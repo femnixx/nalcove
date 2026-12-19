@@ -21,9 +21,9 @@ Item {
     property real pendingMicVol: -1
 
     property var expandedApps: ({})
-    property var appStreamsMap: ({}) // appName -> [ { type: "out"|"in", streamId, tabTitle, vol, muted, deviceName, deviceDesc } ]
-    property var sinksList: []       // [ { name, desc } ]
-    property var sourcesList: []     // [ { name, desc } ]
+    property var appStreamsMap: ({})
+    property var sinksList: []
+    property var sourcesList: []
 
     readonly property bool dropdownOpen: globalOutPopup.visible || globalInPopup.visible
 
@@ -71,13 +71,16 @@ Item {
         expandedApps = next;
     }
 
-    // ---- Global Output & Input Control ----
     function switchGlobalSink(sinkName, sinkDesc) {
         defaultSinkName = sinkName;
         defaultSinkDesc = sinkDesc;
         var script = "pactl set-default-sink '" + sinkName + "' && " +
                      "pactl list short sink-inputs | awk '{print $1}' | xargs -r -I{} pactl move-sink-input {} '" + sinkName + "'";
-        Quickshell.execDetached(["sh", "-c", script]);
+        var p = Qt.createQmlObject('import Quickshell.Io; Process {}', audioTab);
+        p.command = ["sh", "-c", script];
+        p.stdout = Qt.createQmlObject('import Quickshell.Io; StdioCollector {}', p);
+        p.stdout.onStreamFinished.connect(function() { refreshAll(); });
+        p.startDetached();
     }
 
     function switchGlobalSource(srcName, srcDesc) {
@@ -85,10 +88,13 @@ Item {
         defaultSourceDesc = srcDesc;
         var script = "pactl set-default-source '" + srcName + "' && " +
                      "pactl list short source-outputs | awk '{print $1}' | xargs -r -I{} pactl move-source-output {} '" + srcName + "'";
-        Quickshell.execDetached(["sh", "-c", script]);
+        var p = Qt.createQmlObject('import Quickshell.Io; Process {}', audioTab);
+        p.command = ["sh", "-c", script];
+        p.stdout = Qt.createQmlObject('import Quickshell.Io; StdioCollector {}', p);
+        p.stdout.onStreamFinished.connect(function() { refreshAll(); });
+        p.startDetached();
     }
 
-    // ---- Per-App & Per-Stream Control (Both Output "out" & Input "in") ----
     function setStreamVolume(groupIdx, appName, streamIdx, pct) {
         var list = appStreamsMap[appName] || [];
         if (streamIdx < 0 || streamIdx >= list.length) return;
@@ -96,7 +102,6 @@ Item {
         var st = list[streamIdx];
         st.vol = rounded;
 
-        // Recompute parent app's average Output & Input volumes
         var outSum = 0, outCnt = 0, inSum = 0, inCnt = 0;
         for (var i = 0; i < list.length; i++) {
             if (list[i].type === "out") { outSum += list[i].vol; outCnt++; }
@@ -166,7 +171,11 @@ Item {
         appStreamsMap = copy;
 
         var cmd = (st.type === "out") ? "move-sink-input" : "move-source-output";
-        Quickshell.execDetached(["pactl", cmd, String(st.streamId), devName]);
+        var p = Qt.createQmlObject('import Quickshell.Io; Process {}', audioTab);
+        p.command = ["pactl", cmd, String(st.streamId), devName];
+        p.stdout = Qt.createQmlObject('import Quickshell.Io; StdioCollector {}', p);
+        p.stdout.onStreamFinished.connect(function() { refreshAll(); });
+        p.startDetached();
     }
 
     function moveWholeAppDevice(appName, streamType, devName, devDesc) {
@@ -188,7 +197,13 @@ Item {
         var copy = Object.assign({}, appStreamsMap);
         copy[appName] = list.slice();
         appStreamsMap = copy;
-        if (cmds.length > 0) Quickshell.execDetached(["sh", "-c", cmds.join(" && ")]);
+        if (cmds.length > 0) {
+            var p = Qt.createQmlObject('import Quickshell.Io; Process {}', audioTab);
+            p.command = ["sh", "-c", cmds.join(" && ")];
+            p.stdout = Qt.createQmlObject('import Quickshell.Io; StdioCollector {}', p);
+            p.stdout.onStreamFinished.connect(function() { refreshAll(); });
+            p.startDetached();
+        }
     }
 
     Timer {
@@ -213,7 +228,6 @@ Item {
         }
     }
 
-    // Single unified PipeWire/PulseAudio snapshot (sinks, sources, sink-inputs, source-outputs)
     Process {
         id: scanAudioProc
         running: false
@@ -272,7 +286,7 @@ Item {
                 var iv = (raw["INVOL"] || "").match(/Volume:\s*([0-9.]+)/);
                 if (iv) globalMicSlider.value = Math.round(parseFloat(iv[1]) * 100);
                 audioTab.globalMicMuted = (raw["INVOL"] || "").indexOf("[MUTED]") !== -1;
-                // Group both Playback ("out") and Recording/Mic ("in") streams per application
+
                 groupedAppsModel.clear();
                 var groups = {};
                 var order = [];
@@ -304,7 +318,6 @@ Item {
                             var devId = (kind === "out") ? st.sink : st.source;
                             var devInfo = devLookup[devId] || { name: "", desc: fallbackDesc };
 
-                            // Case-insensitive merge so "vesktop" and "Vesktop" combine into one card
                             var matchKey = appName;
                             for (var existing in groups) {
                                 if (existing.toLowerCase() === appName.toLowerCase()) {
@@ -361,7 +374,7 @@ Item {
             }
         }
     }
-    // ---- Main Audio Mixer Layout ----
+
     ColumnLayout {
         anchors.fill: parent
         anchors.leftMargin: 16
@@ -369,19 +382,21 @@ Item {
         anchors.topMargin: 8
         anchors.bottomMargin: 12
         spacing: 10
-        // ---- Top Global Bar (Output Dropdown + Input Dropdown + Visible Output & Mic Sliders) ----
+
+        // Top Global Bar
         RowLayout {
             Layout.fillWidth: true
             Layout.preferredHeight: 46
             Layout.maximumHeight: 46
             spacing: 10
-            // 1. Global Output Device Selector
+
+            // Global Output Device Selector
             Rectangle {
                 Layout.preferredWidth: 215
                 Layout.fillHeight: true
                 radius: 11
-                color: "#151519"
-                border.color: globalOutPopup.visible ? theme.accent : "#26262C"
+                color: "#131317"
+                border.color: globalOutPopup.visible ? theme.accent : "#222228"
                 border.width: 1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: globalOutPopup.visible ? globalOutPopup.close() : globalOutPopup.open() }
@@ -414,9 +429,7 @@ Item {
                         Repeater {
                             model: audioTab.sinksList
                             Rectangle {
-                                width: 248
-                                height: 28
-                                radius: 7
+                                width: 248; height: 28; radius: 7
                                 color: (audioTab.defaultSinkName === modelData.name) ? theme.chipActiveBg : (soHov.hovered ? "#1E1E26" : "transparent")
                                 HoverHandler { id: soHov; cursorShape: Qt.PointingHandCursor }
                                 TapHandler {
@@ -426,62 +439,49 @@ Item {
                                     }
                                 }
                                 Text {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 8; anchors.rightMargin: 8
+                                    anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
                                     verticalAlignment: Text.AlignVCenter
                                     text: modelData.desc
                                     color: (audioTab.defaultSinkName === modelData.name) ? theme.accent : theme.text
-                                    font.pixelSize: 11
-                                    font.family: theme.uiFont
-                                    elide: Text.ElideRight
+                                    font.pixelSize: 11; font.family: theme.uiFont; elide: Text.ElideRight
                                 }
                             }
                         }
                     }
                 }
             }
-            // 2. Global Input (Mic) Device Selector
+
+            // Global Input (Mic) Device Selector
             Rectangle {
                 Layout.preferredWidth: 195
                 Layout.fillHeight: true
                 radius: 11
-                color: "#151519"
-                border.color: globalInPopup.visible ? theme.accent : "#26262C"
+                color: "#131317"
+                border.color: globalInPopup.visible ? theme.accent : "#222228"
                 border.width: 1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: globalInPopup.visible ? globalInPopup.close() : globalInPopup.open() }
                 RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
-                    spacing: 6
-                    Text { text: "\uf130"; color: theme.accent; font.pixelSize: 11; font.family: theme.iconFont }
+                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 6
+                    Text { text: "\uf130"; color: "#60A5FA"; font.pixelSize: 11; font.family: theme.iconFont }
                     Text {
                         Layout.fillWidth: true
                         text: audioTab.shortDevName(audioTab.defaultSourceDesc)
-                        color: theme.text
-                        font.pixelSize: 11
-                        font.bold: true
-                        font.family: theme.uiFont
-                        elide: Text.ElideRight
+                        color: theme.text; font.pixelSize: 11; font.bold: true; font.family: theme.uiFont; elide: Text.ElideRight
                     }
                     Text { text: "\uf078"; color: theme.textMuted; font.pixelSize: 9; font.family: theme.iconFont }
                 }
                 Popup {
                     id: globalInPopup
-                    y: parent.height + 4
-                    width: 260
-                    padding: 6
+                    y: parent.height + 4; width: 260; padding: 6
                     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                    background: Rectangle { color: "#14141A"; radius: 11; border.color: theme.accent; border.width: 1 }
+                    background: Rectangle { color: "#14141A"; radius: 11; border.color: "#60A5FA"; border.width: 1 }
                     contentItem: Column {
                         spacing: 3
                         Repeater {
                             model: audioTab.sourcesList
                             Rectangle {
-                                width: 248
-                                height: 28
-                                radius: 7
+                                width: 248; height: 28; radius: 7
                                 color: (audioTab.defaultSourceName === modelData.name) ? theme.chipActiveBg : (siHov.hovered ? "#1E1E26" : "transparent")
                                 HoverHandler { id: siHov; cursorShape: Qt.PointingHandCursor }
                                 TapHandler {
@@ -491,29 +491,24 @@ Item {
                                     }
                                 }
                                 Text {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 8; anchors.rightMargin: 8
+                                    anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
                                     verticalAlignment: Text.AlignVCenter
                                     text: modelData.desc
-                                    color: (audioTab.defaultSourceName === modelData.name) ? theme.accent : theme.text
-                                    font.pixelSize: 11
-                                    font.family: theme.uiFont
-                                    elide: Text.ElideRight
+                                    color: (audioTab.defaultSourceName === modelData.name) ? "#60A5FA" : theme.text
+                                    font.pixelSize: 11; font.family: theme.uiFont; elide: Text.ElideRight
                                 }
                             }
                         }
                     }
                 }
             }
-            // 3. Global Output & Mic Sliders (Properly Given Layout.fillWidth: true so they NEVER collapse!)
+
+            // Global Output & Mic Sliders
             ColumnLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                spacing: 2
-                // Global Output Row
+                Layout.fillWidth: true; Layout.fillHeight: true; spacing: 2
+
                 RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
+                    Layout.fillWidth: true; spacing: 6
                     Item {
                         width: 18; height: 18
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -527,19 +522,13 @@ Item {
                             anchors.centerIn: parent
                             text: audioTab.globalOutMuted ? "\uf6a9" : "\uf028"
                             color: audioTab.globalOutMuted ? "#F87171" : theme.text
-                            font.pixelSize: 11
-                            font.family: theme.iconFont
+                            font.pixelSize: 11; font.family: theme.iconFont
                         }
                     }
                     Slider {
                         id: globalOutSlider
-                        Layout.fillWidth: true
-                        implicitHeight: 16
-                        from: 0; to: 100; value: 50
-                        onMoved: {
-                            audioTab.pendingOutVol = value;
-                            outVolTimer.restart();
-                        }
+                        Layout.fillWidth: true; implicitHeight: 16; from: 0; to: 100; value: 50
+                        onMoved: { audioTab.pendingOutVol = value; outVolTimer.restart(); }
                         onPressedChanged: {
                             if (!pressed && audioTab.pendingOutVol >= 0) {
                                 outVolTimer.stop();
@@ -549,32 +538,16 @@ Item {
                         background: Rectangle {
                             x: globalOutSlider.leftPadding
                             y: globalOutSlider.topPadding + globalOutSlider.availableHeight / 2 - height / 2
-                            width: globalOutSlider.availableWidth
-                            height: 4; radius: 2; color: "#242429"
-                            Rectangle {
-                                width: globalOutSlider.visualPosition * parent.width
-                                height: parent.height; radius: 2
-                                color: audioTab.globalOutMuted ? "#555560" : theme.accent
-                            }
+                            width: globalOutSlider.availableWidth; height: 4; radius: 2; color: "#242429"
+                            Rectangle { width: globalOutSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: audioTab.globalOutMuted ? "#555560" : theme.accent }
                         }
-                        handle: Rectangle {
-                            x: globalOutSlider.leftPadding + globalOutSlider.visualPosition * (globalOutSlider.availableWidth - width)
-                            y: globalOutSlider.topPadding + globalOutSlider.availableHeight / 2 - height / 2
-                            width: 12; height: 12; radius: 6; color: "#FFFFFF"
-                        }
+                        handle: Rectangle { x: globalOutSlider.leftPadding + globalOutSlider.visualPosition * (globalOutSlider.availableWidth - width); y: globalOutSlider.topPadding + globalOutSlider.availableHeight / 2 - height / 2; width: 12; height: 12; radius: 6; color: "#FFFFFF" }
                     }
-                    Text {
-                        text: Math.round(globalOutSlider.value) + "%"
-                        color: theme.textMuted
-                        font.pixelSize: 10; font.bold: true; font.family: theme.uiFont
-                        Layout.preferredWidth: 30
-                        horizontalAlignment: Text.AlignRight
-                    }
+                    Text { text: Math.round(globalOutSlider.value) + "%"; color: theme.textMuted; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont; Layout.preferredWidth: 30; horizontalAlignment: Text.AlignRight }
                 }
-                // Global Mic Input Row
+
                 RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
+                    Layout.fillWidth: true; spacing: 6
                     Item {
                         width: 18; height: 18
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -588,19 +561,13 @@ Item {
                             anchors.centerIn: parent
                             text: audioTab.globalMicMuted ? "\uf131" : "\uf130"
                             color: audioTab.globalMicMuted ? "#F87171" : theme.text
-                            font.pixelSize: 11
-                            font.family: theme.iconFont
+                            font.pixelSize: 11; font.family: theme.iconFont
                         }
                     }
                     Slider {
                         id: globalMicSlider
-                        Layout.fillWidth: true
-                        implicitHeight: 16
-                        from: 0; to: 100; value: 100
-                        onMoved: {
-                            audioTab.pendingMicVol = value;
-                            micVolTimer.restart();
-                        }
+                        Layout.fillWidth: true; implicitHeight: 16; from: 0; to: 100; value: 100
+                        onMoved: { audioTab.pendingMicVol = value; micVolTimer.restart(); }
                         onPressedChanged: {
                             if (!pressed && audioTab.pendingMicVol >= 0) {
                                 micVolTimer.stop();
@@ -610,33 +577,18 @@ Item {
                         background: Rectangle {
                             x: globalMicSlider.leftPadding
                             y: globalMicSlider.topPadding + globalMicSlider.availableHeight / 2 - height / 2
-                            width: globalMicSlider.availableWidth
-                            height: 4; radius: 2; color: "#242429"
-                            Rectangle {
-                                width: globalMicSlider.visualPosition * parent.width
-                                height: parent.height; radius: 2
-                                color: audioTab.globalMicMuted ? "#555560" : "#60A5FA"
-                            }
+                            width: globalMicSlider.availableWidth; height: 4; radius: 2; color: "#242429"
+                            Rectangle { width: globalMicSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: audioTab.globalMicMuted ? "#555560" : "#60A5FA" }
                         }
-                        handle: Rectangle {
-                            x: globalMicSlider.leftPadding + globalMicSlider.visualPosition * (globalMicSlider.availableWidth - width)
-                            y: globalMicSlider.topPadding + globalMicSlider.availableHeight / 2 - height / 2
-                            width: 12; height: 12; radius: 6; color: "#FFFFFF"
-                        }
+                        handle: Rectangle { x: globalMicSlider.leftPadding + globalMicSlider.visualPosition * (globalMicSlider.availableWidth - width); y: globalMicSlider.topPadding + globalMicSlider.availableHeight / 2 - height / 2; width: 12; height: 12; radius: 6; color: "#FFFFFF" }
                     }
-                    Text {
-                        text: Math.round(globalMicSlider.value) + "%"
-                        color: theme.textMuted
-                        font.pixelSize: 10; font.bold: true; font.family: theme.uiFont
-                        Layout.preferredWidth: 30
-                        horizontalAlignment: Text.AlignRight
-                    }
+                    Text { text: Math.round(globalMicSlider.value) + "%"; color: theme.textMuted; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont; Layout.preferredWidth: 30; horizontalAlignment: Text.AlignRight }
                 }
             }
-            // 4. Refresh & Pavucontrol Buttons
+
+            // Refresh & Pavucontrol Buttons
             Row {
-                spacing: 8
-                Layout.alignment: Qt.AlignVCenter
+                spacing: 8; Layout.alignment: Qt.AlignVCenter
                 Item {
                     width: 26; height: 26
                     HoverHandler { id: rHov; cursorShape: Qt.PointingHandCursor }
@@ -651,32 +603,25 @@ Item {
                 }
             }
         }
+
         // Empty State
         Rectangle {
             visible: groupedAppsModel.count === 0
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            radius: 14
-            color: theme.cardBg
-            border.color: theme.cardBorder
-            border.width: 1
+            Layout.fillWidth: true; Layout.fillHeight: true; radius: 14
+            color: "#131317"; border.color: "#222228"; border.width: 1
             Text {
                 anchors.centerIn: parent
                 text: "No applications currently using audio output or microphone"
-                color: theme.textMuted
-                font.pixelSize: 12
-                font.family: theme.uiFont
+                color: theme.textMuted; font.pixelSize: 12; font.family: theme.uiFont
             }
         }
-        // ---- Per-App & Per-Tab Audio Mixer (With Output & Input Sliders + Device Routing + Vampire Sub-Notch) ----
+
+        // Per-App & Per-Stream Audio Mixer
         ListView {
             id: appsList
             visible: groupedAppsModel.count > 0
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: 8
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
+            Layout.fillWidth: true; Layout.fillHeight: true
+            spacing: 8; clip: true; boundsBehavior: Flickable.StopAtBounds
             model: groupedAppsModel
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             delegate: Rectangle {
@@ -696,127 +641,68 @@ Item {
                 readonly property color barFill: "#1A1A20"
                 readonly property real insetX: 28
                 readonly property real flare: 16
+
                 Column {
                     id: groupCol
-                    width: parent.width
-                    spacing: 0
-                    // ---- Parent Application Bar ----
+                    width: parent.width; spacing: 0
+
                     Rectangle {
-                        width: parent.width
-                        height: 46
+                        width: parent.width; height: 46
                         color: appGroupDelegate.barFill
-                        topLeftRadius: 11
-                        topRightRadius: 11
+                        topLeftRadius: 11; topRightRadius: 11
                         bottomLeftRadius: appGroupDelegate.isExpanded ? 0 : 11
                         bottomRightRadius: appGroupDelegate.isExpanded ? 0 : 11
                         RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 12
-                            spacing: 10
-                            // App Icon
+                            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 10
                             Rectangle {
-                                Layout.preferredWidth: 28
-                                Layout.preferredHeight: 28
-                                radius: 7
-                                color: "#24242C"
-                                clip: true
+                                Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 7
+                                color: "#24242C"; clip: true
                                 Image {
-                                    id: appIco
-                                    anchors.fill: parent
-                                    anchors.margins: 2
+                                    id: appIco; anchors.fill: parent; anchors.margins: 2
                                     source: Quickshell.iconPath(model.iconName, true)
-                                    sourceSize: Qt.size(48, 48)
-                                    fillMode: Image.PreserveAspectFit
+                                    sourceSize: Qt.size(48, 48); fillMode: Image.PreserveAspectFit
                                     visible: source.toString() !== "" && status !== Image.Error
                                 }
-                                Text {
-                                    visible: !appIco.visible
-                                    anchors.centerIn: parent
-                                    text: "\uf001"
-                                    color: theme.accent
-                                    font.pixelSize: 12
-                                    font.family: theme.iconFont
-                                }
+                                Text { visible: !appIco.visible; anchors.centerIn: parent; text: "\uf001"; color: theme.accent; font.pixelSize: 12; font.family: theme.iconFont }
                             }
-                            // App Name + Stream Count Pill
                             Row {
-                                Layout.preferredWidth: 145
-                                spacing: 6
+                                Layout.preferredWidth: 145; spacing: 6
                                 Text {
-                                    text: delegateAppName
-                                    color: theme.text
-                                    font.pixelSize: 12
-                                    font.bold: true
-                                    font.family: theme.uiFont
-                                    elide: Text.ElideRight
-                                    width: isMultiStream ? 110 : 140
-                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: delegateAppName; color: theme.text
+                                    font.pixelSize: 12; font.bold: true; font.family: theme.uiFont
+                                    elide: Text.ElideRight; width: isMultiStream ? 110 : 140; anchors.verticalCenter: parent.verticalCenter
                                 }
                                 Rectangle {
-                                    visible: isMultiStream
-                                    width: 22; height: 18; radius: 9
-                                    color: theme.chipActiveBg
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: subStreams.length
-                                        color: theme.accent
-                                        font.pixelSize: 10; font.bold: true; font.family: theme.uiFont
-                                    }
+                                    visible: isMultiStream; width: 22; height: 18; radius: 9
+                                    color: theme.chipActiveBg; anchors.verticalCenter: parent.verticalCenter
+                                    Text { anchors.centerIn: parent; text: subStreams.length; color: theme.accent; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont }
                                 }
                             }
-                            // App Output Slider + Output Device Dropdown (Shown if app has playback)
                             RowLayout {
-                                visible: model.hasOut
-                                Layout.fillWidth: true
-                                spacing: 6
+                                visible: model.hasOut; Layout.fillWidth: true; spacing: 6
                                 Text { text: "\uf028"; color: theme.accent; font.pixelSize: 10; font.family: theme.iconFont }
                                 Slider {
-                                    id: appOutSlider
-                                    Layout.fillWidth: true
-                                    implicitHeight: 16
-                                    from: 0; to: 100
-                                    value: model.outVol
+                                    id: appOutSlider; Layout.fillWidth: true; implicitHeight: 16; from: 0; to: 100; value: model.outVol
                                     onMoved: audioTab.setWholeAppTypeVolume(appGroupDelegate.groupIdx, appGroupDelegate.delegateAppName, "out", value)
                                     background: Rectangle {
-                                        x: appOutSlider.leftPadding
-                                        y: appOutSlider.topPadding + appOutSlider.availableHeight / 2 - height / 2
-                                        width: appOutSlider.availableWidth
-                                        height: 4; radius: 2; color: "#282830"
+                                        x: appOutSlider.leftPadding; y: appOutSlider.topPadding + appOutSlider.availableHeight / 2 - height / 2
+                                        width: appOutSlider.availableWidth; height: 4; radius: 2; color: "#282830"
                                         Rectangle { width: appOutSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: theme.accent }
                                     }
-                                    handle: Rectangle {
-                                        x: appOutSlider.leftPadding + appOutSlider.visualPosition * (appOutSlider.availableWidth - width)
-                                        y: appOutSlider.topPadding + appOutSlider.availableHeight / 2 - height / 2
-                                        width: 12; height: 12; radius: 6; color: "#FFFFFF"
-                                    }
+                                    handle: Rectangle { x: appOutSlider.leftPadding + appOutSlider.visualPosition * (appOutSlider.availableWidth - width); y: appOutSlider.topPadding + appOutSlider.availableHeight / 2 - height / 2; width: 12; height: 12; radius: 6; color: "#FFFFFF" }
                                 }
-                                Text {
-                                    text: Math.round(appOutSlider.value)
-                                    color: theme.text
-                                    font.pixelSize: 10; font.bold: true; font.family: theme.uiFont
-                                    Layout.preferredWidth: 24
-                                    horizontalAlignment: Text.AlignRight
-                                }
-                                // Per-App Output Device Dropdown Pill
+                                Text { text: Math.round(appOutSlider.value); color: theme.text; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont; Layout.preferredWidth: 24; horizontalAlignment: Text.AlignRight }
                                 Rectangle {
                                     width: 72; height: 22; radius: 6
                                     color: "#23232B"; border.color: "#32323E"; border.width: 1
                                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: appOutMenu.visible ? appOutMenu.close() : appOutMenu.open() }
-                                    RowLayout {
-                                        anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6; spacing: 3
+                                    RowLayout { anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6; spacing: 3
                                         Text { Layout.fillWidth: true; text: "Out"; color: theme.textMuted; font.pixelSize: 10; font.family: theme.uiFont }
                                         Text { text: "\uf078"; color: theme.textMuted; font.pixelSize: 8; font.family: theme.iconFont }
                                     }
                                     Popup {
-                                        id: appOutMenu
-                                        y: parent.height + 4
-                                        x: -140
-                                        width: 220
-                                        padding: 5
-                                        focus: false
+                                        id: appOutMenu; y: parent.height + 4; x: -140; width: 220; padding: 5; focus: false
                                         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                                         background: Rectangle { color: "#14141A"; radius: 10; border.color: theme.accent; border.width: 1 }
                                         contentItem: Column {
@@ -833,69 +719,38 @@ Item {
                                                             appOutMenu.close();
                                                         }
                                                     }
-                                                    Text {
-                                                        anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
-                                                        verticalAlignment: Text.AlignVCenter
-                                                        text: modelData.desc
-                                                        color: theme.text; font.pixelSize: 10; font.family: theme.uiFont; elide: Text.ElideRight
-                                                    }
+                                                    Text { anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; verticalAlignment: Text.AlignVCenter; text: modelData.desc; color: theme.text; font.pixelSize: 10; font.family: theme.uiFont; elide: Text.ElideRight }
                                                 }
                                             }
                                         }
                                     }
                                 }
                             }
-                            // App Input (Mic) Slider + Input Device Dropdown (Shown if app uses Mic, e.g., Vesktop!)
                             RowLayout {
-                                visible: model.hasIn
-                                Layout.fillWidth: true
-                                spacing: 6
+                                visible: model.hasIn; Layout.fillWidth: true; spacing: 6
                                 Text { text: "\uf130"; color: "#60A5FA"; font.pixelSize: 10; font.family: theme.iconFont }
                                 Slider {
-                                    id: appInSlider
-                                    Layout.fillWidth: true
-                                    implicitHeight: 16
-                                    from: 0; to: 100
-                                    value: model.inVol
+                                    id: appInSlider; Layout.fillWidth: true; implicitHeight: 16; from: 0; to: 100; value: model.inVol
                                     onMoved: audioTab.setWholeAppTypeVolume(appGroupDelegate.groupIdx, appGroupDelegate.delegateAppName, "in", value)
                                     background: Rectangle {
-                                        x: appInSlider.leftPadding
-                                        y: appInSlider.topPadding + appInSlider.availableHeight / 2 - height / 2
-                                        width: appInSlider.availableWidth
-                                        height: 4; radius: 2; color: "#282830"
+                                        x: appInSlider.leftPadding; y: appInSlider.topPadding + appInSlider.availableHeight / 2 - height / 2
+                                        width: appInSlider.availableWidth; height: 4; radius: 2; color: "#282830"
                                         Rectangle { width: appInSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: "#60A5FA" }
                                     }
-                                    handle: Rectangle {
-                                        x: appInSlider.leftPadding + appInSlider.visualPosition * (appInSlider.availableWidth - width)
-                                        y: appInSlider.topPadding + appInSlider.availableHeight / 2 - height / 2
-                                        width: 12; height: 12; radius: 6; color: "#FFFFFF"
-                                    }
+                                    handle: Rectangle { x: appInSlider.leftPadding + appInSlider.visualPosition * (appInSlider.availableWidth - width); y: appInSlider.topPadding + appInSlider.availableHeight / 2 - height / 2; width: 12; height: 12; radius: 6; color: "#FFFFFF" }
                                 }
-                                Text {
-                                    text: Math.round(appInSlider.value)
-                                    color: theme.text
-                                    font.pixelSize: 10; font.bold: true; font.family: theme.uiFont
-                                    Layout.preferredWidth: 24
-                                    horizontalAlignment: Text.AlignRight
-                                }
-                                // Per-App Input Device Dropdown Pill
+                                Text { text: Math.round(appInSlider.value); color: theme.text; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont; Layout.preferredWidth: 24; horizontalAlignment: Text.AlignRight }
                                 Rectangle {
                                     width: 72; height: 22; radius: 6
                                     color: "#23232B"; border.color: "#32323E"; border.width: 1
                                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: appInMenu.visible ? appInMenu.close() : appInMenu.open() }
-                                    RowLayout {
-                                        anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6; spacing: 3
+                                    RowLayout { anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6; spacing: 3
                                         Text { Layout.fillWidth: true; text: audioTab.shortDevName(model.inDeviceDesc || "Mic"); color: theme.textMuted; font.pixelSize: 9; font.family: theme.uiFont; elide: Text.ElideRight }
                                         Text { text: "\uf078"; color: theme.textMuted; font.pixelSize: 8; font.family: theme.iconFont }
                                     }
                                     Popup {
-                                        id: appInMenu
-                                        y: parent.height + 4
-                                        x: -140
-                                        width: 220
-                                        padding: 5
-                                        focus: false
+                                        id: appInMenu; y: parent.height + 4; x: -140; width: 220; padding: 5; focus: false
                                         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                                         background: Rectangle { color: "#14141A"; radius: 10; border.color: "#60A5FA"; border.width: 1 }
                                         contentItem: Column {
@@ -912,191 +767,93 @@ Item {
                                                             appInMenu.close();
                                                         }
                                                     }
-                                                    Text {
-                                                        anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
-                                                        verticalAlignment: Text.AlignVCenter
-                                                        text: modelData.desc
-                                                        color: theme.text; font.pixelSize: 10; font.family: theme.uiFont; elide: Text.ElideRight
-                                                    }
+                                                    Text { anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; verticalAlignment: Text.AlignVCenter; text: modelData.desc; color: theme.text; font.pixelSize: 10; font.family: theme.uiFont; elide: Text.ElideRight }
                                                 }
                                             }
                                         }
                                     }
                                 }
                             }
-                            // Expand Chevron (Always visible when app has >1 stream/tab, e.g., Waterfox (3) or Vesktop Out+In!)
                             Item {
-                                visible: isMultiStream
-                                width: 24; height: 24
+                                visible: isMultiStream; width: 24; height: 24
                                 HoverHandler { id: cHov; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: audioTab.toggleAppExpand(appGroupDelegate.delegateAppName) }
                                 Text {
                                     anchors.centerIn: parent
                                     text: isExpanded ? "\uf077" : "\uf078"
                                     color: cHov.hovered || isExpanded ? theme.accent : theme.textMuted
-                                    font.pixelSize: 11
-                                    font.family: theme.iconFont
+                                    font.pixelSize: 11; font.family: theme.iconFont
                                 }
                             }
                         }
                     }
-                    // ---- Inner Hanging Mini-Notch with Inverted Quarter-Circle Vampire Corners ----
                     Item {
                         visible: appGroupDelegate.isExpanded
                         width: parent.width
                         height: innerNotchBox.implicitHeight + 10
                         Shape {
-                            width: appGroupDelegate.flare; height: appGroupDelegate.flare
-                            anchors.top: innerNotchBox.top; anchors.right: innerNotchBox.left; anchors.rightMargin: -1
+                            id: innerNotchShape
+                            anchors.fill: parent
                             ShapePath {
-                                fillColor: appGroupDelegate.barFill; strokeWidth: 0
-                                startX: 0; startY: 0
-                                PathLine { x: appGroupDelegate.flare; y: 0 }
-                                PathLine { x: appGroupDelegate.flare; y: appGroupDelegate.flare }
-                                PathArc { x: 0; y: 0; radiusX: appGroupDelegate.flare; radiusY: appGroupDelegate.flare; direction: PathArc.Counterclockwise }
-                            }
-                        }
-                        Shape {
-                            width: appGroupDelegate.flare; height: appGroupDelegate.flare
-                            anchors.top: innerNotchBox.top; anchors.left: innerNotchBox.right; anchors.leftMargin: -1
-                            ShapePath {
-                                fillColor: appGroupDelegate.barFill; strokeWidth: 0
-                                startX: 0; startY: 0
-                                PathLine { x: appGroupDelegate.flare; y: 0 }
-                                PathArc { x: 0; y: appGroupDelegate.flare; radiusX: appGroupDelegate.flare; radiusY: appGroupDelegate.flare; direction: PathArc.Counterclockwise }
+                                fillColor: "#131317"
+                                strokeColor: "#222228"
+                                strokeWidth: 1
+                                startX: appGroupDelegate.insetX - appGroupDelegate.flare; startY: 0
+                                PathQuad { x: appGroupDelegate.insetX; y: appGroupDelegate.flare; controlX: appGroupDelegate.insetX; controlY: 0 }
+                                PathQuad { x: appGroupDelegate.insetX + appGroupDelegate.flare; y: 0; controlX: appGroupDelegate.insetX; controlY: 0 }
+                                PathLine { x: parent.width; y: 0 }
+                                PathLine { x: parent.width; y: parent.height }
+                                PathLine { x: 0; y: parent.height }
                                 PathLine { x: 0; y: 0 }
+                                PathLine { x: appGroupDelegate.insetX - appGroupDelegate.flare; y: 0 }
                             }
                         }
-                        Rectangle {
-                            id: innerNotchBox
-                            x: appGroupDelegate.insetX
-                            width: parent.width - appGroupDelegate.insetX * 2
-                            implicitHeight: tabsCol.implicitHeight + 12
-                            color: appGroupDelegate.barFill
-                            topLeftRadius: 0; topRightRadius: 0
-                            bottomLeftRadius: 14; bottomRightRadius: 14
-                            Column {
-                                id: tabsCol
-                                anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
-                                anchors.topMargin: 4; anchors.leftMargin: 12; anchors.rightMargin: 12
-                                spacing: 4
-                                Repeater {
-                                    model: appGroupDelegate.subStreams
+                        Item { id: innerNotchBox; anchors.top: parent.top; anchors.left: parent.left; width: parent.width; height: streamList.implicitHeight + 20; clip: true }
+                        ListView {
+                            id: streamList; anchors.fill: innerNotchBox; anchors.margins: 10
+                            model: appGroupDelegate.subStreams; spacing: 8; clip: true
+                            delegate: Rectangle {
+                                width: streamList.width; height: 38; radius: 10
+                                color: rowHover.hovered ? "#1E1E26" : "#18181E"
+                                border.color: "#24242C"; border.width: 1
+                                HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
+                                RowLayout {
+                                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 8
+                                    Text {
+                                        text: model.tabTitle; Layout.fillWidth: true
+                                        color: theme.text; font.pixelSize: 11; font.bold: true; font.family: theme.uiFont; elide: Text.ElideRight
+                                    }
+                                    Rectangle { visible: model.type === "out"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; anchors.verticalCenter: parent.verticalCenter; color: "#1A1A22"; radius: 4; Text { anchors.centerIn: parent; text: "\uf028"; color: theme.accent; font.pixelSize: 10; font.family: theme.iconFont } }
+                                    Rectangle { visible: model.type === "in"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; anchors.verticalCenter: parent.verticalCenter; color: "#1A1A22"; radius: 4; Text { anchors.centerIn: parent; text: "\uf130"; color: "#60A5FA"; font.pixelSize: 10; font.family: theme.iconFont } }
+                                    Slider {
+                                        id: streamSlider; Layout.fillWidth: true; implicitHeight: 16; from: 0; to: 100; value: model.vol
+                                        onMoved: audioTab.setStreamVolume(appGroupDelegate.groupIdx, appGroupDelegate.delegateAppName, index, value)
+                                        background: Rectangle { x: streamSlider.leftPadding; y: streamSlider.topPadding + streamSlider.availableHeight / 2 - height / 2; width: streamSlider.availableWidth; height: 4; radius: 2; color: "#282830"
+                                            Rectangle { width: streamSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: model.type === "out" ? theme.accent : "#60A5FA" } }
+                                        handle: Rectangle { x: streamSlider.leftPadding + streamSlider.visualPosition * (streamSlider.availableWidth - width); y: streamSlider.topPadding + streamSlider.availableHeight / 2 - height / 2; width: 12; height: 12; radius: 6; color: "#FFFFFF" }
+                                    }
+                                    Text { text: Math.round(streamSlider.value); color: theme.text; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont; Layout.preferredWidth: 28; horizontalAlignment: Text.AlignRight }
                                     Item {
-                                        width: parent.width
-                                        height: 32
-                                        readonly property int tabIdx: index
-                                        readonly property bool isInputStream: modelData.type === "in"
-                                        RowLayout {
-                                            anchors.fill: parent
-                                            spacing: 8
-                                            Text {
-                                                text: isInputStream ? "\uf130" : "\uf028"
-                                                color: isInputStream ? "#60A5FA" : theme.accent
-                                                font.pixelSize: 10
-                                                font.family: theme.iconFont
+                                        width: 24; height: 24
+                                        HoverHandler { id: mHov; cursorShape: Qt.PointingHandCursor }
+                                        TapHandler { onTapped: audioTab.toggleStreamMute(appGroupDelegate.delegateAppName, index) }
+                                        Text { anchors.centerIn: parent; text: model.muted ? "\uf6a9" : (model.type === "out" ? "\uf028" : "\uf130"); color: mHov.hovered ? (model.muted ? "#F87171" : (model.type === "out" ? theme.accent : "#60A5FA")) : theme.textMuted; font.pixelSize: 10; font.family: theme.iconFont }
+                                    }
+                                    Rectangle {
+                                        width: 68; height: 20; radius: 5
+                                        color: "#23232B"; border.color: "#32323E"; border.width: 1
+                                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                        TapHandler {
+                                            onTapped: {
+                                                var appName = appGroupDelegate.delegateAppName;
+                                                var stream = model;
+                                                if (stream.type === "out") appOutMenu.open();
+                                                else appInMenu.open();
                                             }
-                                            Text {
-                                                Layout.preferredWidth: 165
-                                                text: modelData.tabTitle
-                                                color: theme.textMuted
-                                                font.pixelSize: 11
-                                                font.family: theme.uiFont
-                                                elide: Text.ElideRight
-                                            }
-                                            Slider {
-                                                id: tabSlider
-                                                Layout.fillWidth: true
-                                                implicitHeight: 16
-                                                from: 0; to: 100
-                                                value: modelData.vol
-                                                onMoved: audioTab.setStreamVolume(appGroupDelegate.groupIdx, appGroupDelegate.delegateAppName, tabIdx, value)
-                                                background: Rectangle {
-                                                    x: tabSlider.leftPadding
-                                                    y: tabSlider.topPadding + tabSlider.availableHeight / 2 - height / 2
-                                                    width: tabSlider.availableWidth
-                                                    height: 4; radius: 2; color: "#282830"
-                                                    Rectangle {
-                                                        width: tabSlider.visualPosition * parent.width
-                                                        height: parent.height; radius: 2
-                                                        color: modelData.muted ? "#555560" : (isInputStream ? "#60A5FA" : theme.accent)
-                                                    }
-                                                }
-                                                handle: Rectangle {
-                                                    x: tabSlider.leftPadding + tabSlider.visualPosition * (tabSlider.availableWidth - width)
-                                                    y: tabSlider.topPadding + tabSlider.availableHeight / 2 - height / 2
-                                                    width: 11; height: 11; radius: 6; color: "#FFFFFF"
-                                                }
-                                            }
-                                            Text {
-                                                text: Math.round(tabSlider.value)
-                                                color: theme.textMuted
-                                                font.pixelSize: 10; font.family: theme.uiFont
-                                                Layout.preferredWidth: 24
-                                                horizontalAlignment: Text.AlignRight
-                                            }
-                                            // Per-Tab Mute Button
-                                            Item {
-                                                width: 20; height: 20
-                                                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                                TapHandler { onTapped: audioTab.toggleStreamMute(appGroupDelegate.delegateAppName, tabIdx) }
-                                                Text {
-                                                    anchors.centerIn: parent
-                                                    text: modelData.muted ? "\uf6a9" : "\uf028"
-                                                    color: modelData.muted ? "#F87171" : theme.textMuted
-                                                    font.pixelSize: 10; font.family: theme.iconFont
-                                                }
-                                            }
-                                            // Per-Tab Individual Device Routing Dropdown
-                                            Rectangle {
-                                                width: 96; height: 22; radius: 6
-                                                color: "#22222A"; border.color: "#32323E"; border.width: 1
-                                                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                                TapHandler { onTapped: subDevPopup.visible ? subDevPopup.close() : subDevPopup.open() }
-                                                RowLayout {
-                                                    anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6; spacing: 3
-                                                    Text {
-                                                        Layout.fillWidth: true
-                                                        text: audioTab.shortDevName(modelData.deviceDesc)
-                                                        color: theme.textMuted
-                                                        font.pixelSize: 9; font.family: theme.uiFont; elide: Text.ElideRight
-                                                    }
-                                                    Text { text: "\uf078"; color: theme.textMuted; font.pixelSize: 8; font.family: theme.iconFont }
-                                                }
-                                                Popup {
-                                                    id: subDevPopup
-                                                    y: parent.height + 4
-                                                    x: -120
-                                                    width: 220
-                                                    padding: 5
-                                                    focus: false
-                                                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                                                    background: Rectangle { color: "#14141A"; radius: 10; border.color: theme.accent; border.width: 1 }
-                                                    contentItem: Column {
-                                                        spacing: 3
-                                                        Repeater {
-                                                            model: isInputStream ? audioTab.sourcesList : audioTab.sinksList
-                                                            Rectangle {
-                                                                width: 210; height: 26; radius: 6
-                                                                color: sdHov.hovered ? theme.chipActiveBg : "transparent"
-                                                                HoverHandler { id: sdHov; cursorShape: Qt.PointingHandCursor }
-                                                                TapHandler {
-                                                                    onTapped: {
-                                                                        audioTab.moveStreamDevice(appGroupDelegate.delegateAppName, tabIdx, modelData.name, modelData.desc);
-                                                                        subDevPopup.close();
-                                                                    }
-                                                                }
-                                                                Text {
-                                                                    anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
-                                                                    verticalAlignment: Text.AlignVCenter
-                                                                    text: modelData.desc
-                                                                    color: theme.text; font.pixelSize: 10; font.family: theme.uiFont; elide: Text.ElideRight
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
+                                        }
+                                        RowLayout { anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6; spacing: 3
+                                            Text { Layout.fillWidth: true; text: model.type === "out" ? "Out" : "In"; color: theme.textMuted; font.pixelSize: 9; font.family: theme.uiFont; elide: Text.ElideRight }
+                                            Text { text: "\uf078"; color: theme.textMuted; font.pixelSize: 7; font.family: theme.iconFont }
                                         }
                                     }
                                 }

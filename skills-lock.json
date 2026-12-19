@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "quickshell": {
+      "source": "drsamonline/skills",
+      "sourceType": "github",
+      "skillPath": "skills/quickshell/SKILL.md",
+      "computedHash": "ea5a62b248af7297315a3e7156cf5bc26c0fd94aaaaf38bd9f5e6791a9e2de9b"
+    }
+  }
+}

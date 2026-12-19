@@ -345,7 +345,7 @@ Item {
                         Layout.preferredHeight: 34
                         radius: 8
                         color: "#0C0C10"
-                        border.color: "#222228"
+                        border.color: "#2C2C33"
                         border.width: 1
                         clip: true
 

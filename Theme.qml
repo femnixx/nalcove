@@ -4,32 +4,32 @@ import Quickshell
 QtObject {
     id: theme
 
-    // ---- Core palette (glossy obsidian) ----
-    readonly property color obsidian: "#050505"
-    readonly property color surface: "#0b0b0b"
-    readonly property color surfaceLite: "#141414"
-    readonly property color rimLight: "#2a2a2e"
-    readonly property color text: "#eaeaea"
-    readonly property color textMuted: "#8e8e93"
-    readonly property color textDim: "#6e6e75"
-    readonly property color accent: "#A87FFB"
-    readonly property color accentHover: "#b78cff"
-    readonly property color playGreen: "#00c853"
-    readonly property color warn: "#ff6b6b"
-    readonly property color glow: Qt.rgba(1, 1, 1, 0.05)
+    // ---- Core palette (glossy macOS dark) ----
+    readonly property color obsidian: "#0C0C0F"
+    readonly property color surface: "#141418"
+    readonly property color surfaceLite: "#1B1B20"
+    readonly property color rimLight: "#3A3A42"
+    readonly property color text: "#F2F2F5"
+    readonly property color textMuted: "#A1A1AA"
+    readonly property color textDim: "#72727A"
+    readonly property color accent: "#A78BFA"
+    readonly property color accentHover: "#B79CFF"
+    readonly property color playGreen: "#34D399"
+    readonly property color warn: "#FB7185"
+    readonly property color glow: Qt.rgba(1, 1, 1, 0.06)
     readonly property color shadow: Qt.rgba(0, 0, 0, 0.45)
 
     // NotchX header / pill chips
-    readonly property color chipActiveBg: "#241F31"
-    readonly property color chipInactiveText: "#8e8e93"
-    readonly property color darkPill: "#141417"
-    readonly property color darkPillBorder: "#26262A"
-    readonly property color cardBg: "#111114"
-    readonly property color cardBorder: "#222226"
-    readonly property color cardInner: "#18181C"
-    readonly property color controlBg: "#1A1A1E"
-    readonly property color sliderTrack: "#2a2a2e"
-    readonly property color sliderHandle: "#ffffff"
+    readonly property color chipActiveBg: "#2A2535"
+    readonly property color chipInactiveText: "#9A9AA3"
+    readonly property color darkPill: "#1A1A1F"
+    readonly property color darkPillBorder: "#34343C"
+    readonly property color cardBg: "#17171B"
+    readonly property color cardBorder: "#2D2D35"
+    readonly property color cardInner: "#1E1E23"
+    readonly property color controlBg: "#1D1D22"
+    readonly property color sliderTrack: "#34343C"
+    readonly property color sliderHandle: "#FFFFFF"
 
     // Typography
     readonly property string uiFont: "Cantarell"

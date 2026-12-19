@@ -206,379 +206,396 @@ Item {
         }
     }
 
-    NotchShape {
-        id: mediaShape
+    ColumnLayout {
         anchors.fill: parent
-        radius: theme.radiusExpanded
-    }
+        anchors.leftMargin: 16
+        anchors.rightMargin: 16
+        anchors.topMargin: 8
+        anchors.bottomMargin: 14
+        spacing: 10
 
-    RowLayout {
-        anchors.fill: parent
-        anchors.leftMargin: 18
-        anchors.rightMargin: 18
-        anchors.topMargin: 10
-        anchors.bottomMargin: 16
-        spacing: 22
-
-        Rectangle {
-            Layout.preferredWidth: 178
-            Layout.preferredHeight: 178
-            Layout.alignment: Qt.AlignVCenter
-            radius: 16
-            color: theme.cardBg
-            border.color: theme.cardBorder
-            border.width: 1
-            clip: true
-
-            Image {
-                id: coverArt
-                anchors.fill: parent
-                source: mediaTab.currentPlayer ? (mediaTab.currentPlayer.trackArtUrl || "") : ""
-                asynchronous: true
-                cache: false
-                fillMode: Image.PreserveAspectCrop
-                visible: source.toString() !== "" && status !== Image.Error
-            }
-
-            Text {
-                visible: !coverArt.visible
-                anchors.centerIn: parent
-                text: "\uf001"
-                color: theme.accent
-                font.pixelSize: 40
-                font.family: theme.iconFont
-            }
-        }
-
-        ColumnLayout {
+        // Cover Art + Main Controls Card
+        RowLayout {
             Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: 6
+            Layout.preferredHeight: 160
+            spacing: 14
 
-            Item { Layout.fillHeight: true }
+            // Cover Art
+            Rectangle {
+                Layout.preferredWidth: 160
+                Layout.fillHeight: true
+                Layout.alignment: Qt.AlignVCenter
+                radius: 14
+                color: "#131317"
+                border.color: "#222228"
+                border.width: 1
+                clip: true
 
-            Text {
-                Layout.fillWidth: true
-                text: mediaTab.trackTitle !== "" ? mediaTab.trackTitle : "Nothing Playing"
-                color: theme.text
-                font.pixelSize: 18
-                font.bold: true
-                font.family: theme.uiFont
-                elide: Text.ElideRight
-                maximumLineCount: 1
-            }
+                Image {
+                    id: coverArt
+                    anchors.fill: parent
+                    source: mediaTab.currentPlayer ? (mediaTab.currentPlayer.trackArtUrl || "") : ""
+                    asynchronous: true
+                    cache: false
+                    fillMode: Image.PreserveAspectCrop
+                    visible: source.toString() !== "" && status !== Image.Error
+                }
 
-            Text {
-                Layout.fillWidth: true
-                text: mediaTab.trackArtist !== "" ? mediaTab.trackArtist : "Start playing music or video"
-                color: theme.textMuted
-                font.pixelSize: 13
-                font.family: theme.uiFont
-                elide: Text.ElideRight
-                maximumLineCount: 1
-            }
-
-            Row {
-                spacing: 8
                 Text {
-                    text: mediaTab.currentPlayer ? (mediaTab.currentPlayer.identity || "Media Player") : "Media Player"
-                    color: theme.textDim
-                    font.pixelSize: 11
+                    visible: !coverArt.visible
+                    anchors.centerIn: parent
+                    text: "\uf001"
+                    color: theme.accent
+                    font.pixelSize: 36
+                    font.family: theme.iconFont
+                }
+            }
+
+            // Track Info + Controls
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 6
+
+                Item { Layout.fillHeight: true }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: mediaTab.trackTitle !== "" ? mediaTab.trackTitle : "Nothing Playing"
+                    color: theme.text
+                    font.pixelSize: 18
+                    font.bold: true
                     font.family: theme.uiFont
-                    anchors.verticalCenter: parent.verticalCenter
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: mediaTab.trackArtist !== "" ? mediaTab.trackArtist : "Start playing music or video"
+                    color: theme.textMuted
+                    font.pixelSize: 13
+                    font.family: theme.uiFont
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
                 }
 
                 Row {
-                    visible: mediaTab.isPlaying
-                    spacing: 2
-                    anchors.verticalCenter: parent.verticalCenter
-                    Repeater {
-                        model: 6
-                        Rectangle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 2
-                            height: 4
-                            radius: 1
-                            color: theme.accent
-                            SequentialAnimation on height {
-                                loops: Animation.Infinite
-                                running: mediaTab.isPlaying
-                                NumberAnimation { from: 3; to: index % 2 === 0 ? 11 : 7; duration: 220 + index * 40 }
-                                NumberAnimation { from: index % 2 === 0 ? 11 : 7; to: 3; duration: 220 + index * 40 }
+                    spacing: 8
+                    Text {
+                        text: mediaTab.currentPlayer ? (mediaTab.currentPlayer.identity || "Media Player") : "Media Player"
+                        color: theme.textDim
+                        font.pixelSize: 11
+                        font.family: theme.uiFont
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+
+                    Row {
+                        visible: mediaTab.isPlaying
+                        spacing: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        Repeater {
+                            model: 6
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 2
+                                height: 4
+                                radius: 1
+                                color: theme.accent
+                                SequentialAnimation on height {
+                                    loops: Animation.Infinite
+                                    running: mediaTab.isPlaying
+                                    NumberAnimation { from: 3; to: index % 2 === 0 ? 11 : 7; duration: 220 + index * 40 }
+                                    NumberAnimation { from: index % 2 === 0 ? 11 : 7; to: 3; duration: 220 + index * 40 }
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: 6
-                spacing: 2
-
-                Slider {
-                    id: posSlider
+                ColumnLayout {
                     Layout.fillWidth: true
-                    implicitHeight: 16
-                    from: 0
-                    to: Math.max(1, mediaTab.trackLen)
-                    value: Math.min(mediaTab.displayPos, to)
-                    enabled: mediaTab.currentPlayer !== null && mediaTab.currentPlayer.canSeek
-                    onMoved: {
-                        mediaTab.displayPos = value;
-                        mediaTab.updateActiveLyric(value);
-                    }
-                    onPressedChanged: {
-                        if (!pressed && mediaTab.currentPlayer && mediaTab.currentPlayer.canSeek) {
-                            mediaTab.currentPlayer.position = value;
+                    Layout.topMargin: 6
+                    spacing: 2
+
+                    Slider {
+                        id: posSlider
+                        Layout.fillWidth: true
+                        implicitHeight: 16
+                        from: 0
+                        to: Math.max(1, mediaTab.trackLen)
+                        value: Math.min(mediaTab.displayPos, to)
+                        enabled: mediaTab.currentPlayer !== null && mediaTab.currentPlayer.canSeek
+                        onMoved: {
+                            mediaTab.displayPos = value;
+                            mediaTab.updateActiveLyric(value);
                         }
-                    }
-                    background: Rectangle {
-                        x: posSlider.leftPadding
-                        y: posSlider.topPadding + posSlider.availableHeight / 2 - height / 2
-                        width: posSlider.availableWidth
-                        height: 4
-                        radius: 2
-                        color: "#242429"
-                        Rectangle {
-                            width: posSlider.visualPosition * parent.width
-                            height: parent.height
+                        onPressedChanged: {
+                            if (!pressed && mediaTab.currentPlayer && mediaTab.currentPlayer.canSeek) {
+                                mediaTab.currentPlayer.position = value;
+                            }
+                        }
+                        background: Rectangle {
+                            x: posSlider.leftPadding
+                            y: posSlider.topPadding + posSlider.availableHeight / 2 - height / 2
+                            width: posSlider.availableWidth
+                            height: 4
                             radius: 2
-                            color: theme.accent
+                            color: "#242429"
+                            Rectangle {
+                                width: posSlider.visualPosition * parent.width
+                                height: parent.height
+                                radius: 2
+                                color: theme.accent
+                            }
+                        }
+                        handle: Rectangle {
+                            x: posSlider.leftPadding + posSlider.visualPosition * (posSlider.availableWidth - width)
+                            y: posSlider.topPadding + posSlider.availableHeight / 2 - height / 2
+                            width: 12
+                            height: 12
+                            radius: 6
+                            color: "#FFFFFF"
                         }
                     }
-                    handle: Rectangle {
-                        x: posSlider.leftPadding + posSlider.visualPosition * (posSlider.availableWidth - width)
-                        y: posSlider.topPadding + posSlider.availableHeight / 2 - height / 2
-                        width: 12
-                        height: 12
-                        radius: 6
-                        color: "#FFFFFF"
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            text: mediaTab.formatSec(mediaTab.displayPos)
+                            color: theme.textDim
+                            font.pixelSize: 10
+                            font.family: theme.uiFont
+                        }
+                        Item { Layout.fillWidth: true }
+                        Text {
+                            text: mediaTab.trackLen > 0 ? ("-" + mediaTab.formatSec(Math.max(0, mediaTab.trackLen - mediaTab.displayPos))) : "--:--"
+                            color: theme.textDim
+                            font.pixelSize: 10
+                            font.family: theme.uiFont
+                        }
+                    }
+                }
+
+                Row {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.topMargin: 2
+                    spacing: 18
+
+                    Rectangle {
+                        readonly property bool active: mediaTab.currentPlayer ? mediaTab.currentPlayer.shuffle : false
+                        width: 28; height: 28; radius: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: active ? theme.accent : "transparent"
+                        Text {
+                            anchors.centerIn: parent
+                            text: "\uf074"
+                            color: parent.active ? "#050505" : theme.textMuted
+                            font.pixelSize: 11
+                            font.family: theme.iconFont
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: if (mediaTab.currentPlayer) mediaTab.currentPlayer.shuffle = !mediaTab.currentPlayer.shuffle
+                        }
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "\uf048"
+                        color: mediaTab.currentPlayer ? theme.text : theme.textDim
+                        font.pixelSize: 16
+                        font.family: theme.iconFont
+                        MouseArea {
+                            anchors.fill: parent; anchors.margins: -6
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: if (mediaTab.currentPlayer) mediaTab.currentPlayer.previous()
+                        }
+                    }
+
+                    Rectangle {
+                        width: 36; height: 36; radius: 18
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: "#131317"
+                        border.color: "#222228"
+                        border.width: 1
+                        Text {
+                            anchors.centerIn: parent
+                            text: mediaTab.isPlaying ? "\uf04c" : "\uf04b"
+                            color: theme.text
+                            font.pixelSize: 14
+                            font.family: theme.iconFont
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: if (mediaTab.currentPlayer) mediaTab.currentPlayer.togglePlaying()
+                        }
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "\uf051"
+                        color: mediaTab.currentPlayer ? theme.text : theme.textDim
+                        font.pixelSize: 16
+                        font.family: theme.iconFont
+                        MouseArea {
+                            anchors.fill: parent; anchors.margins: -6
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: if (mediaTab.currentPlayer) mediaTab.currentPlayer.next()
+                        }
+                    }
+
+                    Rectangle {
+                        readonly property bool active: mediaTab.currentPlayer && mediaTab.currentPlayer.loopStatus !== 0
+                        width: 28; height: 28; radius: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: active ? theme.accent : "transparent"
+                        Text {
+                            anchors.centerIn: parent
+                            text: "\uf01e"
+                            color: parent.active ? "#050505" : theme.textMuted
+                            font.pixelSize: 11
+                            font.family: theme.iconFont
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (!mediaTab.currentPlayer) return;
+                                mediaTab.currentPlayer.loopStatus =
+                                    mediaTab.currentPlayer.loopStatus === MprisLoopStatus.None
+                                    ? MprisLoopStatus.Playlist : MprisLoopStatus.None;
+                            }
+                        }
                     }
                 }
 
                 RowLayout {
                     Layout.fillWidth: true
-                    Text {
-                        text: mediaTab.formatSec(mediaTab.displayPos)
-                        color: theme.textDim
-                        font.pixelSize: 10
-                        font.family: theme.uiFont
-                    }
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        text: mediaTab.trackLen > 0 ? ("-" + mediaTab.formatSec(Math.max(0, mediaTab.trackLen - mediaTab.displayPos))) : "--:--"
-                        color: theme.textDim
-                        font.pixelSize: 10
-                        font.family: theme.uiFont
-                    }
-                }
-            }
+                    Layout.topMargin: 4
+                    spacing: 10
 
-            Row {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: 2
-                spacing: 18
-
-                Rectangle {
-                    readonly property bool active: mediaTab.currentPlayer ? mediaTab.currentPlayer.shuffle : false
-                    width: 28; height: 28; radius: 14
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: active ? theme.accent : "transparent"
                     Text {
-                        anchors.centerIn: parent
-                        text: "\uf074"
-                        color: parent.active ? "#050505" : theme.textMuted
-                        font.pixelSize: 11
+                        text: "\uf028"
+                        color: theme.textMuted
+                        font.pixelSize: 12
                         font.family: theme.iconFont
                     }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: if (mediaTab.currentPlayer) mediaTab.currentPlayer.shuffle = !mediaTab.currentPlayer.shuffle
-                    }
-                }
 
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "\uf048"
-                    color: mediaTab.currentPlayer ? theme.text : theme.textDim
-                    font.pixelSize: 15
-                    font.family: theme.iconFont
-                    MouseArea {
-                        anchors.fill: parent; anchors.margins: -6
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: if (mediaTab.currentPlayer) mediaTab.currentPlayer.previous()
-                    }
-                }
-
-                Rectangle {
-                    width: 36; height: 36; radius: 18
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: "#1B1B20"
-                    border.color: theme.rimLight
-                    border.width: 1
-                    Text {
-                        anchors.centerIn: parent
-                        text: mediaTab.isPlaying ? "\uf04c" : "\uf04b"
-                        color: theme.text
-                        font.pixelSize: 14
-                        font.family: theme.iconFont
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: if (mediaTab.currentPlayer) mediaTab.currentPlayer.togglePlaying()
-                    }
-                }
-
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "\uf051"
-                    color: mediaTab.currentPlayer ? theme.text : theme.textDim
-                    font.pixelSize: 15
-                    font.family: theme.iconFont
-                    MouseArea {
-                        anchors.fill: parent; anchors.margins: -6
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: if (mediaTab.currentPlayer) mediaTab.currentPlayer.next()
-                    }
-                }
-
-                Rectangle {
-                    readonly property bool active: mediaTab.currentPlayer && mediaTab.currentPlayer.loopStatus !== 0
-                    width: 28; height: 28; radius: 14
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: active ? theme.accent : "transparent"
-                    Text {
-                        anchors.centerIn: parent
-                        text: "\uf01e"
-                        color: parent.active ? "#050505" : theme.textMuted
-                        font.pixelSize: 11
-                        font.family: theme.iconFont
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (!mediaTab.currentPlayer) return;
-                            mediaTab.currentPlayer.loopStatus =
-                                mediaTab.currentPlayer.loopStatus === MprisLoopStatus.None
-                                ? MprisLoopStatus.Playlist : MprisLoopStatus.None;
+                    Slider {
+                        id: volSlider
+                        Layout.fillWidth: true
+                        implicitHeight: 16
+                        from: 0; to: 100; value: 50
+                        onMoved: {
+                            mediaTab.pendingVol = value;
+                            volApplyTimer.restart();
                         }
-                    }
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: 4
-                spacing: 10
-
-                Text {
-                    text: "\uf028"
-                    color: theme.textMuted
-                    font.pixelSize: 12
-                    font.family: theme.iconFont
-                }
-
-                Slider {
-                    id: volSlider
-                    Layout.fillWidth: true
-                    implicitHeight: 16
-                    from: 0; to: 100; value: 50
-                    onMoved: {
-                        mediaTab.pendingVol = value;
-                        volApplyTimer.restart();
-                    }
-                    onPressedChanged: {
-                        if (!pressed && mediaTab.pendingVol >= 0) {
-                            volApplyTimer.stop();
-                            exec("wpctl", ["set-volume", "@DEFAULT_AUDIO_SINK@", Math.round(value) + "%"]);
+                        onPressedChanged: {
+                            if (!pressed && mediaTab.pendingVol >= 0) {
+                                volApplyTimer.stop();
+                                exec("wpctl", ["set-volume", "@DEFAULT_AUDIO_SINK@", Math.round(value) + "%"]);
+                            }
                         }
-                    }
-                    background: Rectangle {
-                        x: volSlider.leftPadding
-                        y: volSlider.topPadding + volSlider.availableHeight / 2 - height / 2
-                        width: volSlider.availableWidth
-                        height: 4
-                        radius: 2
-                        color: "#242429"
-                        Rectangle {
-                            width: volSlider.visualPosition * parent.width
-                            height: parent.height
+                        background: Rectangle {
+                            x: volSlider.leftPadding
+                            y: volSlider.topPadding + volSlider.availableHeight / 2 - height / 2
+                            width: volSlider.availableWidth
+                            height: 4
                             radius: 2
-                            color: theme.accent
+                            color: "#242429"
+                            Rectangle {
+                                width: volSlider.visualPosition * parent.width
+                                height: parent.height
+                                radius: 2
+                                color: theme.accent
+                            }
+                        }
+                        handle: Rectangle {
+                            x: volSlider.leftPadding + volSlider.visualPosition * (volSlider.availableWidth - width)
+                            y: volSlider.topPadding + volSlider.availableHeight / 2 - height / 2
+                            width: 12
+                            height: 12
+                            radius: 6
+                            color: "#FFFFFF"
                         }
                     }
-                    handle: Rectangle {
-                        x: volSlider.leftPadding + volSlider.visualPosition * (volSlider.availableWidth - width)
-                        y: volSlider.topPadding + volSlider.availableHeight / 2 - height / 2
-                        width: 12
-                        height: 12
-                        radius: 6
-                        color: "#FFFFFF"
-                    }
+
                 }
 
+                Item { Layout.fillHeight: true }
             }
-
-            Item { Layout.fillHeight: true }
         }
 
+        // Lyrics Card
         Rectangle {
-            Layout.preferredWidth: 280
+            Layout.fillWidth: true
             Layout.fillHeight: true
-            color: theme.cardBg
-            radius: 18
-            border.color: theme.cardBorder
+            radius: 14
+            color: "#131317"
+            border.color: "#222228"
             border.width: 1
             clip: true
 
-            Text {
-                visible: lyricsModel.count === 0
-                anchors.centerIn: parent
-                text: mediaTab.lyricsStatus
-                color: theme.textDim
-                font.pixelSize: 12
-                font.family: theme.uiFont
-            }
-
-            ListView {
-                id: lyricsList
-                visible: lyricsModel.count > 0
+            ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 14
                 spacing: 8
-                clip: true
-                highlightMoveDuration: 260
-                model: lyricsModel
-                delegate: Item {
-                    width: lyricsList.width
-                    height: lyricLabel.implicitHeight + 4
-                    readonly property bool isCurrent: mediaTab.hasSyncedTimestamps && index === mediaTab.activeLyricIdx
 
-                    Text {
-                        id: lyricLabel
-                        width: parent.width
-                        text: model.lineText
-                        color: isCurrent ? "#FFFFFF" : (mediaTab.hasSyncedTimestamps ? "#6E6E76" : "#B0B0B8")
-                        font.pixelSize: isCurrent ? 13 : 12
-                        font.bold: isCurrent
-                        font.family: theme.uiFont
-                        wrapMode: Text.WordWrap
-                        horizontalAlignment: Text.AlignHCenter
-                        Behavior on color { ColorAnimation { duration: 180 } }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Row {
+                        spacing: 6
+                        Text { text: "\uf025"; color: theme.accent; font.pixelSize: 12; font.family: theme.iconFont; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: "LYRICS"; color: theme.textMuted; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont; anchors.verticalCenter: parent.verticalCenter }
                     }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        text: mediaTab.lyricsStatus
+                        color: theme.textDim
+                        font.pixelSize: 10
+                        font.family: theme.uiFont
+                    }
+                }
 
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: mediaTab.hasSyncedTimestamps && model.time >= 0 && mediaTab.currentPlayer !== null && mediaTab.currentPlayer.canSeek
-                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: {
-                            mediaTab.currentPlayer.position = model.time;
-                            mediaTab.displayPos = model.time;
-                            mediaTab.updateActiveLyric(model.time);
+                ListView {
+                    id: lyricsList
+                    visible: lyricsModel.count > 0
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 8
+                    clip: true
+                    highlightMoveDuration: 260
+                    model: lyricsModel
+                    delegate: Item {
+                        width: lyricsList.width
+                        height: lyricLabel.implicitHeight + 4
+                        readonly property bool isCurrent: mediaTab.hasSyncedTimestamps && index === mediaTab.activeLyricIdx
+
+                        Text {
+                            id: lyricLabel
+                            width: parent.width
+                            text: model.lineText
+                            color: isCurrent ? "#FFFFFF" : (mediaTab.hasSyncedTimestamps ? "#6E6E76" : "#B0B0B8")
+                            font.pixelSize: isCurrent ? 13 : 12
+                            font.bold: isCurrent
+                            font.family: theme.uiFont
+                            wrapMode: Text.WordWrap
+                            horizontalAlignment: Text.AlignHCenter
+                            Behavior on color { ColorAnimation { duration: 180 } }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: mediaTab.hasSyncedTimestamps && model.time >= 0 && mediaTab.currentPlayer !== null && mediaTab.currentPlayer.canSeek
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: {
+                                mediaTab.currentPlayer.position = model.time;
+                                mediaTab.displayPos = model.time;
+                                mediaTab.updateActiveLyric(model.time);
+                            }
                         }
                     }
                 }

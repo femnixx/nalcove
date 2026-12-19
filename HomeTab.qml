@@ -50,7 +50,7 @@ Item {
             }
         }
         function onPairedDeviceRevisionChanged() {
-            refreshBt();
+            // Bluetooth state updated in shell, UI will auto-update via bindings
         }
     }
 
@@ -696,18 +696,16 @@ Item {
                     Rectangle {
                         width: 20; height: 20; radius: 6
                         color: theme.controlBg
-                        Text { anchors.centerIn: parent; text: "\uf021"; color: theme.accent; font.pixelSize: 10; font.family: theme.iconFont }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; enabled: shell.bluetoothPowered; onClicked: homeTab.refreshBt() }
-                        NumberAnimation on rotation {
-                            running: btScanProc.running
-                            loops: Animation.Infinite
-                            from: 0; to: -360; duration: 1000
-                        }
+                        opacity: shell.bluetoothPowered ? 1.0 : 0.45
+                        Text { anchors.centerIn: parent; text: "\uf021"; color: shell.bluetoothPowered ? theme.accent : theme.textMuted; font.pixelSize: 10; font.family: theme.iconFont }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; enabled: shell.bluetoothPowered; onClicked: shell.refreshBluetoothState() }
+                        NumberAnimation on rotation { running: shell.bluetoothPowered && bluetoothStateProc.running; loops: Animation.Infinite; from: 0; to: -360; duration: 1000 }
                     }
                     Rectangle {
                         width: 20; height: 20; radius: 6
                         color: theme.controlBg
-                        Text { anchors.centerIn: parent; text: "\uf013"; color: theme.textMuted; font.pixelSize: 10; font.family: theme.iconFont }
+                        opacity: shell.bluetoothPowered ? 1.0 : 0.45
+                        Text { anchors.centerIn: parent; text: "\uf013"; color: shell.bluetoothPowered ? theme.textMuted : theme.textDim; font.pixelSize: 10; font.family: theme.iconFont }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; enabled: shell.bluetoothPowered; onClicked: exec("blueman-manager", []) }
                     }
                 }
@@ -720,9 +718,9 @@ Item {
                     // Paired devices section
                     RowLayout {
                         Layout.fillWidth: true
-                        visible: shell.bluetoothPowered && btModel.count > 0
+                        visible: shell.bluetoothPowered && shell.btPairedDevices.length > 0
                         Text {
-                            text: "PAIRED (" + btModel.count + ")"
+                            text: "PAIRED (" + shell.btPairedDevices.length + ")"
                             color: theme.textMuted
                             font.pixelSize: 9
                             font.bold: true
@@ -732,17 +730,18 @@ Item {
                     }
                     ListView {
                         Layout.fillWidth: true
-                        visible: shell.bluetoothPowered && btModel.count > 0
+                        visible: shell.bluetoothPowered && shell.btPairedDevices.length > 0
                         clip: true
                         spacing: 4
-                        implicitHeight: Math.min(32 * btModel.count, 110)
-                        model: btModel
+                        implicitHeight: Math.min(32 * shell.btPairedDevices.length, 110)
+                        model: shell.btPairedDevices.length
                         delegate: Rectangle {
                             width: ListView.view.width
                             height: 32
                             radius: 7
-                            color: model.connected ? theme.chipActiveBg : theme.cardInner
-                            border.color: model.connected ? Qt.rgba(0.66, 0.50, 0.98, 0.4) : theme.cardBorder
+                            readonly property var dev: shell.btPairedDevices[index]
+                            color: dev.connected ? theme.chipActiveBg : theme.cardInner
+                            border.color: dev.connected ? Qt.rgba(0.66, 0.50, 0.98, 0.4) : theme.cardBorder
                             border.width: 1
                             RowLayout {
                                 anchors.fill: parent
@@ -751,7 +750,7 @@ Item {
                                 spacing: 6
                                 Text {
                                     text: "\uf294"
-                                    color: model.connected ? theme.accent : theme.textMuted
+                                    color: dev.connected ? theme.accent : theme.textMuted
                                     font.pixelSize: 11
                                     font.family: theme.iconFont
                                 }
@@ -760,7 +759,7 @@ Item {
                                     spacing: 0
                                     Text {
                                         Layout.fillWidth: true
-                                        text: model.devName
+                                        text: dev.devName
                                         color: theme.text
                                         font.pixelSize: 10
                                         font.bold: true
@@ -768,8 +767,10 @@ Item {
                                         elide: Text.ElideRight
                                     }
                                     Text {
-                                        text: model.connected ? ("Connected · " + model.battery + "%") : "Not connected"
-                                        color: model.connected ? theme.accent : theme.textDim
+                                        text: dev.connected
+                                            ? ("Connected" + (dev.battery >= 0 ? " · " + dev.battery + "%" : ""))
+                                            : "Paired"
+                                        color: dev.connected ? theme.accent : theme.textDim
                                         font.pixelSize: 8
                                         font.family: theme.uiFont
                                     }
@@ -780,16 +781,16 @@ Item {
                                 cursorShape: Qt.PointingHandCursor
                                 enabled: shell.bluetoothPowered
                                 onClicked: {
-                                    var action = model.connected ? "disconnect" : "connect";
-                                    exec("sh", ["-c", "bluetoothctl " + action + " " + model.mac]);
-                                    btModel.setProperty(index, "connected", !model.connected);
+                                    var action = dev.connected ? "disconnect" : "connect";
+                                    exec("sh", ["-c", "bluetoothctl " + action + " " + dev.mac]);
+                                    shell.refreshBluetoothState();
                                 }
                             }
                         }
                     }
 
                     Item {
-                        visible: shell.bluetoothPowered && btModel.count === 0
+                        visible: shell.bluetoothPowered && shell.btPairedDevices.length === 0
                         Layout.fillWidth: true
                         implicitHeight: 60
                         Text {
@@ -985,48 +986,10 @@ Item {
                         Text { anchors.centerIn: parent; text: "\uf002"; color: theme.text; font.pixelSize: 13; font.family: theme.iconFont }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: homeTab.onLauncherClicked() }
                     }
-                }
             }
         }
     }
-
-    ListModel { id: btModel }
-    ListModel { id: btAvailModel }
-    property string btSection: ""
-
-    Process {
-        id: btScanProc
-        running: true
-        command: ["sh", "-c",
-            "printf 'PAIRED\\n'; bluetoothctl devices Paired | while read -r _ mac name; do " +
-            "conn=$(bluetoothctl info \"$mac\" | grep -q 'Connected: yes' && echo 1 || echo 0); " +
-            "bat=$(bluetoothctl info \"$mac\" | sed -n 's/.*Battery Percentage:.*(\\([0-9]*\\)).*/\\1/p' | head -n1); " +
-            "printf '%s|%s|%s|%s\\n' \"$mac\" \"$conn\" \"$name\" \"$bat\"; done; " +
-            "printf 'AVAILABLE\\n'; bluetoothctl devices | while read -r _ mac name; do " +
-            "printf '%s|%s\\n' \"$mac\" \"$name\"; done"
-        ]
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: (line) => {
-                if (line === "PAIRED") { btSection = "PAIRED"; return; }
-                if (line === "AVAILABLE") { btSection = "AVAILABLE"; return; }
-                var p = line.split("|");
-                if (btSection === "PAIRED" && p.length >= 4) {
-                    var bat = parseInt(p[3], 10);
-                    btModel.append({ mac: p[0], connected: p[1] === "1", devName: p[2], battery: isNaN(bat) ? -1 : bat });
-                } else if (btSection === "AVAILABLE" && p.length >= 2) {
-                    btAvailModel.append({ mac: p[0], devName: p[1] });
-                }
-            }
-        }
-    }
-
-    function refreshBt() {
-        btModel.clear();
-        btAvailModel.clear();
-        btSection = "";
-        btScanProc.running = true;
-    }
+}
 
     property var cachedNoteItems: []
 

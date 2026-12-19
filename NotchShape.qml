@@ -17,7 +17,7 @@ Item {
         bottomLeftRadius: notchShape.radius
         bottomRightRadius: notchShape.radius
         color: notchShape.fillColor
-        border.color: theme.rimLight
+        border.color: "#3A3A42"
         border.width: 1
 
         Rectangle {

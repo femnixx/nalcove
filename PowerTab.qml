@@ -300,7 +300,7 @@ Item {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: modelData.icon
                                     color: active ? theme.accent : theme.textMuted
-                                    font.pixelSize: 15
+                                    font.pixelSize: 16
                                     font.family: theme.iconFont
                                 }
                                 Text {

@@ -190,7 +190,7 @@ Item {
                 height: 44
                 radius: 11
                 color: rowHover.hovered ? "#1B1B22" : "#131317"
-                border.color: "#222228"
+                border.color: "#2C2C33"
                 border.width: 1
 
                 HoverHandler { id: rowHover }

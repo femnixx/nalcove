@@ -423,7 +423,7 @@ Item {
                     width: 120
                     padding: 5
                     background: Rectangle {
-                        color: "#15151A"
+                        color: "#18181D"
                         radius: 12
                         border.color: "#2C2C34"
                         border.width: 1

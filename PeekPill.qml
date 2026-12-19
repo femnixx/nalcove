@@ -41,19 +41,19 @@ Item {
         return days;
     }
 
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 18
-            anchors.rightMargin: 18
-            anchors.topMargin: 10
-            anchors.bottomMargin: 14
-            spacing: 15
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 18
+        anchors.rightMargin: 18
+        anchors.topMargin: 10
+        anchors.bottomMargin: 14
+        spacing: 14
 
         // ---- Top Bar: Nook / Tray Pills + Expand Action Button ----
-            RowLayout {
-                Layout.fillWidth: true
-                height: 26
-                spacing: 10
+        RowLayout {
+            Layout.fillWidth: true
+            height: 26
+            spacing: 10
 
             Repeater {
                 model: [
@@ -159,14 +159,17 @@ Item {
 
             // LEFT COLUMN: Album Art + Title/Artist + Centered Transport Controls
             RowLayout {
-                Layout.preferredWidth: 235
+                Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: 18
+                Layout.alignment: Qt.AlignTop
+                spacing: 16
 
+                // Album Art Thumbnail (Top-aligned)
                 Item {
+                    id: albumArtItem
                     Layout.preferredWidth: 82
                     Layout.preferredHeight: 82
-                    Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
+                    Layout.alignment: Qt.AlignTop
                     Layout.topMargin: 2
 
                     Rectangle {
@@ -219,25 +222,27 @@ Item {
                     }
                 }
 
+                // Title, Artist & Centered Controls Column (Top-aligned to Album Art)
                 ColumnLayout {
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
+                    Layout.preferredHeight: albumArtItem.height
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: 2
                     spacing: 2
 
-                        Text {
-                            Layout.fillWidth: true
-                            text: peekPill.hasMedia
-                                  ? (peekPill.currentPlayer.trackTitle || "Nothing Playing")
-                                  : "Nothing Playing"
-                            color: "#FFFFFF"
-                            font.pixelSize: 13
-                            font.bold: true
-                            font.family: theme.uiFont
-                            wrapMode: Text.WordWrap
-                            maximumLineCount: 2
-                            elide: Text.ElideRight
-                            Layout.alignment: Qt.AlignHCenter
-                        }
+                    Text {
+                        Layout.fillWidth: true
+                        text: peekPill.hasMedia
+                              ? (peekPill.currentPlayer.trackTitle || "Nothing Playing")
+                              : "Nothing Playing"
+                        color: "#FFFFFF"
+                        font.pixelSize: 13
+                        font.bold: true
+                        font.family: theme.uiFont
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
 
                     Text {
                         Layout.fillWidth: true
@@ -253,107 +258,115 @@ Item {
 
                     Item { Layout.fillHeight: true }
 
-                    Row {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.bottomMargin: 4
-                        spacing: 18
+                    // Media Controls Centered Directly Below Title Block
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 24
 
-                        Item {
-                            width: 20; height: 20
-                            anchors.verticalCenter: parent.verticalCenter
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { event.accepted = true; if (peekPill.currentPlayer) peekPill.currentPlayer.previous() } }
-                            Text {
-                                anchors.centerIn: parent
-                                text: "\uf048"
-                                color: peekPill.hasMedia ? "#E5E5EA" : "#4A4A52"
-                                font.pixelSize: 13
-                                font.family: theme.iconFont
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 22
+
+                            Item {
+                                width: 20; height: 20
+                                anchors.verticalCenter: parent.verticalCenter
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: { event.accepted = true; if (peekPill.currentPlayer) peekPill.currentPlayer.previous() } }
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "\uf048"
+                                    color: peekPill.hasMedia ? "#E5E5EA" : "#4A4A52"
+                                    font.pixelSize: 13
+                                    font.family: theme.iconFont
+                                }
                             }
-                        }
 
-                        Item {
-                            width: 24; height: 24
-                            anchors.verticalCenter: parent.verticalCenter
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { event.accepted = true; if (peekPill.currentPlayer) peekPill.currentPlayer.togglePlaying() } }
-                            Text {
-                                anchors.centerIn: parent
-                                text: (peekPill.currentPlayer && peekPill.currentPlayer.isPlaying) ? "\uf04c" : "\uf04b"
-                                color: peekPill.hasMedia ? "#FFFFFF" : "#4A4A52"
-                                font.pixelSize: 15
-                                font.family: theme.iconFont
+                            Item {
+                                width: 24; height: 24
+                                anchors.verticalCenter: parent.verticalCenter
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: { event.accepted = true; if (peekPill.currentPlayer) peekPill.currentPlayer.togglePlaying() } }
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: (peekPill.currentPlayer && peekPill.currentPlayer.isPlaying) ? "\uf04c" : "\uf04b"
+                                    color: peekPill.hasMedia ? "#FFFFFF" : "#4A4A52"
+                                    font.pixelSize: 16
+                                    font.family: theme.iconFont
+                                }
                             }
-                        }
 
-                        Item {
-                            width: 20; height: 20
-                            anchors.verticalCenter: parent.verticalCenter
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { event.accepted = true; if (peekPill.currentPlayer) peekPill.currentPlayer.next() } }
-                            Text {
-                                anchors.centerIn: parent
-                                text: "\uf051"
-                                color: peekPill.hasMedia ? "#E5E5EA" : "#4A4A52"
-                                font.pixelSize: 13
-                                font.family: theme.iconFont
+                            Item {
+                                width: 20; height: 20
+                                anchors.verticalCenter: parent.verticalCenter
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: { event.accepted = true; if (peekPill.currentPlayer) peekPill.currentPlayer.next() } }
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "\uf051"
+                                    color: peekPill.hasMedia ? "#E5E5EA" : "#4A4A52"
+                                    font.pixelSize: 13
+                                    font.family: theme.iconFont
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // RIGHT COLUMN: Top Date Strip Aligned to Album Art + Bottom Clickable Reminders
+            // RIGHT COLUMN: Top Date Strip Aligned to Album Art/Title + Centered Reminders Below
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.fillHeight: true
-                spacing: 12
-
+                Layout.preferredHeight: albumArtItem.height
+                Layout.alignment: Qt.AlignTop
+                Layout.topMargin: 2
+                spacing: 10
                 readonly property string todayKey: Qt.formatDate(clock.date, "yyyy-MM-dd")
                 readonly property var todayReminders: shell.calendarEvents[todayKey] || []
-
+                // Month + 5-Day Strip Aligned to Top Edge
                 RowLayout {
-                    Layout.fillWidth: true
+                    id: dateStripHeader
+                    Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
+                    Layout.preferredHeight: 30
+                    Layout.maximumHeight: 30
                     spacing: 8
-
                     Text {
                         Layout.alignment: Qt.AlignTop
-                        Layout.topMargin: 2
                         text: Qt.formatDate(clock.date, "MMM")
                         color: "#FFFFFF"
                         font.pixelSize: 18
                         font.bold: true
                         font.family: theme.uiFont
                     }
-
                     Row {
-                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignTop
                         spacing: 3
-
                         Repeater {
                             model: peekPill.weekDays
-                            Column {
-                                width: 30
-                                spacing: 2
+                            Rectangle {
+                                width: 28
+                                height: 32
+                                radius: 9
+                                color: modelData.isToday ? theme.accent : "transparent"
 
-                                Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: modelData.isToday ? modelData.dayName : " "
-                                    color: "#8E8E96"
-                                    font.pixelSize: 8
-                                    font.bold: true
-                                    font.family: theme.uiFont
-                                }
-
-                                Rectangle {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    width: 26
-                                    height: 22
-                                    radius: 7
-                                    color: modelData.isToday ? theme.accent : "transparent"
+                                Column {
+                                    anchors.centerIn: parent
+                                    width: parent.width
+                                    spacing: 0
 
                                     Text {
-                                        anchors.centerIn: parent
+                                        visible: modelData.isToday
+                                        width: parent.width
+                                        horizontalAlignment: Text.AlignHCenter
+                                        text: modelData.dayName
+                                        color: "#050505"
+                                        font.pixelSize: 7
+                                        font.bold: true
+                                        font.family: theme.uiFont
+                                    }
+
+                                    Text {
+                                        width: parent.width
+                                        horizontalAlignment: Text.AlignHCenter
                                         text: modelData.dayNum
                                         color: modelData.isToday ? "#050505" : "#6E6E76"
                                         font.pixelSize: 12
@@ -365,36 +378,26 @@ Item {
                         }
                     }
                 }
-
-                Item {
+                // Centered "Nothing for today" Directly Below Month/Day Strip
+                Row {
                     visible: parent.todayReminders.length === 0
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 20
                     Layout.alignment: Qt.AlignHCenter
-
-                    Row {
-                        Layout.fillWidth: true
-                        spacing: 6
-                        Layout.alignment: Qt.AlignHCenter
-                        Text {
-                            text: "\uf073"
-                            color: "#6E6E76"
-                            font.pixelSize: 11
-                            font.family: theme.iconFont
-                            anchors.verticalCenter: parent.verticalCenter
-                            Layout.alignment: Qt.AlignHCenter
-                        }
-                        Text {
-                            text: "Nothing for today"
-                            color: "#7A7A82"
-                            font.pixelSize: 11
-                            font.family: theme.uiFont
-                            anchors.verticalCenter: parent.verticalCenter
-                            Layout.alignment: Qt.AlignHCenter
-                        }
+                    spacing: 6
+                    Text {
+                        text: "\uf073"
+                        color: "#6E6E76"
+                        font.pixelSize: 11
+                        font.family: theme.iconFont
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Text {
+                        text: "Nothing for today"
+                        color: "#7A7A82"
+                        font.pixelSize: 11
+                        font.family: theme.uiFont
+                        anchors.verticalCenter: parent.verticalCenter
                     }
                 }
-
                 ListView {
                     visible: parent.todayReminders.length > 0
                     Layout.fillWidth: true
@@ -403,7 +406,6 @@ Item {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     model: parent.todayReminders
-
                     delegate: Rectangle {
                         width: ListView.view.width
                         height: 22
@@ -411,20 +413,17 @@ Item {
                         color: "#141419"
                         border.color: "#24242C"
                         border.width: 1
-
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 8
                             anchors.rightMargin: 8
                             spacing: 6
-
                             Rectangle {
                                 width: 5
                                 height: 5
                                 radius: 3
                                 color: theme.accent
                             }
-
                             Text {
                                 Layout.fillWidth: true
                                 text: modelData.title
@@ -434,7 +433,6 @@ Item {
                                 font.family: theme.uiFont
                                 elide: Text.ElideRight
                             }
-
                             Text {
                                 visible: (modelData.time || "") !== ""
                                 text: modelData.time || ""
@@ -444,11 +442,14 @@ Item {
                                 font.family: theme.uiFont
                             }
                         }
-
                         TapHandler {
                             onTapped: shell.openCalendarReminder(Qt.formatDate(clock.date, "yyyy-MM-dd"), modelData.id)
                         }
                     }
+                }
+                Item {
+                    visible: parent.todayReminders.length === 0
+                    Layout.fillHeight: true
                 }
             }
         }
@@ -464,14 +465,12 @@ Item {
             border.color: theme.rimLight
             border.width: 1
             clip: true
-
             onVisibleChanged: {
                 if (visible && shell.shelfPaths.length > 0) {
                     trayList.currentIndex = 0;
                     trayList.forceActiveFocus();
                 }
             }
-
             DropArea {
                 anchors.fill: parent
                 onDropped: (event) => {
@@ -481,7 +480,6 @@ Item {
                     event.accepted = true;
                 }
             }
-
             // Empty Tray Prompt
             Row {
                 visible: shell.shelfPaths.length === 0
@@ -497,8 +495,7 @@ Item {
                     font.family: theme.uiFont
                 }
             }
-
-                ListView {
+            ListView {
                 id: trayList
                 visible: shell.shelfPaths.length > 0
                 anchors.fill: parent
@@ -513,10 +510,8 @@ Item {
                 highlightMoveDuration: 150
                 currentIndex: 0
                 model: shell.shelfPaths.slice(0, 5)
-
                 onDraggingChanged: peekPill.isInteracting = trayList.dragging || trayList.flicking
                 onFlickingChanged: peekPill.isInteracting = trayList.dragging || trayList.flicking
-
                 WheelHandler {
                     acceptedDevices: WheelHandler.Mouse | WheelHandler.TouchPad
                     onWheel: (event) => {
@@ -526,7 +521,6 @@ Item {
                         event.accepted = true;
                     }
                 }
-
                 Keys.onPressed: (event) => {
                     if (trayList.count === 0) return;
                     if (event.key === Qt.Key_Left) {
@@ -546,11 +540,9 @@ Item {
                         event.accepted = true;
                     }
                 }
-
                 delegate: Item {
                     width: 92
                     height: trayList.height
-
                     readonly property bool isSelected: ListView.isCurrentItem
                     readonly property string itemPath: modelData.path || ""
                     readonly property string itemUri: modelData.uri || ("file://" + itemPath)
@@ -559,7 +551,6 @@ Item {
                         var ext = fileName.split(".").pop().toLowerCase();
                         return ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "webp" || ext === "gif";
                     }
-
                     // Invisible Wayland drag-out proxy (activates only when dragged downward out of notch)
                     Item {
                         id: peekDragProxy
@@ -573,12 +564,10 @@ Item {
                             "text/plain": itemPath
                         })
                     }
-
                     // Tracks hover without stealing clicks or flicks from ListView
                     HoverHandler {
                         id: cardHover
                     }
-
                     // Selects card on click & opens on double-click without blocking horizontal drag
                     TapHandler {
                         onTapped: {
@@ -589,7 +578,6 @@ Item {
                             Quickshell.execDetached(["xdg-open", itemPath]);
                         }
                     }
-
                     // Triggers external Wayland drag-and-drop ONLY on downward drag
                     DragHandler {
                         id: dragOutHandler
@@ -608,14 +596,12 @@ Item {
                             }
                         }
                     }
-
                     Rectangle {
                         anchors.fill: parent
                         radius: 11
                         color: isSelected ? "#241F31" : (cardHover.hovered ? "#1C1C22" : "#16161B")
                         border.color: isSelected ? theme.accent : theme.cardBorder
                         border.width: isSelected ? 2 : 1
-
                         // Compact 42x42 Thumbnail / File Icon
                         Rectangle {
                             id: miniThumb
@@ -629,7 +615,6 @@ Item {
                             border.color: theme.rimLight
                             border.width: 1
                             clip: true
-
                             Image {
                                 anchors.fill: parent
                                 source: isImg ? itemUri : ""
@@ -638,7 +623,6 @@ Item {
                                 fillMode: Image.PreserveAspectCrop
                                 visible: isImg
                             }
-
                             Text {
                                 visible: !isImg
                                 anchors.centerIn: parent
@@ -648,7 +632,6 @@ Item {
                                 font.family: theme.iconFont
                             }
                         }
-
                         // Single-Line Elided Filename
                         Text {
                             anchors.top: miniThumb.bottom
@@ -666,7 +649,6 @@ Item {
                             elide: Text.ElideMiddle
                             maximumLineCount: 1
                         }
-
                         // Compact Remove Button
                         Rectangle {
                             width: 16
@@ -679,7 +661,6 @@ Item {
                             anchors.right: parent.right
                             anchors.topMargin: 4
                             anchors.rightMargin: 4
-
                             Text {
                                 anchors.centerIn: parent
                                 text: "\uf00d"
@@ -687,7 +668,6 @@ Item {
                                 font.pixelSize: 8
                                 font.family: theme.iconFont
                             }
-
                             TapHandler {
                                 onTapped: shell.removeShelfItem(index)
                             }

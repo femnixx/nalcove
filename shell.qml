@@ -3,8 +3,11 @@ import Quickshell._Window
 import Quickshell.Wayland._WlrLayerShell
 import Quickshell.Services.Mpris
 import Quickshell.Services.Pipewire
+import Quickshell.Services.Notifications
+import Quickshell.Services.SystemTray
 import Quickshell.Io
 import QtQuick
+import QtQuick.Layouts
 import "./"
 
 ShellRoot {
@@ -18,6 +21,9 @@ ShellRoot {
     property string currentWallpaper: ""
     property bool bluetoothPowered: false
     property int pairedDeviceRevision: 0
+    property var btPairedDevices: []
+    property var btAvailableDevices: []
+    property string btStatusMsg: ""
 
     function setWallpaper(imgPath) {
         if (!imgPath || imgPath === shell.currentWallpaper) return;
@@ -37,10 +43,59 @@ ShellRoot {
         } else {
             Quickshell.execDetached(["bluetoothctl", "power", "off"]);
         }
+        shell.refreshBluetoothState();
+    }
+
+    function refreshBluetoothState() {
+        bluetoothStateProc.running = false;
+        bluetoothStateProc.running = true;
     }
     property bool userSelected: false
     property bool dragOver: false
     property bool dragOpened: false
+
+    // ---- Notification System ----
+    property bool dndEnabled: false
+    property var notifHistory: []
+    property var activeToast: null
+
+    function pushNotification(appName, summary, body, urgency) {
+        var entry = {
+            id: String(Date.now()) + "_" + Math.floor(Math.random() * 1000),
+            appName: appName || "System",
+            summary: summary || "Notification",
+            body: body || "",
+            urgency: urgency !== undefined ? urgency : 1,
+            timestamp: Date.now()
+        };
+        var next = [entry].concat(shell.notifHistory);
+        if (next.length > 100) next = next.slice(0, 100);
+        shell.notifHistory = next;
+
+        if (!shell.dndEnabled) {
+            shell.activeToast = entry;
+            toastTimer.restart();
+        }
+    }
+
+    function dismissNotification(notifId) {
+        shell.notifHistory = shell.notifHistory.filter(function(n) { return n.id !== notifId; });
+    }
+
+    function dismissAppNotifications(appName) {
+        shell.notifHistory = shell.notifHistory.filter(function(n) { return n.appName !== appName; });
+    }
+
+    function clearAllNotifications() {
+        shell.notifHistory = [];
+    }
+
+    Timer {
+        id: toastTimer
+        interval: 4500
+        repeat: false
+        onTriggered: shell.activeToast = null
+    }
 
     // ---- Smart Active Media Player (ignores WhatsApp/browser stubs, prefers playing, then oldest first-seen) ----
     property var playerFirstSeen: ({})
@@ -164,6 +219,7 @@ ShellRoot {
         shell.loadShelf();
         shell.ensureShelfDir();
         shell.initBluetoothState();
+        bluetoothRefreshTimer.running = true;
     }
 
     function initBluetoothState() {
@@ -171,17 +227,88 @@ ShellRoot {
         bluetoothStateProc.running = true;
     }
 
+    Timer {
+        id: bluetoothRefreshTimer
+        interval: 5000
+        repeat: true
+        running: false
+        onTriggered: shell.initBluetoothState()
+    }
+
     Process {
         id: bluetoothStateProc
         running: false
-        command: ["sh", "-c", "bluetoothctl show | awk '/Powered:/ {print $2; exit}'"]
+        command: [
+            "sh", "-c",
+            "printf 'POWER\\n'; bluetoothctl show | awk '/Powered:/ {print $2; exit}'; " +
+            "printf 'PAIRED\\n'; bluetoothctl devices Paired | while read -r _ mac name; do " +
+            "info=$(bluetoothctl info \"$mac\"); " +
+            "conn=$(printf '%s\\n' \"$info\" | awk '/Connected:/ {print $2; exit}'); " +
+            "bat=$(printf '%s\\n' \"$info\" | sed -n 's/.*Battery Percentage:.*(\\([0-9]*\\)).*/\\1/p' | head -n1); " +
+            "printf '%s|%s|%s|%s\\n' \"$mac\" \"$name\" \"$conn\" \"$bat\"; done; " +
+            "printf 'ALL\\n'; bluetoothctl devices | while read -r _ mac name; do printf '%s|%s\\n' \"$mac\" \"$name\"; done"
+        ]
         stdout: StdioCollector {
             onStreamFinished: {
-                var pwr = text.trim();
+                var sections = text.split(/\n(?=POWER|PAIRED|ALL)/);
+                var pwr = "yes", pairedRaw = "", allRaw = "";
+
+                for (var s = 0; s < sections.length; s++) {
+                    var sec = sections[s];
+                    if (sec.startsWith("POWER\n")) pwr = sec.substring(6).trim();
+                    else if (sec.startsWith("PAIRED\n")) pairedRaw = sec.substring(7).trim();
+                    else if (sec.startsWith("ALL\n")) allRaw = sec.substring(4).trim();
+                }
+
                 shell.bluetoothPowered = (pwr === "yes");
+
+                var pairedList = [];
+                var pairedMacs = {};
+                if (pairedRaw !== "") {
+                    var pLines = pairedRaw.split(/\r?\n/);
+                    for (var i = 0; i < pLines.length; i++) {
+                        var parts = pLines[i].split("|");
+                        if (parts.length < 2) continue;
+                        var mac = parts[0].trim();
+                        var devName = parts[1].trim() || mac;
+                        var isConn = (parts[2] || "").trim() === "yes";
+                        var batPct = parseInt((parts[3] || "").trim(), 10);
+
+                        pairedMacs[mac] = true;
+                        pairedList.push({
+                            mac: mac,
+                            devName: devName,
+                            connected: isConn,
+                            battery: isNaN(batPct) ? -1 : batPct
+                        });
+                    }
+                }
+                shell.btPairedDevices = pairedList;
+
+                var availableList = [];
+                if (allRaw !== "") {
+                    var aLines = allRaw.split(/\r?\n/);
+                    for (var j = 0; j < aLines.length; j++) {
+                        var aParts = aLines[j].split("|");
+                        if (aParts.length < 2) continue;
+                        var aMac = aParts[0].trim();
+                        var aName = aParts[1].trim();
+                        if (!pairedMacs[aMac] && aName !== "" && aName !== aMac.replace(/:/g, "-")) {
+                            availableList.push({ mac: aMac, devName: aName });
+                        }
+                    }
+                }
+                shell.btAvailableDevices = availableList;
+                shell.pairedDeviceRevision++;
             }
         }
-        stderr: StdioCollector {}
+        stderr: StdioCollector {
+            onStreamFinished: {
+                if (text && text.trim().length > 0) {
+                    console.warn("[shell] bluetoothStateProc stderr: " + text);
+                }
+            }
+        }
     }
 
     function loadShelf() {
@@ -272,6 +399,10 @@ ShellRoot {
         shell.calendarEvents = nextMap;
         Quickshell.execDetached(["mkdir", "-p", Quickshell.env("HOME") + "/.local/share"]);
         calendarFile.setText(JSON.stringify(nextMap));
+    }
+
+    function refreshCalendarEvents() {
+        calendarFile.read();
     }
 
     function openCalendarReminder(dateStr, reminderId) {
@@ -365,6 +496,142 @@ ShellRoot {
             }
             wallpaperLayer.currentSource = "file://" + newPath;
             wallFadeInAnim.restart();
+        }
+    }
+
+    // Always-on D-Bus Notification Daemon (Runs even when NotifsTab is closed)
+    NotificationServer {
+        id: globalNotifServer
+        keepOnReload: false
+        onNotification: (notification) => {
+            notification.tracked = true;
+            shell.pushNotification(notification.appName, notification.summary, notification.body, notification.urgency);
+        }
+    }
+
+    // Top-Right Floating Toast Popup
+    WlrLayershell {
+        id: toastLayer
+        layer: WlrLayer.Overlay
+        namespace: "notch-toast"
+        exclusionMode: ExclusionMode.Ignore
+        color: "transparent"
+        anchors { top: true; right: true }
+        margins.top: 14
+        margins.right: 16
+        implicitWidth: 360
+        implicitHeight: toastCard.implicitHeight + 10
+        visible: shell.activeToast !== null
+
+        Rectangle {
+            id: toastCard
+            width: 350
+            implicitHeight: toastCol.implicitHeight + 22
+            radius: 18
+            color: "#17171B"
+            border.color: "#3A3445"
+            border.width: 1
+
+
+
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            TapHandler {
+                onTapped: {
+                    shell.activeToast = null;
+                    shell.open();
+                    shell.selectTab("Notifs");
+                }
+            }
+
+            ColumnLayout {
+                id: toastCol
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: 12
+                spacing: 8
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Rectangle {
+                        width: 28; height: 28; radius: 8
+                        color: "#26222E"
+                        border.color: "#3B3347"
+                        border.width: 1
+                        Text {
+                            anchors.centerIn: parent
+                            text: "\uf0f3"
+                            color: theme.accent
+                            font.pixelSize: 11
+                            font.family: theme.iconFont
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: shell.activeToast ? (shell.activeToast.appName || "System") : ""
+                            color: theme.text
+                            font.pixelSize: 11
+                            font.bold: true
+                            font.family: theme.uiFont
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            text: "Just now"
+                            color: theme.textDim
+                            font.pixelSize: 9
+                            font.family: theme.uiFont
+                        }
+                    }
+
+                    Rectangle {
+                        width: 20; height: 20; radius: 10
+                        color: closeToastHover.hovered ? "#352126" : "transparent"
+                        border.color: closeToastHover.hovered ? "#6B343C" : "transparent"
+                        border.width: 1
+                        HoverHandler { id: closeToastHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: shell.activeToast = null }
+                        Text {
+                            anchors.centerIn: parent
+                            text: "\uf00d"
+                            color: closeToastHover.hovered ? "#F87171" : theme.textMuted
+                            font.pixelSize: 9
+                            font.family: theme.iconFont
+                        }
+                    }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: shell.activeToast ? (shell.activeToast.summary || "Notification") : ""
+                    color: theme.text
+                    font.pixelSize: 12
+                    font.bold: true
+                    font.family: theme.uiFont
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    visible: shell.activeToast && (shell.activeToast.body || "") !== ""
+                    Layout.fillWidth: true
+                    text: shell.activeToast ? (shell.activeToast.body || "") : ""
+                    color: theme.textMuted
+                    font.pixelSize: 10
+                    font.family: theme.uiFont
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 3
+                    elide: Text.ElideRight
+                }
+            }
         }
     }
 
@@ -510,15 +777,18 @@ ShellRoot {
                            : shell.currentTab === "Notes"     ? notesComp
                            : shell.currentTab === "Calendar"  ? calendarComp
                            : shell.currentTab === "Clipboard" ? clipboardComp
-                           : shell.currentTab === "Audio"     ? audioComp
-                           : shell.currentTab === "Network"   ? connectComp
-                           : shell.currentTab === "Power"     ? powerComp
-                           : shell.currentTab === "Bluetooth" ? bluetoothComp
-                           : shell.currentTab === "Notifs"    ? notifsComp
-                           : shell.currentTab === "Apps"      ? appsComp
-                           : shell.currentTab === "Wallpaper" ? wallpaperComp
-                           : shell.currentTab === "Weather"   ? weatherComp
-                           : homeComp
+                            : shell.currentTab === "Audio"     ? audioComp
+                            : shell.currentTab === "Timer"     ? timerComp
+                            : shell.currentTab === "Network"   ? connectComp
+                            : shell.currentTab === "Power"     ? powerComp
+                            : shell.currentTab === "Bluetooth" ? bluetoothComp
+                            : shell.currentTab === "Notifs"    ? notifsComp
+                            : shell.currentTab === "Apps"      ? appsComp
+                            : shell.currentTab === "Wallpaper" ? wallpaperComp
+                            : shell.currentTab === "Weather"   ? weatherComp
+                            : shell.currentTab === "System"    ? systemComp
+                            : shell.currentTab === "Monitor"   ? monitorComp
+                            : homeComp
             }
 
 
@@ -538,6 +808,29 @@ ShellRoot {
                 repeat: false
                 onTriggered: if (shell.notchState === 1 && !containerHoverHandler.hovered && !peek.isInteracting) shell.collapse()
             }
+        }
+    }
+
+    // System Tray Panel (StatusNotifierItem) - Right side
+    WlrLayershell {
+        id: systemTrayPanel
+        layer: WlrLayer.Top
+        namespace: "notch-systray"
+        exclusionMode: ExclusionMode.Ignore
+        color: "transparent"
+        aboveWindows: true
+        anchors { right: true; top: true }
+        margins.top: shell.testModeOffset ? theme.headerH : 0
+        margins.right: 16
+        implicitWidth: 400
+        implicitHeight: 44
+
+        SystemTray {
+            id: systemTray
+            anchors.fill: parent
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: parent.right
+            anchors.rightMargin: 0
         }
     }
 
@@ -570,6 +863,10 @@ ShellRoot {
         AudioTab { width: tabLoader.width; height: tabLoader.height }
     }
     Component {
+        id: timerComp
+        TimerTab { width: tabLoader.width; height: tabLoader.height }
+    }
+    Component {
         id: connectComp
         ConnectTab { width: tabLoader.width; height: tabLoader.height }
     }
@@ -596,6 +893,14 @@ ShellRoot {
     Component {
         id: weatherComp
         WeatherTab { width: tabLoader.width; height: tabLoader.height }
+    }
+    Component {
+        id: systemComp
+        SystemTab { width: tabLoader.width; height: tabLoader.height }
+    }
+    Component {
+        id: monitorComp
+        MonitorTab { width: tabLoader.width; height: tabLoader.height }
     }
 
     LockScreen {

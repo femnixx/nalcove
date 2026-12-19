@@ -11,82 +11,93 @@ Item {
 
     property int viewYear: new Date().getFullYear()
     property int viewMonth: new Date().getMonth()
+    property string selectedDateKey: Qt.formatDate(new Date(), "yyyy-MM-dd")
 
-    property bool hasPickedTime: false
+    // Toggleable Time Picker state: when unselected (false), defaults to current local time
+    property bool timeSelected: false
     property bool use24Hour: true
-    property int pickedHour: 12
-    property int pickedMinute: 0
-    property string pickedAmPm: "PM"
+    property int pickedHour: new Date().getHours()
+    property int pickedMinute: new Date().getMinutes()
+    property string pickedAmPm: new Date().getHours() >= 12 ? "PM" : "AM"
 
-    readonly property string formattedPickedTime: {
-        if (!hasPickedTime) return "";
+    readonly property bool dropdownOpen: timePopup.visible
+
+    SystemClock {
+        id: localClock
+        enabled: true
+        precision: SystemClock.Minutes
+    }
+
+    readonly property string defaultLocalTimeStr: {
+        return use24Hour
+            ? Qt.formatTime(localClock.date, "HH:mm")
+            : Qt.formatTime(localClock.date, "h:mm AP");
+    }
+
+    readonly property string effectiveTimeStr: {
+        if (!timeSelected) return defaultLocalTimeStr;
         var hh = (pickedHour < 10 ? "0" : "") + pickedHour;
         var mm = (pickedMinute < 10 ? "0" : "") + pickedMinute;
         return use24Hour ? (hh + ":" + mm) : (pickedHour + ":" + mm + " " + pickedAmPm);
     }
 
-    readonly property bool dropdownOpen: timePopup.visible
-
-    readonly property var monthNames: [
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December"
-    ]
-    readonly property var dayHeaders: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-
-    function dateKey(y, m, d) {
-        var mm = (m + 1 < 10 ? "0" : "") + (m + 1);
-        var dd = (d < 10 ? "0" : "") + d;
-        return y + "-" + mm + "-" + dd;
+    readonly property string monthYearLabel: {
+        var d = new Date(viewYear, viewMonth, 1);
+        return Qt.formatDate(d, "MMMM yyyy");
     }
 
-    function parseSelectedDate() {
-        var parts = (shell.selectedCalendarDate || "").split("-");
-        if (parts.length === 3) {
-            return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-        }
-        return new Date();
+    readonly property string selectedHeaderLabel: {
+        var parts = selectedDateKey.split("-");
+        if (parts.length !== 3) return selectedDateKey;
+        var d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+        return Qt.formatDate(d, "dddd d MMMM");
     }
 
-    onVisibleChanged: {
-        if (visible) {
-            var d = parseSelectedDate();
-            viewYear = d.getFullYear();
-            viewMonth = d.getMonth();
-        }
-    }
+    readonly property var selectedReminders: shell.calendarEvents[selectedDateKey] || []
 
-    Component.onCompleted: {
-        var d = parseSelectedDate();
-        viewYear = d.getFullYear();
-        viewMonth = d.getMonth();
-    }
-
-    readonly property var gridCells: {
-        var firstDayOfWeek = new Date(viewYear, viewMonth, 1).getDay();
-        var daysInCurrent = new Date(viewYear, viewMonth + 1, 0).getDate();
-        var daysInPrev = new Date(viewYear, viewMonth, 0).getDate();
+    // Build 42-day (6 rows x 7 cols) calendar matrix
+    readonly property var calendarCells: {
+        var firstDay = new Date(viewYear, viewMonth, 1);
+        var startWeekday = firstDay.getDay(); // 0=Sun .. 6=Sat
+        var daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+        var prevMonthDays = new Date(viewYear, viewMonth, 0).getDate();
+        var todayKey = Qt.formatDate(localClock.date, "yyyy-MM-dd");
 
         var cells = [];
-        for (var p = firstDayOfWeek - 1; p >= 0; p--) {
-            var py = viewMonth === 0 ? viewYear - 1 : viewYear;
-            var pm = viewMonth === 0 ? 11 : viewMonth - 1;
-            var pd = daysInPrev - p;
-            cells.push({ day: pd, inMonth: false, key: dateKey(py, pm, pd) });
-        }
-        for (var c = 1; c <= daysInCurrent; c++) {
-            cells.push({ day: c, inMonth: true, key: dateKey(viewYear, viewMonth, c) });
-        }
-        var trailing = 1;
-        while (cells.length < 42) {
-            var ny = viewMonth === 11 ? viewYear + 1 : viewYear;
-            var nm = viewMonth === 11 ? 0 : viewMonth + 1;
-            cells.push({ day: trailing, inMonth: false, key: dateKey(ny, nm, trailing) });
-            trailing++;
+        for (var i = 0; i < 42; i++) {
+            var dayNum = 0;
+            var cellMonth = viewMonth;
+            var cellYear = viewYear;
+            var inCurrentMonth = false;
+
+            if (i < startWeekday) {
+                dayNum = prevMonthDays - startWeekday + i + 1;
+                cellMonth = viewMonth - 1;
+                if (cellMonth < 0) { cellMonth = 11; cellYear--; }
+            } else if (i < startWeekday + daysInMonth) {
+                dayNum = i - startWeekday + 1;
+                inCurrentMonth = true;
+            } else {
+                dayNum = i - (startWeekday + daysInMonth) + 1;
+                cellMonth = viewMonth + 1;
+                if (cellMonth > 11) { cellMonth = 0; cellYear++; }
+            }
+
+            var mm = (cellMonth + 1 < 10 ? "0" : "") + (cellMonth + 1);
+            var dd = (dayNum < 10 ? "0" : "") + dayNum;
+            var key = cellYear + "-" + mm + "-" + dd;
+            var evs = shell.calendarEvents[key] || [];
+
+            cells.push({
+                dayNum: dayNum,
+                dateKey: key,
+                inMonth: inCurrentMonth,
+                isToday: key === todayKey,
+                hasEvents: evs.length > 0
+            });
         }
         return cells;
     }
-
-    readonly property var activeDayEvents: shell.calendarEvents[shell.selectedCalendarDate] || []
 
     function prevMonth() {
         if (viewMonth === 0) { viewMonth = 11; viewYear--; }
@@ -98,39 +109,36 @@ Item {
         else viewMonth++;
     }
 
-    function addReminder(titleText, timeText) {
-        var cleanTitle = titleText.trim();
-        if (cleanTitle === "") return;
-        var key = shell.selectedCalendarDate;
-        var nextMap = Object.assign({}, shell.calendarEvents);
-        var list = (nextMap[key] || []).slice();
-        var newId = String(Date.now());
-        var finalTime = (timeText || "").trim();
-        if (finalTime === "") {
-            var now = new Date();
-            var hh = (now.getHours() < 10 ? "0" : "") + now.getHours();
-            var mm = (now.getMinutes() < 10 ? "0" : "") + now.getMinutes();
-            finalTime = hh + ":" + mm;
-        }
+    function addReminder(rawTitle) {
+        var t = rawTitle.trim();
+        if (t === "") return;
+        var chosenTime = effectiveTimeStr;
+        var map = Object.assign({}, shell.calendarEvents);
+        var list = (map[selectedDateKey] || []).slice();
         list.push({
-            id: newId,
-            title: cleanTitle,
-            time: finalTime
+            id: String(Date.now()),
+            title: t,
+            time: chosenTime
         });
-        nextMap[key] = list;
-        shell.saveCalendarEvents(nextMap);
-        shell.focusedReminderId = newId;
+        map[selectedDateKey] = list;
+        shell.calendarEvents = map;
+        if (typeof shell.saveCalendarEvents === "function") {
+            shell.saveCalendarEvents();
+        }
     }
 
     function removeReminder(remId) {
-        var key = shell.selectedCalendarDate;
-        var nextMap = Object.assign({}, shell.calendarEvents);
-        var list = (nextMap[key] || []).filter(function(item) { return item.id !== remId; });
-        if (list.length === 0) delete nextMap[key];
-        else nextMap[key] = list;
-        shell.saveCalendarEvents(nextMap);
+        var map = Object.assign({}, shell.calendarEvents);
+        var list = (map[selectedDateKey] || []).filter(function(item) { return item.id !== remId; });
+        if (list.length > 0) map[selectedDateKey] = list;
+        else delete map[selectedDateKey];
+        shell.calendarEvents = map;
+        if (typeof shell.saveCalendarEvents === "function") {
+            shell.saveCalendarEvents();
+        }
     }
 
+    // ---- 2-Column Calendar & Reminders Bento Layout ----
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 16
@@ -139,47 +147,45 @@ Item {
         anchors.bottomMargin: 14
         spacing: 12
 
+        // LEFT COLUMN: Month Calendar Grid Card (330px)
         Rectangle {
-            Layout.preferredWidth: 395
+            Layout.preferredWidth: 330
+            Layout.minimumWidth: 330
+            Layout.maximumWidth: 330
             Layout.fillHeight: true
-            color: theme.cardBg
             radius: 18
+            color: theme.cardBg
             border.color: theme.cardBorder
             border.width: 1
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 12
-                spacing: 6
+                anchors.margins: 14
+                spacing: 8
 
+                // Top Date Breadcrumb
                 Text {
-                    text: Qt.formatDate(calendarTab.parseSelectedDate(), "dddd, MM/dd/yyyy")
+                    text: Qt.formatDate(localClock.date, "dddd, M/d/yyyy")
                     color: theme.textMuted
-                    font.pixelSize: 11
+                    font.pixelSize: 10
                     font.family: theme.uiFont
                 }
 
+                // Month Navigation Header (< December 2026 >)
                 RowLayout {
                     Layout.fillWidth: true
-                    height: 24
 
                     Item {
                         width: 24; height: 24
-                        HoverHandler { id: prevHov; cursorShape: Qt.PointingHandCursor }
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: calendarTab.prevMonth() }
-                        Text {
-                            anchors.centerIn: parent
-                            text: "\uf053"
-                            color: prevHov.hovered ? theme.accent : theme.textMuted
-                            font.pixelSize: 11
-                            font.family: theme.iconFont
-                        }
+                        Text { anchors.centerIn: parent; text: "\uf053"; color: theme.textMuted; font.pixelSize: 11; font.family: theme.iconFont }
                     }
 
                     Text {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
-                        text: calendarTab.monthNames[calendarTab.viewMonth] + " " + calendarTab.viewYear
+                        text: calendarTab.monthYearLabel
                         color: theme.text
                         font.pixelSize: 14
                         font.bold: true
@@ -188,27 +194,25 @@ Item {
 
                     Item {
                         width: 24; height: 24
-                        HoverHandler { id: nextHov; cursorShape: Qt.PointingHandCursor }
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: calendarTab.nextMonth() }
-                        Text {
-                            anchors.centerIn: parent
-                            text: "\uf054"
-                            color: nextHov.hovered ? theme.accent : theme.textMuted
-                            font.pixelSize: 11
-                            font.family: theme.iconFont
-                        }
+                        Text { anchors.centerIn: parent; text: "\uf054"; color: theme.textMuted; font.pixelSize: 11; font.family: theme.iconFont }
                     }
                 }
 
-                Row {
+                // 7-Column Weekday Headers (Sun .. Sat)
+                GridLayout {
                     Layout.fillWidth: true
+                    columns: 7
+                    columnSpacing: 4
+
                     Repeater {
-                        model: calendarTab.dayHeaders
+                        model: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
                         Text {
-                            width: Math.floor((395 - 24) / 7)
+                            Layout.fillWidth: true
                             horizontalAlignment: Text.AlignHCenter
                             text: modelData
-                            color: theme.textDim
+                            color: theme.textMuted
                             font.pixelSize: 10
                             font.bold: true
                             font.family: theme.uiFont
@@ -216,117 +220,85 @@ Item {
                     }
                 }
 
-                Grid {
-                    id: daysGrid
+                // 7-Column x 6-Row Date Cells Grid (42 Cells Properly Spread Across All 7 Columns!)
+                GridLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     columns: 7
-
-                    readonly property real cellW: Math.floor(width / 7)
-                    readonly property real cellH: Math.floor(height / 6)
+                    rowSpacing: 3
+                    columnSpacing: 4
 
                     Repeater {
-                        model: calendarTab.gridCells
+                        model: calendarTab.calendarCells
 
-                        Item {
-                            width: daysGrid.cellW
-                            height: daysGrid.cellH
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            radius: 8
+                            readonly property bool isSel: calendarTab.selectedDateKey === modelData.dateKey
+                            color: isSel ? theme.accent
+                                 : (modelData.isToday ? theme.chipActiveBg : (dayHov.hovered ? "#1C1C24" : "transparent"))
+                            border.color: modelData.isToday && !isSel ? theme.accent : "transparent"
+                            border.width: 1
 
-                            readonly property bool isSelected: modelData.key === shell.selectedCalendarDate
-                            readonly property bool hasEvents: (shell.calendarEvents[modelData.key] || []).length > 0
+                            HoverHandler { id: dayHov; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: calendarTab.selectedDateKey = modelData.dateKey }
 
-                            Rectangle {
-                                width: 32
-                                height: 24
-                                radius: 7
+                            Column {
                                 anchors.centerIn: parent
-                                color: isSelected ? theme.accent : "transparent"
+                                spacing: 1
 
                                 Text {
-                                    anchors.centerIn: parent
-                                    text: modelData.day
-                                    color: isSelected ? "#050505"
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: modelData.dayNum
+                                    color: isSel ? "#050505"
                                          : (modelData.inMonth ? theme.text : theme.textDim)
                                     font.pixelSize: 11
-                                    font.bold: isSelected || modelData.inMonth
+                                    font.bold: isSel || modelData.isToday
                                     font.family: theme.uiFont
                                 }
 
                                 Rectangle {
-                                    visible: hasEvents && !isSelected
-                                    width: 4
-                                    height: 4
-                                    radius: 2
-                                    color: theme.accent
-                                    anchors.bottom: parent.bottom
-                                    anchors.bottomMargin: 1
+                                    visible: modelData.hasEvents
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                }
-                            }
-
-                            TapHandler {
-                                onTapped: {
-                                    shell.selectedCalendarDate = modelData.key;
-                                    shell.focusedReminderId = "";
+                                    width: 4; height: 4; radius: 2
+                                    color: isSel ? "#050505" : theme.accent
                                 }
                             }
                         }
-                    }
-
-                    Text {
-                        anchors.fill: parent
-                        visible: calendarTab.activeDayEvents.length === 0
-                        text: "No events."
-                        color: theme.textMuted
-                        font.pixelSize: 14
-                        font.family: theme.uiFont
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
                     }
                 }
             }
         }
 
+        // RIGHT COLUMN: Selected Day Reminders + Toggleable Local/Custom Time Picker
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            color: theme.cardBg
             radius: 18
+            color: theme.cardBg
             border.color: theme.cardBorder
             border.width: 1
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 14
-                spacing: 10
+                anchors.margins: 16
+                spacing: 12
 
-                RowLayout {
-                    Layout.fillWidth: true
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: Qt.formatDate(calendarTab.parseSelectedDate(), "dddd d MMMM")
-                        color: theme.text
-                        font.pixelSize: 15
-                        font.bold: true
-                        font.family: theme.uiFont
-                        elide: Text.ElideRight
-                    }
-
-                    Text {
-                        visible: calendarTab.activeDayEvents.length > 0
-                        text: calendarTab.activeDayEvents.length + (calendarTab.activeDayEvents.length === 1 ? " reminder" : " reminders")
-                        color: theme.accent
-                        font.pixelSize: 11
-                        font.bold: true
-                        font.family: theme.uiFont
-                    }
+                // Selected Day Title
+                Text {
+                    text: calendarTab.selectedHeaderLabel
+                    color: theme.text
+                    font.pixelSize: 16
+                    font.bold: true
+                    font.family: theme.uiFont
                 }
 
+                // Add Reminder Input + Toggleable Time Pill + Add Button
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 34
-                    Layout.maximumHeight: 34
+                    Layout.preferredHeight: 38
+                    Layout.maximumHeight: 38
                     spacing: 8
 
                     Rectangle {
@@ -334,89 +306,106 @@ Item {
                         Layout.fillHeight: true
                         radius: 10
                         color: "#151519"
-                        border.color: remTitleInput.activeFocus ? theme.accent : "#26262C"
+                        border.color: remInput.activeFocus ? theme.accent : "#26262C"
                         border.width: 1
 
                         TextInput {
-                            id: remTitleInput
+                            id: remInput
                             anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
                             verticalAlignment: TextInput.AlignVCenter
                             color: theme.text
-                            font.pixelSize: 11
+                            font.pixelSize: 12
                             font.family: theme.uiFont
                             clip: true
+
                             Keys.onReturnPressed: {
-                                calendarTab.addReminder(remTitleInput.text, calendarTab.formattedPickedTime);
-                                remTitleInput.text = "";
-                                calendarTab.hasPickedTime = false;
+                                calendarTab.addReminder(remInput.text);
+                                remInput.text = "";
                                 timePopup.close();
                             }
-                        }
 
-                        Text {
-                            visible: remTitleInput.text === ""
-                            text: "Add a reminder and press Enter..."
-                            color: theme.textDim
-                            font.pixelSize: 11
-                            font.family: theme.uiFont
-                            anchors.left: parent.left
-                            anchors.leftMargin: 10
-                            anchors.right: parent.right
-                            anchors.rightMargin: 10
-                            anchors.verticalCenter: parent.verticalCenter
+                            Text {
+                                visible: remInput.text === ""
+                                text: "Add a reminder and press Enter..."
+                                color: theme.textDim
+                                font.pixelSize: 12
+                                font.family: theme.uiFont
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
                         }
                     }
 
-                    // Scroll-Wheel Stopwatch-Style Time Picker Pill
+                    // Toggleable Time Pill (Unselected = Default Local Time | Selected = Custom Wheel Time)
                     Rectangle {
-                        id: timePickerBtn
-                        Layout.preferredWidth: calendarTab.hasPickedTime ? 92 : 72
+                        id: timePillBtn
+                        Layout.preferredWidth: timePillRow.implicitWidth + 20
                         Layout.fillHeight: true
                         radius: 10
-                        color: calendarTab.hasPickedTime ? theme.chipActiveBg : "#151519"
-                        border.color: (timePopup.visible || calendarTab.hasPickedTime) ? theme.accent : "#26262C"
+                        color: calendarTab.timeSelected ? theme.chipActiveBg : "#151519"
+                        border.color: (calendarTab.timeSelected || timePopup.visible) ? theme.accent : "#26262C"
                         border.width: 1
 
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             onTapped: {
-                                if (!calendarTab.hasPickedTime) {
-                                    calendarTab.hasPickedTime = true;
-                                    hourTumbler.currentIndex = calendarTab.use24Hour ? calendarTab.pickedHour : (calendarTab.pickedHour - 1);
-                                    minTumbler.currentIndex = calendarTab.pickedMinute;
+                                if (!calendarTab.timeSelected) {
+                                    // Select custom time initialized to current local time & open wheel
+                                    var now = new Date();
+                                    calendarTab.pickedMinute = now.getMinutes();
+                                    if (calendarTab.use24Hour) {
+                                        calendarTab.pickedHour = now.getHours();
+                                        hourDrum.currentIndex = calendarTab.pickedHour;
+                                    } else {
+                                        var h24 = now.getHours();
+                                        calendarTab.pickedAmPm = h24 >= 12 ? "PM" : "AM";
+                                        var h12 = h24 % 12;
+                                        if (h12 === 0) h12 = 12;
+                                        calendarTab.pickedHour = h12;
+                                        hourDrum.currentIndex = h12 - 1;
+                                    }
+                                    minDrum.currentIndex = calendarTab.pickedMinute;
+                                    calendarTab.timeSelected = true;
+                                    timePopup.open();
+                                } else if (timePopup.visible) {
+                                    timePopup.close();
+                                } else {
+                                    // Clicking an already-selected pill toggles back to unselected local time
+                                    calendarTab.timeSelected = false;
                                 }
-                                timePopup.visible ? timePopup.close() : timePopup.open();
                             }
                         }
 
                         Row {
+                            id: timePillRow
                             anchors.centerIn: parent
                             spacing: 5
+
                             Text {
                                 text: "\uf017"
-                                color: calendarTab.hasPickedTime ? theme.accent : theme.textDim
-                                font.pixelSize: 10
+                                color: calendarTab.timeSelected ? theme.accent : theme.textMuted
+                                font.pixelSize: 11
                                 font.family: theme.iconFont
                                 anchors.verticalCenter: parent.verticalCenter
                             }
+
                             Text {
-                                text: calendarTab.hasPickedTime ? calendarTab.formattedPickedTime : "Time"
-                                color: calendarTab.hasPickedTime ? theme.accent : theme.textDim
+                                text: calendarTab.effectiveTimeStr
+                                color: calendarTab.timeSelected ? theme.accent : theme.textMuted
                                 font.pixelSize: 11
-                                font.bold: calendarTab.hasPickedTime
+                                font.bold: calendarTab.timeSelected
                                 font.family: theme.uiFont
                                 anchors.verticalCenter: parent.verticalCenter
                             }
                         }
 
-                        // Floating Stopwatch-Style Drag & Scroll Wheel Popup
+                        // Stopwatch-Style Drag & Scroll Wheel Popup
                         Popup {
                             id: timePopup
                             y: parent.height + 6
                             x: -110
-                            width: 220
+                            width: 226
                             height: 205
                             padding: 10
                             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
@@ -431,41 +420,41 @@ Item {
                             contentItem: ColumnLayout {
                                 spacing: 8
 
-                                // Top Header: 24H vs AM/PM Segmented Switch + Clear
+                                // Top Row: 24H / AM-PM Switch + Unselect (Use Local Time)
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    spacing: 6
+                                    spacing: 5
 
                                     Repeater {
                                         model: ["24H", "AM/PM"]
                                         Rectangle {
                                             readonly property bool active: (modelData === "24H") === calendarTab.use24Hour
-                                            width: 50; height: 22; radius: 6
+                                            width: 48; height: 22; radius: 6
                                             color: active ? theme.accent : "#1C1C24"
+
                                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                                             TapHandler {
                                                 onTapped: {
                                                     var next24 = (modelData === "24H");
                                                     if (next24 === calendarTab.use24Hour) return;
                                                     if (next24) {
-                                                        // Convert 12h -> 24h
                                                         var h24 = calendarTab.pickedHour % 12;
                                                         if (calendarTab.pickedAmPm === "PM") h24 += 12;
                                                         calendarTab.use24Hour = true;
                                                         calendarTab.pickedHour = h24;
-                                                        hourTumbler.currentIndex = h24;
+                                                        hourDrum.currentIndex = h24;
                                                     } else {
-                                                        // Convert 24h -> 12h
                                                         var cur24 = calendarTab.pickedHour;
                                                         calendarTab.pickedAmPm = cur24 >= 12 ? "PM" : "AM";
                                                         var h12 = cur24 % 12;
                                                         if (h12 === 0) h12 = 12;
                                                         calendarTab.use24Hour = false;
                                                         calendarTab.pickedHour = h12;
-                                                        hourTumbler.currentIndex = h12 - 1;
+                                                        hourDrum.currentIndex = h12 - 1;
                                                     }
                                                 }
                                             }
+
                                             Text {
                                                 anchors.centerIn: parent
                                                 text: modelData
@@ -480,27 +469,27 @@ Item {
                                     Item { Layout.fillWidth: true }
 
                                     Text {
-                                        text: "Clear"
+                                        text: "Local"
                                         color: "#F87171"
                                         font.pixelSize: 10
                                         font.bold: true
                                         font.family: theme.uiFont
+
                                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                                         TapHandler {
                                             onTapped: {
-                                                calendarTab.hasPickedTime = false;
+                                                calendarTab.timeSelected = false;
                                                 timePopup.close();
                                             }
                                         }
                                     }
                                 }
 
-                                // Center Drag & Mouse-Wheel Drum Area
+                                // Drag & Scroll-Wheel Drum
                                 Item {
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
 
-                                    // Center Highlight Selection Band
                                     Rectangle {
                                         anchors.centerIn: parent
                                         width: parent.width
@@ -515,23 +504,22 @@ Item {
                                         anchors.fill: parent
                                         spacing: 4
 
-                                        // Hour Scroll Drum
                                         Tumbler {
-                                            id: hourTumbler
+                                            id: hourDrum
                                             Layout.fillWidth: true
                                             Layout.fillHeight: true
                                             model: calendarTab.use24Hour ? 24 : 12
                                             visibleItemCount: 3
+
                                             onCurrentIndexChanged: {
-                                                calendarTab.hasPickedTime = true;
                                                 calendarTab.pickedHour = calendarTab.use24Hour ? currentIndex : (currentIndex + 1);
                                             }
 
                                             WheelHandler {
                                                 onWheel: (ev) => {
                                                     var step = ev.angleDelta.y > 0 ? -1 : 1;
-                                                    var max = hourTumbler.count;
-                                                    hourTumbler.currentIndex = (hourTumbler.currentIndex + step + max) % max;
+                                                    var max = hourDrum.count;
+                                                    hourDrum.currentIndex = (hourDrum.currentIndex + step + max) % max;
                                                     ev.accepted = true;
                                                 }
                                             }
@@ -548,6 +536,7 @@ Item {
                                                 opacity: 1.0 - Math.min(0.65, Math.abs(Tumbler.displacement) * 0.45)
                                             }
                                         }
+
                                         Text {
                                             text: ":"
                                             color: theme.accent
@@ -555,24 +544,24 @@ Item {
                                             font.bold: true
                                             Layout.alignment: Qt.AlignVCenter
                                         }
-                                        // Minute Scroll Drum (00 - 59)
+
                                         Tumbler {
-                                            id: minTumbler
+                                            id: minDrum
                                             Layout.fillWidth: true
                                             Layout.fillHeight: true
                                             model: 60
                                             visibleItemCount: 3
-                                            onCurrentIndexChanged: {
-                                                calendarTab.hasPickedTime = true;
-                                                calendarTab.pickedMinute = currentIndex;
-                                            }
+
+                                            onCurrentIndexChanged: calendarTab.pickedMinute = currentIndex
+
                                             WheelHandler {
                                                 onWheel: (ev) => {
                                                     var step = ev.angleDelta.y > 0 ? -1 : 1;
-                                                    minTumbler.currentIndex = (minTumbler.currentIndex + step + 60) % 60;
+                                                    minDrum.currentIndex = (minDrum.currentIndex + step + 60) % 60;
                                                     ev.accepted = true;
                                                 }
                                             }
+
                                             delegate: Text {
                                                 text: (modelData < 10 ? "0" : "") + modelData
                                                 color: Tumbler.displacement === 0 ? theme.text : theme.textDim
@@ -584,25 +573,23 @@ Item {
                                                 opacity: 1.0 - Math.min(0.65, Math.abs(Tumbler.displacement) * 0.45)
                                             }
                                         }
-                                        // AM / PM Column (Shown only in 12-hour mode)
+
                                         Column {
                                             visible: !calendarTab.use24Hour
                                             Layout.preferredWidth: 42
                                             Layout.alignment: Qt.AlignVCenter
                                             spacing: 4
+
                                             Repeater {
                                                 model: ["AM", "PM"]
                                                 Rectangle {
                                                     readonly property bool isSel: calendarTab.pickedAmPm === modelData
                                                     width: 40; height: 24; radius: 6
                                                     color: isSel ? theme.accent : "#1B1B22"
+
                                                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                                    TapHandler {
-                                                        onTapped: {
-                                                            calendarTab.hasPickedTime = true;
-                                                            calendarTab.pickedAmPm = modelData;
-                                                        }
-                                                    }
+                                                    TapHandler { onTapped: calendarTab.pickedAmPm = modelData }
+
                                                     Text {
                                                         anchors.centerIn: parent
                                                         text: modelData
@@ -616,17 +603,19 @@ Item {
                                         }
                                     }
                                 }
-                                // Done Button
+
                                 Rectangle {
                                     Layout.fillWidth: true
                                     height: 26
                                     radius: 8
                                     color: theme.accent
+
                                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: timePopup.close() }
+
                                     Text {
                                         anchors.centerIn: parent
-                                        text: "Done"
+                                        text: "Set Time"
                                         color: "#050505"
                                         font.pixelSize: 11
                                         font.bold: true
@@ -637,76 +626,73 @@ Item {
                         }
                     }
 
+                    // Add Reminder (+) Button
                     Rectangle {
-                        Layout.preferredWidth: 34
+                        Layout.preferredWidth: 38
                         Layout.fillHeight: true
                         radius: 10
                         color: theme.accent
+
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        TapHandler {
+                            onTapped: {
+                                calendarTab.addReminder(remInput.text);
+                                remInput.text = "";
+                                timePopup.close();
+                            }
+                        }
 
                         Text {
                             anchors.centerIn: parent
                             text: "\uf067"
                             color: "#050505"
-                            font.pixelSize: 12
+                            font.pixelSize: 13
                             font.family: theme.iconFont
-                        }
-
-                        TapHandler {
-                            onTapped: {
-                                calendarTab.addReminder(remTitleInput.text, calendarTab.formattedPickedTime);
-                                remTitleInput.text = "";
-                                calendarTab.hasPickedTime = false;
-                                timePopup.close();
-                            }
                         }
                     }
                 }
 
+                // Empty State
                 Item {
-                    visible: calendarTab.activeDayEvents.length === 0
+                    visible: calendarTab.selectedReminders.length === 0
                     Layout.fillWidth: true
                     Layout.fillHeight: true
 
                     Text {
-                        anchors.top: parent.top
-                        anchors.topMargin: 4
-                        text: "No events."
-                        color: theme.textMuted
+                        anchors.centerIn: parent
+                        text: "No reminders for " + calendarTab.selectedHeaderLabel
+                        color: theme.textDim
                         font.pixelSize: 12
                         font.family: theme.uiFont
                     }
                 }
 
+                // Reminder List for Selected Date
                 ListView {
-                    visible: calendarTab.activeDayEvents.length > 0
+                    visible: calendarTab.selectedReminders.length > 0
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    spacing: 7
+                    spacing: 8
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    model: calendarTab.activeDayEvents
+                    model: calendarTab.selectedReminders
 
                     delegate: Rectangle {
                         width: ListView.view.width
-                        height: 40
+                        height: 44
                         radius: 11
-
-                        readonly property bool isFocused: shell.focusedReminderId !== "" && shell.focusedReminderId === modelData.id
-
-                        color: isFocused ? "#231D33" : "#15151A"
-                        border.color: isFocused ? theme.accent : "#24242C"
-                        border.width: isFocused ? 2 : 1
+                        color: "#141419"
+                        border.color: "#22222A"
+                        border.width: 1
 
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 12
-                            anchors.rightMargin: 10
+                            anchors.rightMargin: 12
                             spacing: 10
 
                             Rectangle {
-                                width: 6
-                                height: 6
-                                radius: 3
+                                width: 6; height: 6; radius: 3
                                 color: theme.accent
                             }
 
@@ -722,13 +708,13 @@ Item {
 
                             Rectangle {
                                 visible: (modelData.time || "") !== ""
-                                width: timeBadgeTxt.implicitWidth + 12
-                                height: 20
+                                width: tBadge.implicitWidth + 14
+                                height: 22
                                 radius: 6
                                 color: theme.chipActiveBg
 
                                 Text {
-                                    id: timeBadgeTxt
+                                    id: tBadge
                                     anchors.centerIn: parent
                                     text: modelData.time || ""
                                     color: theme.accent
@@ -740,11 +726,14 @@ Item {
 
                             Item {
                                 width: 22; height: 22
+
+                                HoverHandler { id: delRemHov; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: calendarTab.removeReminder(modelData.id) }
+
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "\uf00d"
-                                    color: "#F87171"
+                                    text: "\uf1f8"
+                                    color: delRemHov.hovered ? "#F87171" : theme.textDim
                                     font.pixelSize: 11
                                     font.family: theme.iconFont
                                 }

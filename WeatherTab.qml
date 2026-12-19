@@ -50,9 +50,9 @@ Item {
 
     function wmoGlyph(code) {
         if (code === 0) return "\uf185";
-        if (code <= 3) return "\uf6c4";
-        if (code <= 48) return "\uf75f";
-        if (code <= 67 || (code >= 80 && code <= 82)) return "\uf73d";
+        if (code <= 3) return "\uf0c2";
+        if (code <= 48) return "\uf0c2";
+        if (code <= 67 || (code >= 80 && code <= 82)) return "\uf043";
         if (code <= 77) return "\uf2dc";
         if (code >= 95) return "\uf0e7";
         return "\uf0c2";
@@ -214,6 +214,8 @@ Item {
                                 label: dLabel,
                                 glyph: weatherTab.wmoGlyph(d.weather_code[i]),
                                 cond: weatherTab.wmoDescription(d.weather_code[i]),
+                                min: Math.round(d.temperature_2m_min[i]) + "°",
+                                max: Math.round(d.temperature_2m_max[i]) + "°",
                                 range: Math.round(d.temperature_2m_min[i]) + "° / " + Math.round(d.temperature_2m_max[i]) + "°"
                             });
                         }
@@ -240,37 +242,51 @@ Item {
         anchors.fill: parent
         anchors.leftMargin: 16
         anchors.rightMargin: 16
-        anchors.topMargin: 8
-        anchors.bottomMargin: 14
+        anchors.topMargin: 6
+        anchors.bottomMargin: 10
         spacing: 12
 
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 10
+            spacing: 8
 
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 100
-                radius: 16
+                Layout.preferredHeight: 102
+                radius: 18
                 color: theme.cardBg
                 border.color: theme.cardBorder
                 border.width: 1
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.margins: 12
+                    anchors.margins: 10
                     spacing: 6
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 12
+                        spacing: 10
 
-                        Text {
-                            text: weatherTab.hasLocation ? weatherTab.curIcon : "\uf3c5"
-                            color: weatherTab.hasLocation ? theme.accent : theme.textMuted
-                            font.pixelSize: 26
-                            font.family: theme.iconFont
+                        Rectangle {
+                            width: 40
+                            height: 40
+                            radius: 12
+                            color: weatherTab.hasLocation
+                                   ? Qt.rgba(0.65, 0.55, 0.98, 0.13)
+                                   : theme.controlBg
+                            border.color: weatherTab.hasLocation
+                                          ? Qt.rgba(0.66, 0.50, 0.98, 0.28)
+                                          : theme.rimLight
+                            border.width: 1
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: weatherTab.hasLocation ? weatherTab.curIcon : "\uf041"
+                                color: weatherTab.hasLocation ? theme.accent : theme.textMuted
+                                font.pixelSize: 19
+                                font.family: theme.iconFont
+                            }
                         }
 
                         ColumnLayout {
@@ -283,9 +299,10 @@ Item {
                                 Text {
                                     text: weatherTab.hasLocation ? weatherTab.curTemp : "No location set"
                                     color: theme.text
-                                    font.pixelSize: 15
+                                    font.pixelSize: 22
                                     font.bold: true
                                     font.family: theme.uiFont
+                                    anchors.verticalCenter: parent.verticalCenter
                                 }
 
                                 Text {
@@ -313,46 +330,59 @@ Item {
 
                         Rectangle {
                             visible: weatherTab.hasLocation
-                            width: 28; height: 28; radius: 8
-                            color: theme.controlBg
-                            border.color: theme.rimLight
+                            width: 28
+                            height: 28
+                            radius: 9
+                            color: refreshHover.hovered ? theme.cardInner : theme.controlBg
+                            border.color: refreshHover.hovered ? theme.accent : theme.rimLight
+                            border.width: 1
 
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            HoverHandler { id: refreshHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: weatherTab.fetchWeather(true) }
 
                             Text {
+                                id: refreshIcon
                                 anchors.centerIn: parent
                                 text: "\uf021"
                                 color: theme.accent
-                                font.pixelSize: 11
+                                font.pixelSize: 12
                                 font.family: theme.iconFont
+
+                                RotationAnimation on rotation {
+                                    from: 0
+                                    to: 360
+                                    duration: 900
+                                    loops: Animation.Infinite
+                                    running: weatherTab.loading
+                                }
                             }
                         }
                     }
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 28
+                        Layout.preferredHeight: 30
                         spacing: 6
 
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            radius: 8
-                            color: "#15151A"
-                            border.color: cityInput.activeFocus ? theme.accent : "#26262E"
+                            radius: 9
+                            color: "#111116"
+                            border.color: cityInput.activeFocus ? theme.accent : "#262630"
                             border.width: 1
 
                             TextInput {
                                 id: cityInput
                                 anchors.fill: parent
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
                                 verticalAlignment: TextInput.AlignVCenter
                                 color: theme.text
                                 font.pixelSize: 11
                                 font.family: theme.uiFont
                                 clip: true
+                                selectByMouse: true
 
                                 Keys.onReturnPressed: {
                                     weatherTab.searchCity(cityInput.text);
@@ -371,14 +401,14 @@ Item {
                         }
 
                         Rectangle {
-                            width: autoRow.implicitWidth + 14
+                            width: autoRow.implicitWidth + 18
                             Layout.fillHeight: true
-                            radius: 8
-                            color: theme.chipActiveBg
+                            radius: 9
+                            color: autoHover.hovered ? "#322B42" : theme.chipActiveBg
                             border.color: Qt.rgba(0.66, 0.50, 0.98, 0.45)
                             border.width: 1
 
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            HoverHandler { id: autoHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: weatherTab.autoLocate() }
 
                             Row {
@@ -387,10 +417,11 @@ Item {
                                 spacing: 5
 
                                 Text {
-                                    text: "\uf3c5"
+                                    text: "\uf124"
                                     color: theme.accent
                                     font.pixelSize: 10
                                     font.family: theme.iconFont
+                                    anchors.verticalCenter: parent.verticalCenter
                                 }
 
                                 Text {
@@ -399,6 +430,7 @@ Item {
                                     font.pixelSize: 10
                                     font.bold: true
                                     font.family: theme.uiFont
+                                    anchors.verticalCenter: parent.verticalCenter
                                 }
                             }
                         }
@@ -409,38 +441,40 @@ Item {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: 16
+                radius: 18
                 color: theme.cardBg
                 border.color: theme.cardBorder
                 border.width: 1
 
                 GridLayout {
                     anchors.fill: parent
-                    anchors.margins: 12
+                    anchors.margins: 10
                     columns: 2
-                    columnSpacing: 18
-                    rowSpacing: 2
+                    columnSpacing: 20
+                    rowSpacing: 3
 
                     Repeater {
                         model: [
                             { icon: "\uf2c9", label: "Feels Like",      val: weatherTab.feelsLike },
-                            { icon: "\uf76b", label: "Temperature Min", val: weatherTab.tempMin },
-                            { icon: "\uf769", label: "Temperature Max", val: weatherTab.tempMax },
-                            { icon: "\uf72e", label: "Wind",            val: weatherTab.windText },
+                            { icon: "\uf2cb", label: "Temperature Min", val: weatherTab.tempMin },
+                            { icon: "\uf2c7", label: "Temperature Max", val: weatherTab.tempMax },
+                            { icon: "\uf0e4", label: "Wind",            val: weatherTab.windText },
                             { icon: "\uf185", label: "Sunrise",         val: weatherTab.sunriseText },
                             { icon: "\uf186", label: "Sunset",          val: weatherTab.sunsetText },
-                            { icon: "\uf6fc", label: "Elevation",       val: weatherTab.elevationText },
+                            { icon: "\uf07d", label: "Elevation",       val: weatherTab.elevationText },
                             { icon: "\uf185", label: "UV Index",        val: weatherTab.uvText },
                             { icon: "\uf017", label: "Timezone",        val: weatherTab.timezoneText }
                         ]
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 6
+                            Layout.preferredHeight: 22
+                            spacing: 7
 
                             Text {
                                 text: modelData.icon
-                                color: theme.textMuted
+                                color: theme.accent
+                                opacity: 0.75
                                 font.pixelSize: 10
                                 font.family: theme.iconFont
                                 Layout.preferredWidth: 14
@@ -469,45 +503,53 @@ Item {
         }
 
         Rectangle {
-            Layout.preferredWidth: 310
+            Layout.preferredWidth: 320
             Layout.fillHeight: true
-            radius: 16
+            radius: 18
             color: theme.cardBg
             border.color: theme.cardBorder
             border.width: 1
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 12
-                spacing: 8
+                anchors.margins: 10
+                spacing: 7
 
-                RowLayout {
+                Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 30
-                    spacing: 6
+                    Layout.preferredHeight: 32
+                    Layout.maximumHeight: 32
+                    radius: 9
+                    color: "#111116"
+                    border.color: "#24242C"
+                    border.width: 1
 
-                    Repeater {
-                        model: ["Daily", "Hourly"]
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 3
+                        spacing: 3
 
-                        Rectangle {
-                            readonly property bool active: weatherTab.forecastMode === modelData
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            radius: 9
-                            color: active ? "#E5E5EA" : "#16161B"
-                            border.color: active ? "#E5E5EA" : "#24242C"
-                            border.width: 1
+                        Repeater {
+                            model: ["Daily", "Hourly"]
 
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: weatherTab.forecastMode = modelData }
+                            Rectangle {
+                                readonly property bool active: weatherTab.forecastMode === modelData
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                radius: 8
+                                color: active ? "#EAE8F2" : (tabHover.hovered ? "#1B1B22" : "transparent")
 
-                            Text {
-                                anchors.centerIn: parent
-                                text: modelData
-                                color: active ? "#050505" : theme.textMuted
-                                font.pixelSize: 11
-                                font.bold: true
-                                font.family: theme.uiFont
+                                HoverHandler { id: tabHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: weatherTab.forecastMode = modelData }
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData
+                                    color: active ? "#0B0A10" : theme.textMuted
+                                    font.pixelSize: 11
+                                    font.bold: active
+                                    font.family: theme.uiFont
+                                }
                             }
                         }
                     }
@@ -517,23 +559,68 @@ Item {
                     visible: !weatherTab.hasLocation
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 6
+
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: "\uf0c2"
+                            color: theme.textDim
+                            font.pixelSize: 22
+                            font.family: theme.iconFont
+                        }
+
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: "No forecast yet"
+                            color: theme.textMuted
+                            font.pixelSize: 11
+                            font.bold: true
+                            font.family: theme.uiFont
+                        }
+
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: "Search a city or use Auto"
+                            color: theme.textDim
+                            font.pixelSize: 10
+                            font.family: theme.uiFont
+                        }
+                    }
+                }
+
+                Item {
+                    visible: weatherTab.hasLocation && weatherTab.loading && forecastList.count === 0
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "Loading forecast..."
+                        color: theme.textMuted
+                        font.pixelSize: 11
+                        font.family: theme.uiFont
+                    }
                 }
 
                 ListView {
+                    id: forecastList
                     visible: weatherTab.hasLocation
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    spacing: 5
+                    spacing: 2
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     model: weatherTab.forecastMode === "Daily" ? dailyModel : hourlyModel
 
                     delegate: Rectangle {
                         width: ListView.view.width
-                        height: 30
-                        radius: 8
-                        color: "#141418"
-                        border.color: "#202026"
+                        height: weatherTab.forecastMode === "Daily" ? 30 : 28
+                        radius: 9
+                        color: "#131318"
+                        border.color: "#1F1F27"
                         border.width: 1
 
                         RowLayout {
@@ -543,18 +630,21 @@ Item {
                             spacing: 8
 
                             Text {
-                                Layout.preferredWidth: 68
+                                Layout.preferredWidth: 58
                                 text: model.label
                                 color: theme.text
                                 font.pixelSize: 11
                                 font.bold: true
                                 font.family: theme.uiFont
+                                elide: Text.ElideRight
                             }
 
                             Text {
+                                Layout.preferredWidth: 16
+                                horizontalAlignment: Text.AlignHCenter
                                 text: model.glyph
                                 color: theme.accent
-                                font.pixelSize: 11
+                                font.pixelSize: 12
                                 font.family: theme.iconFont
                             }
 
@@ -568,7 +658,15 @@ Item {
                             }
 
                             Text {
-                                text: weatherTab.forecastMode === "Daily" ? model.range : model.temp
+                                visible: weatherTab.forecastMode === "Daily"
+                                text: model.min || ""
+                                color: theme.textDim
+                                font.pixelSize: 10
+                                font.family: theme.uiFont
+                            }
+
+                            Text {
+                                text: weatherTab.forecastMode === "Daily" ? (model.max || "") : model.temp
                                 color: theme.text
                                 font.pixelSize: 11
                                 font.bold: true

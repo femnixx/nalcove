@@ -12,7 +12,7 @@ Item {
 
     property var allApps: []
     property var recentNames: []
-    property string filterMode: "All" // "Recent" | "All" | "Categories"
+    property string filterMode: "All"
     property string selectedCategory: "All"
     property bool gridViewMode: false
     property string query: ""
@@ -121,7 +121,6 @@ Item {
     onFilterModeChanged: filterApps()
     onSelectedCategoryChanged: filterApps()
 
-    // Scans Name, Comment (subtitle), Icon, Exec, and Categories from .desktop files
     Process {
         id: scanAppsProc
         running: false
@@ -164,108 +163,117 @@ Item {
         }
     }
 
-    // ---- Noctalia-Style App Launcher Layout ----
     ColumnLayout {
         anchors.fill: parent
         anchors.leftMargin: 16
         anchors.rightMargin: 16
-        anchors.topMargin: 6
-        anchors.bottomMargin: 12
-        spacing: 8
+        anchors.topMargin: 8
+        anchors.bottomMargin: 14
+        spacing: 10
 
-        // Top Filter Bar: Recent | All | Categories + List/Grid Toggle
-        RowLayout {
+        // Top Filter Bar
+        Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 28
-            spacing: 6
+            Layout.preferredHeight: 38
+            radius: 12
+            color: "#131317"
+            border.color: "#222228"
+            border.width: 1
 
-            Repeater {
-                model: [
-                    { label: "Recent",     icon: "\uf017" },
-                    { label: "All",        icon: "\uf00a" },
-                    { label: "Categories", icon: "\uf02c" }
-                ]
-                Rectangle {
-                    readonly property bool active: appsTab.filterMode === modelData.label
-                    width: fRow.implicitWidth + 16
-                    height: 26
-                    radius: 8
-                    color: active ? "#1E1E24" : "transparent"
-                    border.color: active ? Qt.rgba(0.66, 0.50, 0.98, 0.45) : "transparent"
-                    border.width: 1
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 4
+                spacing: 6
 
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: appsTab.filterMode = modelData.label }
-
-                    Row {
-                        id: fRow
-                        anchors.centerIn: parent
-                        spacing: 5
-                        Text {
-                            text: modelData.icon
-                            color: active ? theme.accent : theme.textMuted
-                            font.pixelSize: 10
-                            font.family: theme.iconFont
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                        Text {
-                            text: modelData.label
-                            color: active ? theme.text : theme.textMuted
-                            font.pixelSize: 11
-                            font.bold: active
-                            font.family: theme.uiFont
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                    }
-                }
-            }
-
-            // Category Sub-Pills when "Categories" is active
-            Row {
-                visible: appsTab.filterMode === "Categories"
-                spacing: 4
                 Repeater {
-                    model: ["All", "Network", "AudioVideo", "Development", "System", "Utility"]
+                    model: [
+                        { label: "Recent",     icon: "\uf017" },
+                        { label: "All",        icon: "\uf00a" },
+                        { label: "Categories", icon: "\uf02c" }
+                    ]
                     Rectangle {
-                        readonly property bool cAct: appsTab.selectedCategory === modelData
-                        width: cTxt.implicitWidth + 12
-                        height: 22
-                        radius: 6
-                        color: cAct ? theme.chipActiveBg : "#151519"
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: appsTab.selectedCategory = modelData }
-                        Text {
-                            id: cTxt
+                        readonly property bool active: appsTab.filterMode === modelData.label
+                        Layout.preferredWidth: fRow.implicitWidth + 18
+                        Layout.fillHeight: true
+                        radius: 9
+                        color: active ? "#E7E7EC" : (fHover.hovered ? "#1E1E24" : "transparent")
+                        border.color: active ? "#F2F2F5" : "transparent"
+                        border.width: 1
+                        Behavior on color { ColorAnimation { duration: 120 } }
+
+                        HoverHandler { id: fHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: appsTab.filterMode = modelData.label }
+
+                        Row {
+                            id: fRow
                             anchors.centerIn: parent
-                            text: modelData === "AudioVideo" ? "Media" : modelData
-                            color: cAct ? theme.accent : theme.textDim
-                            font.pixelSize: 9
-                            font.bold: cAct
-                            font.family: theme.uiFont
+                            spacing: 6
+                            Text {
+                                text: modelData.icon
+                                color: active ? "#111114" : theme.textMuted
+                                font.pixelSize: 10
+                                font.family: theme.iconFont
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Text {
+                                text: modelData.label
+                                color: active ? "#111114" : theme.textMuted
+                                font.pixelSize: 11
+                                font.bold: active
+                                font.family: theme.uiFont
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
                         }
                     }
                 }
-            }
 
-            Item { Layout.fillWidth: true }
+                Row {
+                    visible: appsTab.filterMode === "Categories"
+                    spacing: 4
+                    Repeater {
+                        model: ["All", "Network", "AudioVideo", "Development", "System", "Utility"]
+                        Rectangle {
+                            readonly property bool cAct: appsTab.selectedCategory === modelData
+                            width: cTxt.implicitWidth + 12
+                            height: 22
+                            radius: 7
+                            color: cAct ? "#131317" : "#18181E"
+                            border.color: cAct ? theme.accent : "#24242C"
+                            border.width: 1
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: appsTab.selectedCategory = modelData }
+                            Text {
+                                id: cTxt
+                                anchors.centerIn: parent
+                                text: modelData === "AudioVideo" ? "Media" : modelData
+                                color: cAct ? theme.accent : theme.textMuted
+                                font.pixelSize: 9
+                                font.bold: cAct
+                                font.family: theme.uiFont
+                            }
+                        }
+                    }
+                }
 
-            // List / Grid View Toggle Button
-            Rectangle {
-                width: 26; height: 26; radius: 7
-                color: "#151519"; border.color: "#26262C"; border.width: 1
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: appsTab.gridViewMode = !appsTab.gridViewMode }
-                Text {
-                    anchors.centerIn: parent
-                    text: appsTab.gridViewMode ? "\uf00b" : "\uf009"
-                    color: theme.textMuted
-                    font.pixelSize: 11
-                    font.family: theme.iconFont
+                Rectangle {
+                    width: 28; height: 26; radius: 8
+                    color: appsTab.gridViewMode ? "#131317" : "transparent"
+                    border.color: appsTab.gridViewMode ? theme.accent : "#34343C"
+                    border.width: 1
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: appsTab.gridViewMode = !appsTab.gridViewMode }
+                    Text {
+                        anchors.centerIn: parent
+                        text: appsTab.gridViewMode ? "\uf00b" : "\uf009"
+                        color: appsTab.gridViewMode ? theme.accent : theme.textMuted
+                        font.pixelSize: 11
+                        font.family: theme.iconFont
+                    }
                 }
             }
         }
 
-        // Center App List (Default — Matches Noctalia Screenshot with Icon + Title + Subtitle)
+        // App List
         ListView {
             id: appsList
             visible: !appsTab.gridViewMode
@@ -281,25 +289,21 @@ Item {
             delegate: Rectangle {
                 width: appsList.width
                 height: 44
-                radius: 10
+                radius: 12
                 readonly property bool isCur: ListView.isCurrentItem
-                color: isCur ? "#25252C" : (rowArea.containsMouse ? "#191920" : "transparent")
-                border.color: isCur ? "#4E4E5A" : (rowArea.containsMouse ? "#3A3A46" : "transparent")
+                color: isCur ? "#1A1A22" : (rowArea.hovered ? "#1E1E26" : "#131317")
+                border.color: isCur ? theme.accent : (rowArea.hovered ? "#24242C" : "transparent")
                 border.width: 1
-                MouseArea {
-                    id: rowArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onEntered: appsList.currentIndex = index
-                    onClicked: appsTab.launchApp(filteredApps.get(index))
-                }
+
+                HoverHandler { id: rowArea; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: appsTab.launchApp(filteredApps.get(index)) }
+
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 10
                     anchors.rightMargin: 12
                     spacing: 12
-                    // Crisp 30x30 App Icon
+
                     Item {
                         Layout.preferredWidth: 30
                         Layout.preferredHeight: 30
@@ -315,7 +319,7 @@ Item {
                             visible: !listAppIcon.visible
                             anchors.fill: parent
                             radius: 8
-                            color: "#22222A"
+                            color: "#24242C"
                             Text {
                                 anchors.centerIn: parent
                                 text: "\uf135"
@@ -325,7 +329,7 @@ Item {
                             }
                         }
                     }
-                    // Bold App Name + Muted Comment Subtitle
+
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 1
@@ -350,7 +354,8 @@ Item {
                 }
             }
         }
-        // Optional Grid Mode (Toggled via Top-Right Grid Icon)
+
+        // Grid Mode
         GridView {
             id: appsGrid
             visible: appsTab.gridViewMode
@@ -366,16 +371,13 @@ Item {
                 readonly property bool isCur: GridView.isCurrentItem
                 Rectangle {
                     anchors.fill: parent; anchors.margins: 3; radius: 10
-                    color: isCur ? "#25252C" : (gArea.containsMouse ? "#191920" : "#131317")
-                    border.color: isCur ? "#4E4E5A" : "#222228"; border.width: 1
-                    MouseArea {
-                        id: gArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onEntered: appsGrid.currentIndex = index
-                        onClicked: appsTab.launchApp(filteredApps.get(index))
-                    }
+                    color: isCur ? "#1A1A22" : (gArea.hovered ? "#1E1E26" : "#131317")
+                    border.color: isCur ? theme.accent : (gArea.hovered ? "#24242C" : "#222228")
+                    border.width: 1
+
+                    HoverHandler { id: gArea; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: appsTab.launchApp(filteredApps.get(index)) }
+
                     Column {
                         anchors.centerIn: parent; spacing: 4; width: parent.width - 10
                         Image {
@@ -396,26 +398,30 @@ Item {
                 }
             }
         }
-        // Bottom Search Bar ("Search applications...") Matching Noctalia Reference
+
+        // Bottom Search Bar
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 36
             Layout.maximumHeight: 36
             radius: 10
-            color: "#151519"
-            border.color: appSearch.activeFocus ? "#585866" : "#26262C"
+            color: "#131317"
+            border.color: appSearch.activeFocus ? theme.accent : "#222228"
             border.width: 1
+
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 12
                 anchors.rightMargin: 10
                 spacing: 8
+
                 Text {
                     text: "\uf002"
                     color: theme.textMuted
                     font.pixelSize: 11
                     font.family: theme.iconFont
                 }
+
                 TextInput {
                     id: appSearch
                     Layout.fillWidth: true
@@ -459,6 +465,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                     }
                 }
+
                 Text {
                     visible: appSearch.text !== ""
                     text: "\uf00d"

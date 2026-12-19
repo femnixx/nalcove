@@ -18,9 +18,42 @@ Item {
     ListModel { id: pairedModel }
     ListModel { id: availableModel }
 
-    Component.onCompleted: refreshBluetooth()
+    Component.onCompleted: {
+        // Initial sync from shell
+        syncFromShell();
+    }
     onVisibleChanged: {
-        if (visible) refreshBluetooth();
+        if (visible) {
+            refreshBluetooth();
+        }
+    }
+
+    Connections {
+        target: shell
+        function onPairedDeviceRevisionChanged() {
+            if (btTab.visible) syncFromShell();
+        }
+        function onBluetoothPoweredChanged() {
+            if (btTab.visible) syncFromShell();
+        }
+    }
+
+    function syncFromShell() {
+        pairedModel.clear();
+        availableModel.clear();
+        for (var i = 0; i < shell.btPairedDevices.length; i++) {
+            var d = shell.btPairedDevices[i];
+            pairedModel.append({
+                mac: d.mac,
+                devName: d.devName,
+                connected: d.connected,
+                battery: d.battery
+            });
+        }
+        for (var j = 0; j < shell.btAvailableDevices.length; j++) {
+            var a = shell.btAvailableDevices[j];
+            availableModel.append({ mac: a.mac, devName: a.devName });
+        }
     }
 
     function refreshBluetooth() {
@@ -62,7 +95,7 @@ Item {
     function pairAndConnect(mac) {
         statusMsg = "Pairing & connecting " + mac + "...";
         pairCmdProc.cmdMac = mac;
-        var script = "bluetoothctl trust '" + mac + "' && bluetoothctl pair '" + mac + "' && bluetoothctl connect '" + mac + "'";
+        var script = "bluetoothctl trust '" + mac + "'; bluetoothctl pair '" + mac + "'; bluetoothctl connect '" + mac + "'";
         pairCmdProc.command = ["sh", "-c", script];
         pairCmdProc.running = false;
         pairCmdProc.running = true;
@@ -119,6 +152,7 @@ Item {
                 shell.pairedDeviceRevision++;
 
                 var pairedMacs = {};
+                var pairedList = [];
                 if (pairedRaw !== "") {
                     var pLines = pairedRaw.split(/\r?\n/);
                     for (var i = 0; i < pLines.length; i++) {
@@ -130,6 +164,12 @@ Item {
                         var batPct = parseInt((parts[3] || "").trim(), 10);
 
                         pairedMacs[mac] = true;
+                        pairedList.push({
+                            mac: mac,
+                            devName: devName,
+                            connected: isConn,
+                            battery: isNaN(batPct) ? -1 : batPct
+                        });
                         pairedModel.append({
                             mac: mac,
                             devName: devName,
@@ -138,7 +178,9 @@ Item {
                         });
                     }
                 }
+                shell.btPairedDevices = pairedList;
 
+                var availableList = [];
                 if (allRaw !== "") {
                     var aLines = allRaw.split(/\r?\n/);
                     for (var j = 0; j < aLines.length; j++) {
@@ -147,10 +189,12 @@ Item {
                         var aMac = aParts[0].trim();
                         var aName = aParts[1].trim();
                         if (!pairedMacs[aMac] && aName !== "" && aName !== aMac.replace(/:/g, "-")) {
+                            availableList.push({ mac: aMac, devName: aName });
                             availableModel.append({ mac: aMac, devName: aName });
                         }
                     }
                 }
+                shell.btAvailableDevices = availableList;
             }
         }
         stderr: StdioCollector {
@@ -167,14 +211,8 @@ Item {
         running: false
         command: ["sh", "-c", "rfkill unblock bluetooth; bluetoothctl power on"]
         onExited: (exitCode, exitStatus) => {
-            if (exitCode !== 0) {
-                console.warn("[BluetoothTab] powerProc failed with exit code " + exitCode);
-                btTab.statusMsg = "Failed to turn on (code " + exitCode + ")";
-                shell.bluetoothPowered = false;
-            } else {
-                btTab.statusMsg = "";
-                btTab.refreshBluetooth();
-            }
+            btTab.statusMsg = "";
+            btTab.refreshBluetooth();
         }
         stderr: StdioCollector {
             onStreamFinished: {
@@ -191,14 +229,8 @@ Item {
         running: false
         command: ["bluetoothctl", "power", "off"]
         onExited: (exitCode, exitStatus) => {
-            if (exitCode !== 0) {
-                console.warn("[BluetoothTab] powerOffProc failed with exit code " + exitCode);
-                btTab.statusMsg = "Failed to turn off (code " + exitCode + ")";
-                shell.bluetoothPowered = true;
-            } else {
-                btTab.statusMsg = "";
-                btTab.refreshBluetooth();
-            }
+            btTab.statusMsg = "";
+            btTab.refreshBluetooth();
         }
         stderr: StdioCollector {
             onStreamFinished: {
@@ -234,12 +266,7 @@ Item {
         property string cmdMac: ""
         property string cmdAction: ""
         onExited: (exitCode, exitStatus) => {
-            if (exitCode !== 0) {
-                console.warn("[BluetoothTab] deviceCmdProc (" + deviceCmdProc.cmdAction + ") failed with exit code " + exitCode);
-                btTab.statusMsg = deviceCmdProc.cmdAction + " failed (code " + exitCode + ")";
-            } else {
-                btTab.statusMsg = "";
-            }
+            btTab.statusMsg = "";
             btTab.refreshBluetooth();
         }
         stderr: StdioCollector {
@@ -257,12 +284,7 @@ Item {
         running: false
         property string cmdMac: ""
         onExited: (exitCode, exitStatus) => {
-            if (exitCode !== 0) {
-                console.warn("[BluetoothTab] pairCmdProc failed with exit code " + exitCode);
-                btTab.statusMsg = "Pair failed (code " + exitCode + ")";
-            } else {
-                btTab.statusMsg = "";
-            }
+            btTab.statusMsg = "";
             btTab.refreshBluetooth();
         }
         stderr: StdioCollector {
@@ -395,7 +417,6 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 12
-            opacity: btTab.btPowered ? 1.0 : 0.45
 
             Rectangle {
                 Layout.fillWidth: true
@@ -404,6 +425,7 @@ Item {
                 color: theme.cardBg
                 border.color: theme.cardBorder
                 border.width: 1
+                opacity: btTab.btPowered ? 1.0 : 0.45
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 12
@@ -439,11 +461,12 @@ Item {
                             width: ListView.view.width
                             height: 44
                             radius: 11
-                            color: model.connected ? "#211C30" : (pDevHov.hovered ? "#1A1A20" : "#141418")
-                            border.color: model.connected ? theme.accent : "#222228"
+                            color: model.connected ? "#211C30" : (pDevHov.hovered && btTab.btPowered ? "#1A1A20" : "#141418")
+                            border.color: model.connected ? theme.accent : (btTab.btPowered ? "#222228" : "#1A1A1A")
                             border.width: 1
-                            HoverHandler { id: pDevHov; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: btTab.toggleDeviceConnection(model.mac, model.connected) }
+                            opacity: btTab.btPowered ? 1.0 : 0.6
+                            HoverHandler { id: pDevHov; cursorShape: btTab.btPowered ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                            TapHandler { enabled: btTab.btPowered; onTapped: btTab.toggleDeviceConnection(model.mac, model.connected) }
                             RowLayout {
                                 anchors.fill: parent
                                 anchors.leftMargin: 10
@@ -468,7 +491,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: model.devName
-                                        color: theme.text
+                                        color: btTab.btPowered ? theme.text : theme.textDim
                                         font.pixelSize: 12
                                         font.bold: true
                                         font.family: theme.uiFont
@@ -476,8 +499,8 @@ Item {
                                     }
                                     Text {
                                         text: model.connected
-                                        ? ("Connected" + (model.battery >= 0 ? " · " + model.battery + "% battery" : ""))
-                                        : "Saved · Click to connect"
+                                        ? ("Connected" + (model.battery >= 0 ? " · " + model.battery + "%" : ""))
+                                        : "Paired"
                                         color: model.connected ? theme.accent : theme.textDim
                                         font.pixelSize: 10
                                         font.family: theme.uiFont
@@ -485,8 +508,9 @@ Item {
                                 }
                                 Item {
                                     width: 22; height: 22
-                                    HoverHandler { id: fgtHov; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: btTab.forgetDevice(model.mac) }
+                                    opacity: btTab.btPowered ? 1.0 : 0.4
+                                    HoverHandler { id: fgtHov; cursorShape: btTab.btPowered ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                    TapHandler { enabled: btTab.btPowered; onTapped: btTab.forgetDevice(model.mac) }
                                     Text {
                                         anchors.centerIn: parent
                                         text: "\uf1f8"
@@ -508,6 +532,7 @@ Item {
                 color: theme.cardBg
                 border.color: theme.cardBorder
                 border.width: 1
+                opacity: btTab.btPowered ? 1.0 : 0.45
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 12
@@ -525,7 +550,7 @@ Item {
                         Layout.fillHeight: true
                         Text {
                             anchors.centerIn: parent
-                            text: btTab.scanning ? "Listening for devices..." : "Click Scan to discover nearby devices"
+                            text: btTab.scanning ? "Listening for devices..." : (btTab.btPowered ? "Click Scan to discover nearby devices" : "Turn on Bluetooth to scan")
                             color: theme.textDim
                             font.pixelSize: 11
                             font.family: theme.uiFont
@@ -543,11 +568,12 @@ Item {
                             width: ListView.view.width
                             height: 44
                             radius: 11
-                            color: aDevHov.hovered ? "#1A1A20" : "#141418"
-                            border.color: aDevHov.hovered ? theme.accent : "#222228"
+                            color: aDevHov.hovered && btTab.btPowered ? "#1A1A20" : "#141418"
+                            border.color: btTab.btPowered ? (aDevHov.hovered ? theme.accent : "#222228") : "#1A1A1A"
                             border.width: 1
-                            HoverHandler { id: aDevHov; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: btTab.pairAndConnect(model.mac) }
+                            opacity: btTab.btPowered ? 1.0 : 0.6
+                            HoverHandler { id: aDevHov; cursorShape: btTab.btPowered ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                            TapHandler { enabled: btTab.btPowered; onTapped: btTab.pairAndConnect(model.mac) }
                             RowLayout {
                                 anchors.fill: parent
                                 anchors.leftMargin: 10
@@ -561,7 +587,7 @@ Item {
                                     Text {
                                         anchors.centerIn: parent
                                         text: btTab.deviceIcon(model.devName)
-                                        color: theme.textMuted
+                                        color: btTab.btPowered ? theme.textMuted : theme.textDim
                                         font.pixelSize: 12
                                         font.family: theme.iconFont
                                     }
@@ -572,7 +598,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: model.devName
-                                        color: theme.text
+                                        color: btTab.btPowered ? theme.text : theme.textDim
                                         font.pixelSize: 12
                                         font.bold: true
                                         font.family: theme.uiFont
@@ -580,14 +606,14 @@ Item {
                                     }
                                     Text {
                                         text: model.mac
-                                        color: theme.textDim
+                                        color: btTab.btPowered ? theme.textDim : theme.textDim
                                         font.pixelSize: 10
                                         font.family: theme.uiFont
                                     }
                                 }
                                 Text {
                                     text: "Pair"
-                                    color: theme.accent
+                                    color: btTab.btPowered ? theme.accent : theme.textDim
                                     font.pixelSize: 11
                                     font.bold: true
                                     font.family: theme.uiFont

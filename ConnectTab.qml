@@ -417,7 +417,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 34
                             radius: 9
-                            color: "#15151A"
+                            color: "#18181D"
                             border.color: pskInput.activeFocus ? theme.accent : "#26262E"
                             border.width: 1
                             TextInput {
@@ -552,7 +552,7 @@ Item {
                                 Layout.fillWidth: true
                                 spacing: 6
                                 Rectangle {
-                                    Layout.fillWidth: true; height: 28; radius: 7; color: "#15151A"; border.color: "#26262E"
+                                    Layout.fillWidth: true; height: 28; radius: 7; color: "#18181D"; border.color: "#2C2C33"
                                     TextInput {
                                         id: entIdentity
                                         anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
@@ -561,7 +561,7 @@ Item {
                                     }
                                 }
                                 Rectangle {
-                                    Layout.fillWidth: true; height: 28; radius: 7; color: "#15151A"; border.color: "#26262E"
+                                    Layout.fillWidth: true; height: 28; radius: 7; color: "#18181D"; border.color: "#2C2C33"
                                     TextInput {
                                         id: entPass
                                         anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
@@ -574,7 +574,7 @@ Item {
                                 Layout.fillWidth: true
                                 spacing: 6
                                 Rectangle {
-                                    Layout.fillWidth: true; height: 28; radius: 7; color: "#15151A"; border.color: "#26262E"
+                                    Layout.fillWidth: true; height: 28; radius: 7; color: "#18181D"; border.color: "#2C2C33"
                                     TextInput {
                                         id: staticIpInput
                                         anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
@@ -583,7 +583,7 @@ Item {
                                     }
                                 }
                                 Rectangle {
-                                    Layout.preferredWidth: 105; height: 28; radius: 7; color: "#15151A"; border.color: "#26262E"
+                                    Layout.preferredWidth: 105; height: 28; radius: 7; color: "#18181D"; border.color: "#2C2C33"
                                     TextInput {
                                         id: dnsInput
                                         anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
