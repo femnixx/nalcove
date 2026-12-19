@@ -834,25 +834,8 @@ ShellRoot {
         }
     }
 
-    // Dock Panel (macOS-style) - Bottom center
-    WlrLayershell {
-        id: dockPanel
-        layer: WlrLayer.Top
-        namespace: "notch-dock"
-        exclusionMode: ExclusionMode.Ignore
-        color: "transparent"
-        aboveWindows: true
-        anchors { bottom: true; left: true; right: true }
-        margins.bottom: 24
-        margins.left: 0
-        margins.right: 0
-        implicitHeight: 80
-
-        Dock {
-            id: dock
-            anchors.fill: parent
-        }
-    }
+    // macOS-style Dock - Bottom center (PanelWindow, top-level)
+    Dock {}
 
     Component {
         id: homeComp
