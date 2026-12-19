@@ -303,7 +303,7 @@ Item {
                         Layout.fillWidth: true
                         Row {
                             spacing: 6
-                            Text { text: "\uf538"; color: "#60A5FA"; font.pixelSize: 12; font.family: theme.iconFont; anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: "\uf1c0"; color: "#60A5FA"; font.pixelSize: 12; font.family: theme.iconFont; anchors.verticalCenter: parent.verticalCenter }
                             Text { text: "MEMORY"; color: theme.textMuted; font.pixelSize: 11; font.bold: true; font.family: theme.uiFont; anchors.verticalCenter: parent.verticalCenter }
                         }
                         Item { Layout.fillWidth: true }

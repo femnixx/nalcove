@@ -43,12 +43,12 @@ Item {
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    var arr = JSON.parse(text);
+                    var obj = JSON.parse(text);
                     var next = [];
-                    for (var i = 0; i < arr.length; i++) {
-                        var o = arr[i];
+                    for (var key in obj) {
+                        var o = obj[key];
                         next.push({
-                            name: o.name || "Unknown",
+                            name: o.name || key,
                             make: o.make || "",
                             model: o.model || "",
                             serial: o.serial || "",
