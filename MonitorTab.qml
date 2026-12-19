@@ -158,9 +158,15 @@ Item {
 
     function setBrightness(dev, pct) {
         if (!dev) return;
-        Quickshell.execDetached(["sh", "-c", "brightnessctl -d " + dev + " set " + Math.round(pct) + "% 2>/dev/null || echo " + Math.round(pct / 100.0 * 255) + " > /sys/class/backlight/" + dev + "/brightness"]);
+        var cmd = "brightnessctl -d '" + dev + "' set " + Math.round(pct) + "% 2>/dev/null";
+        Quickshell.execDetached(["sh", "-c", cmd]);
+        // Also try sysfs fallback
+        var sysfsCmd = "echo " + Math.round(pct / 100.0 * 255) + " > /sys/class/backlight/" + dev + "/brightness 2>/dev/null";
+        Quickshell.execDetached(["sh", "-c", sysfsCmd]);
         postActionRefresh.restart();
     }
+
+    property int positionVersion: 0
 
     function updatePositionLocally(idx, newX, newY) {
         var copy = monitors.slice();
@@ -169,6 +175,7 @@ Item {
         m.y = Math.round(newY);
         copy[idx] = m;
         monitors = copy;
+        positionVersion++;
     }
 
     readonly property var selectedMon: (selectedMonitorIdx >= 0 && selectedMonitorIdx < monitors.length) ? monitors[selectedMonitorIdx] : null
@@ -256,8 +263,24 @@ Item {
                             required property int index
                             readonly property bool isSelected: index === monitorTab.selectedMonitorIdx
                             property bool dragging: false
-                            x: canvasBox.offsetX + modelData.x * canvasBox.fitScale
-                            y: canvasBox.offsetY + modelData.y * canvasBox.fitScale
+
+                            // Base position properties
+                            property real posX: canvasBox.offsetX + modelData.x * canvasBox.fitScale
+                            property real posY: canvasBox.offsetY + modelData.y * canvasBox.fitScale
+                            x: posX
+                            y: posY
+
+                            // Update position when positionVersion changes
+                            Connections {
+                                target: monitorTab
+                                function onPositionVersionChanged() {
+                                    screenCard.posX = canvasBox.offsetX + modelData.x * canvasBox.fitScale;
+                                    screenCard.posY = canvasBox.offsetY + modelData.y * canvasBox.fitScale;
+                                    screenCard.x = screenCard.posX;
+                                    screenCard.y = screenCard.posY;
+                                }
+                            }
+
                             width: Math.max(58, modelData.width * canvasBox.fitScale)
                             height: Math.max(38, modelData.height * canvasBox.fitScale)
                             radius: 7
