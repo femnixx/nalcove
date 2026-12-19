@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
 import Quickshell
 import Quickshell.Services.SystemTray
 import Quickshell.DBusMenu
@@ -7,52 +8,50 @@ import Quickshell.DBusMenu
 Item {
     id: root
 
-    implicitWidth: trayPill.visible ? trayPill.implicitWidth : 0
-    implicitHeight: trayPill.visible ? 30 : 0
-    visible: trayRepeater.count > 0
+    property int maxVisible: 5
+    property int itemSize: 28
+    property int spacing: 6
 
-    Rectangle {
-        id: trayPill
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        implicitWidth: trayRow.implicitWidth + 12
-        height: 30
-        radius: 10
-        color: "#131317"
-        border.color: "#222228"
-        border.width: 1
-        visible: trayRepeater.count > 0
+    readonly property int visibleCount: Math.min(maxVisible, SystemTray.items ? SystemTray.items.count : 0)
+    readonly property int hiddenCount: (SystemTray.items && SystemTray.items.count > maxVisible) ? SystemTray.items.count - maxVisible : 0
+    property bool showOverflow: hiddenCount > 0
 
-        RowLayout {
-            id: trayRow
-            anchors.centerIn: parent
-            spacing: 4
+    implicitWidth: (visibleCount * itemSize) + ((visibleCount - 1) * spacing) + (showOverflow ? itemSize + spacing : 0)
+    implicitHeight: itemSize
+    visible: (SystemTray.items && SystemTray.items.count > 0)
 
-            Repeater {
-                id: trayRepeater
-                model: SystemTray.items
+    Row {
+        id: trayRow
+        anchors.fill: parent
+        spacing: root.spacing
 
-                delegate: Rectangle {
-                    id: itemDelegate
-                    required property SystemTrayItem modelData
+        Repeater {
+            model: Math.min(maxVisible, SystemTray.items ? SystemTray.items.count : 0)
+            delegate: Item {
+                width: root.itemSize
+                height: root.itemSize
 
-                    Layout.preferredWidth: 24
-                    Layout.preferredHeight: 24
-                    radius: 7
+                Rectangle {
+                    id: iconRect
+                    anchors.centerIn: parent
+                    width: root.itemSize
+                    height: root.itemSize
+                    radius: width / 2
                     color: hoverHandler.hovered ? "#1E1E26" : "transparent"
+                    border.color: "transparent"
+                    border.width: 0
 
-                    HoverHandler {
-                        id: hoverHandler
-                        cursorShape: Qt.PointingHandCursor
-                    }
+                    property var trayItem: SystemTray.items.get(index)
+
+                    HoverHandler { id: hoverHandler; cursorShape: Qt.PointingHandCursor }
 
                     TapHandler {
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onTapped: (eventPoint, button) => {
-                            if (button === Qt.RightButton && itemDelegate.modelData.hasMenu) {
+                            if (button === Qt.RightButton && iconRect.trayItem.hasMenu) {
                                 menuAnchor.open();
                             } else {
-                                itemDelegate.modelData.activate();
+                                iconRect.trayItem.activate();
                             }
                         }
                     }
@@ -62,7 +61,7 @@ Item {
                         anchors.centerIn: parent
                         width: 16
                         height: 16
-                        source: itemDelegate.modelData.icon || ""
+                        source: iconRect.trayItem.icon || ""
                         fillMode: Image.PreserveAspectFit
                         smooth: true
                     }
@@ -78,10 +77,52 @@ Item {
 
                     QsMenuAnchor {
                         id: menuAnchor
-                        menu: itemDelegate.modelData.menu
-                        anchor.item: itemDelegate
+                        menu: iconRect.trayItem.menu
+                        anchor.item: iconRect
                         anchor.edges: Edges.Bottom
                         anchor.gravity: Edges.Bottom
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            visible: root.showOverflow
+            width: root.itemSize
+            height: root.itemSize
+            radius: root.itemSize / 2
+            color: "#2A2A34"
+            border.color: theme.accent
+            border.width: 1
+
+            HoverHandler { id: ovHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: overflowMenu.open() }
+
+            Text {
+                anchors.centerIn: parent
+                text: "+" + root.hiddenCount
+                color: theme.accent
+                font.pixelSize: 11
+                font.bold: true
+                font.family: theme.uiFont
+            }
+
+            Menu {
+                id: overflowMenu
+                x: parent.x
+                y: parent.y + parent.height + 4
+                transformOrigin: Menu.TopLeft
+                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+                Instantiator {
+                    model: root.hiddenCount
+                    delegate: MenuItem {
+                        text: SystemTray.items.get(root.maxVisible + index).toolTip || ("App " + (root.maxVisible + index + 1))
+                        enabled: true
+                        onTriggered: {
+                            var item = SystemTray.items.get(root.maxVisible + index);
+                            if (item) item.activate();
+                        }
                     }
                 }
             }
