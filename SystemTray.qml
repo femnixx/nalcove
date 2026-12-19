@@ -64,6 +64,8 @@ Item {
                         source: iconRect.trayItem.icon || ""
                         fillMode: Image.PreserveAspectFit
                         smooth: true
+                        asynchronous: true
+                        sourceSize: Qt.size(16, 16)
                     }
 
                     Text {

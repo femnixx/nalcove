@@ -106,7 +106,7 @@ ShellRoot {
         id: mediaPlayerOrderTimer
         interval: 1500
         repeat: true
-        running: true
+        running: shell.notchState === 2
         onTriggered: {
             var list = Mpris.players.values;
             if (!list || list.length === 0) return;
@@ -449,6 +449,7 @@ ShellRoot {
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             smooth: true
+            sourceSize: Qt.size(Screen.width, Screen.height)
             opacity: 0.0
             visible: opacity > 0.01
 
@@ -471,6 +472,7 @@ ShellRoot {
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             smooth: true
+            sourceSize: Qt.size(Screen.width, Screen.height)
             opacity: 0.0
             scale: (prevWallImg && wallFadeAnim && wallFadeAnim.running) ? 1.05 : 1.0
             Behavior on scale { NumberAnimation { duration: 700; easing.type: Easing.OutBack } }

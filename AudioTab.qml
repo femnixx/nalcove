@@ -657,12 +657,13 @@ Item {
                             Rectangle {
                                 Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 7
                                 color: "#24242C"; clip: true
-                                Image {
-                                    id: appIco; anchors.fill: parent; anchors.margins: 2
-                                    source: Quickshell.iconPath(model.iconName, true)
-                                    sourceSize: Qt.size(48, 48); fillMode: Image.PreserveAspectFit
-                                    visible: source.toString() !== "" && status !== Image.Error
-                                }
+                            Image {
+                                id: appIco; anchors.fill: parent; anchors.margins: 2
+                                source: Quickshell.iconPath(model.iconName, true)
+                                sourceSize: Qt.size(48, 48); fillMode: Image.PreserveAspectFit
+                                visible: source.toString() !== "" && status !== Image.Error
+                                asynchronous: true
+                            }
                                 Text { visible: !appIco.visible; anchors.centerIn: parent; text: "\uf001"; color: theme.accent; font.pixelSize: 12; font.family: theme.iconFont }
                             }
                             Row {

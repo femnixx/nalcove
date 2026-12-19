@@ -29,6 +29,8 @@ Rectangle {
         source: currentIcon || ""
         fillMode: Image.PreserveAspectFit
         visible: currentIcon && currentIcon.length > 0
+        asynchronous: true
+        sourceSize: Qt.size(20, 20)
     }
 
     Text {

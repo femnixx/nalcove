@@ -70,7 +70,7 @@ PanelWindow {
     Timer {
         interval: 1200
         repeat: true
-        running: true
+        running: dockWindow.revealed
         triggeredOnStart: true
         onTriggered: winProc.running = true
     }
@@ -87,18 +87,25 @@ PanelWindow {
         }
     }
 
+    // Event-driven Niri window updates (replaces 1200ms polling)
     Process {
         id: winProc
-        running: false
-        command: ["niri", "msg", "-j", "windows"]
+        running: dockWindow.revealed
+        command: ["niri", "msg", "-j", "event-stream"]
         stdout: StdioCollector {
             onStreamFinished: {
-                try {
-                    var parsed = JSON.parse(text);
-                    if (Array.isArray(parsed)) {
-                        dockWindow.runningWindows = parsed;
-                    }
-                } catch (e) {}
+                // event-stream outputs newline-delimited JSON events
+                var lines = text.trim().split("\n");
+                for (var i = 0; i < lines.length; i++) {
+                    try {
+                        var event = JSON.parse(lines[i]);
+                        if (event.Event === "WindowOpened" || event.Event === "WindowClosed" || event.Event === "WindowFocusChanged" || event.Event === "WindowMoved" || event.Event === "WindowResized") {
+                            winProc.running = false;
+                            winProc.running = true;
+                            break;
+                        }
+                    } catch (e) {}
+                }
             }
         }
     }
@@ -238,6 +245,8 @@ PanelWindow {
                                 source: Quickshell.iconPath(modelData.icon, true)
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
+                                asynchronous: true
+                                sourceSize: Qt.size(52, 52)
                             }
 
                             Text {

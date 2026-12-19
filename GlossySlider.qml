@@ -18,7 +18,6 @@ Item {
         y: 9
         color: theme.sliderTrack
         radius: 2
-        layer.enabled: true
     }
 
     Rectangle {
@@ -28,7 +27,6 @@ Item {
         y: track.y
         color: theme.accent
         radius: 2
-        layer.enabled: true
     }
 
     Rectangle {
@@ -39,7 +37,6 @@ Item {
         color: theme.sliderHandle
         x: fill.width - handle.width / 2
         y: track.y - 5
-        layer.enabled: true
     }
 
             MouseArea {

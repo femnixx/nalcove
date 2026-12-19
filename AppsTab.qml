@@ -314,6 +314,7 @@ Item {
                             sourceSize: Qt.size(48, 48)
                             fillMode: Image.PreserveAspectFit
                             visible: source.toString() !== "" && status !== Image.Error
+                            asynchronous: true
                         }
                         Rectangle {
                             visible: !listAppIcon.visible
@@ -386,6 +387,7 @@ Item {
                             source: Quickshell.iconPath(model.icon, true)
                             sourceSize: Qt.size(48, 48)
                             fillMode: Image.PreserveAspectFit
+                            asynchronous: true
                         }
                         Text {
                             width: parent.width

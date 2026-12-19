@@ -124,6 +124,7 @@ Item {
                 cache: false
                 fillMode: Image.PreserveAspectCrop
                 visible: source.toString() !== "" && status !== Image.Error
+                sourceSize: Qt.size(22, 22)
             }
 
             Text {
@@ -236,9 +237,7 @@ Item {
         acceptedDevices: WheelHandler.Mouse
         onWheel: (event) => {
             var delta = event.angleDelta.y > 0 ? "4%+" : "4%-";
-            var p = Qt.createQmlObject('import Quickshell.Io; Process {}', livePill);
-            p.command = ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", delta];
-            p.startDetached();
+            Quickshell.execDetached(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", delta]);
             event.accepted = true;
         }
     }

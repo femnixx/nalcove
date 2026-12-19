@@ -113,7 +113,7 @@ Item {
         id: tickTimer
         interval: 1000
         repeat: true
-        running: timerTab.running
+        running: timerTab.running && timerTab.visible
         onTriggered: {
             if (timerTab.mode === "Stopwatch") {
                 timerTab.elapsedSeconds++;
@@ -222,11 +222,11 @@ Item {
 
                         readonly property real progress: timerTab.smoothProgress
                         readonly property color ringAccent: theme.accent
-                        onProgressChanged: requestPaint()
-                        onRingAccentChanged: requestPaint()
-                        onWidthChanged: requestPaint()
-                        onHeightChanged: requestPaint()
-                        Component.onCompleted: requestPaint()
+                        onProgressChanged: { if (timerTab.visible) requestPaint(); }
+                        onRingAccentChanged: { if (timerTab.visible) requestPaint(); }
+                        onWidthChanged: { if (timerTab.visible) requestPaint(); }
+                        onHeightChanged: { if (timerTab.visible) requestPaint(); }
+                        Component.onCompleted: { if (timerTab.visible) requestPaint(); }
 
                         onPaint: {
                             var ctx = getContext("2d");

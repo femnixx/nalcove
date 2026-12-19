@@ -237,6 +237,7 @@ Scope {
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
                                     visible: source.toString() !== "" && status !== Image.Error
+                                    sourceSize: Qt.size(38, 38)
                                 }
 
                                 Text {

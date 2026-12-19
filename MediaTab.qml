@@ -158,7 +158,7 @@ Item {
         id: posTicker
         interval: 400
         repeat: true
-        running: mediaTab.isPlaying && !posSlider.pressed
+        running: mediaTab.isPlaying && !posSlider.pressed && mediaTab.visible
         onTriggered: {
             if (mediaTab.currentPlayer) {
                 mediaTab.displayPos = mediaTab.currentPlayer.position;
@@ -239,6 +239,7 @@ Item {
                     cache: false
                     fillMode: Image.PreserveAspectCrop
                     visible: source.toString() !== "" && status !== Image.Error
+                    sourceSize: Qt.size(160, 160)
                 }
 
                 Text {

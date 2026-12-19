@@ -59,15 +59,28 @@ Item {
         onTriggered: refreshAll()
     }
 
+    Timer {
+        id: diskPollTimer
+        interval: 30000
+        repeat: true
+        running: systemTab.visible
+        triggeredOnStart: true
+        onTriggered: diskProc.running = true
+    }
+
     onVisibleChanged: {
-        if (visible) refreshAll();
+        if (visible) {
+            refreshAll();
+            diskPollTimer.running = true;
+        } else {
+            diskPollTimer.running = false;
+        }
     }
 
     function refreshAll() {
         cpuProc.running = true;
         memProc.running = true;
         netProc.running = true;
-        diskProc.running = true;
     }
 
     Process {
@@ -96,7 +109,7 @@ Item {
                         systemTab.cpuIdlePct = Math.max(0, Math.round(100 * idleDelta / totalDelta));
                         systemTab.cpuHistory = systemTab.pushHistory(systemTab.cpuHistory, pct);
                         systemTab.cpuError = false;
-                        cpuGraph.requestPaint();
+                        if (systemTab.visible) cpuGraph.requestPaint();
                     }
                     systemTab._prevTotal = total;
                     systemTab._prevIdle = idle;
@@ -129,7 +142,7 @@ Item {
                         systemTab.memTotalStr = systemTab.formatBytes(memTotal);
                         systemTab.memHistory = systemTab.pushHistory(systemTab.memHistory, pct);
                         systemTab.memError = false;
-                        memGraph.requestPaint();
+                        if (systemTab.visible) memGraph.requestPaint();
                     } else {
                         systemTab.memError = true;
                     }
@@ -178,7 +191,7 @@ Item {
                     systemTab.netIface = bestIface;
                     systemTab.netTotalBytes = bestRx + bestTx;
                     systemTab.netError = false;
-                    netGraph.requestPaint();
+                    if (systemTab.visible) netGraph.requestPaint();
                 } else {
                     systemTab.netError = true;
                 }

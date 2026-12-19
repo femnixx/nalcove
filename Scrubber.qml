@@ -16,7 +16,6 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         color: theme.sliderTrack
         radius: 2
-        layer.enabled: true
     }
 
     Rectangle {
@@ -26,7 +25,6 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         color: theme.accent
         radius: 2
-        layer.enabled: true
     }
 
     Rectangle {
@@ -37,7 +35,6 @@ Item {
         color: theme.sliderHandle
         x: fill.width - handle.width / 2
         anchors.verticalCenter: parent.verticalCenter
-        layer.enabled: true
     }
 
             MouseArea {

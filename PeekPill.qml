@@ -188,6 +188,7 @@ Item {
                             cache: false
                             fillMode: Image.PreserveAspectCrop
                             visible: source.toString() !== "" && status !== Image.Error
+                            sourceSize: Qt.size(82, 82)
                         }
 
                         Text {

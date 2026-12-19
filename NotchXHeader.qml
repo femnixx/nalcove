@@ -35,33 +35,21 @@ Item {
     }
 
     // Reliable sysfs fallback so battery % ALWAYS shows even if UPower.displayDevice.isLaptopBattery is false
+    // Also reads AC online status in the same call
     Process {
         id: sysBatProc
         running: true
-        command: ["sh", "-c", "for d in /sys/class/power_supply/BAT*; do [ -f \"$d/capacity\" ] && printf '%s|%s\\n' \"$(cat \"$d/capacity\")\" \"$(cat \"$d/status\")\" && break; done"]
+        command: ["sh", "-c", "for d in /sys/class/power_supply/BAT*; do [ -f \"$d/capacity\" ] && cap=\"$(cat \"$d/capacity\")\" && stat=\"$(cat \"$d/status\")\" && printf '%s|%s|' \"$cap\" \"$stat\" && break; done; for f in /sys/class/power_supply/AC*/online /sys/class/power_supply/ACAD/online; do [ -f \"$f\" ] && cat \"$f\" && break; done; echo 0"]
         stdout: StdioCollector {
             onStreamFinished: {
                 var parts = text.trim().split("|");
-                if (parts.length >= 1 && parts[0] !== "") {
-                    var val = parseInt(parts[0], 10);
-                    if (!isNaN(val)) notchHeader.sysBatPct = val;
-                    if (parts.length >= 2) {
-                        notchHeader.sysBatCharging = (parts[1].trim() === "Charging");
-                    }
+                if (parts.length >= 2) {
+                    var cap = parseInt(parts[0], 10);
+                    if (!isNaN(cap)) notchHeader.sysBatPct = cap;
+                    notchHeader.sysBatCharging = (parts[1].trim() === "Charging");
+                    var ac = parseInt(parts[2], 10);
+                    if (!isNaN(ac)) notchHeader.sysAcOnline = (ac === 1);
                 }
-            }
-        }
-    }
-
-    // AC online detection so the pill turns green whenever on AC (e.g. held at charge limit)
-    Process {
-        id: acProc
-        running: true
-        command: ["sh", "-c", "for f in /sys/class/power_supply/AC*/online /sys/class/power_supply/ACAD/online; do [ -f \"$f\" ] && cat \"$f\" && break; done; echo 0"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var v = parseInt(text.trim(), 10);
-                if (!isNaN(v)) notchHeader.sysAcOnline = (v === 1);
             }
         }
     }
@@ -70,12 +58,10 @@ Item {
         id: batRefreshTimer
         interval: 5000
         repeat: true
-        running: true
+        running: shell.notchState === 2
         onTriggered: {
             sysBatProc.running = false;
             sysBatProc.running = true;
-            acProc.running = false;
-            acProc.running = true;
         }
     }
 
