@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 
 Item {
     id: monitorTab
@@ -713,6 +714,101 @@ Item {
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: if (mon) monitorTab.runNiriOutput([mon.name, "position", "set", posXInput.text, posYInput.text]) }
                         Text { anchors.centerIn: parent; text: "Apply"; color: "#050505"; font.pixelSize: 10; font.bold: true; font.family: theme.uiFont }
+                }
+            }
+        }
+    }
+}
+    // ============================================================
+    // ON-SCREEN CORNER IDENTIFICATION OSD (Shown while MonitorTab is open)
+    // ============================================================
+    Variants {
+        model: Quickshell.screens
+
+        PanelWindow {
+            id: idOverlay
+            required property var modelData
+            screen: modelData
+
+            visible: monitorTab.visible
+            anchors.bottom: true
+            anchors.left: true
+            margins.bottom: 24
+            margins.left: 24
+
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.namespace: "notch-monitor-id"
+            exclusionMode: ExclusionMode.Ignore
+            color: "transparent"
+
+            implicitWidth: idPill.width + 8
+            implicitHeight: idPill.height + 8
+
+            // Click-through so it never blocks desktop interaction
+            mask: Region {}
+
+            readonly property var matchedMon: {
+                var sName = modelData ? modelData.name : "";
+                for (var i = 0; i < monitorTab.monitors.length; i++) {
+                    if (monitorTab.monitors[i].name === sName) {
+                        return { data: monitorTab.monitors[i], index: i };
+                    }
+                }
+                return null;
+            }
+
+            readonly property bool isSelected: matchedMon !== null && matchedMon.index === monitorTab.selectedMonitorIdx
+
+            Rectangle {
+                id: idPill
+                anchors.centerIn: parent
+                width: idRow.implicitWidth + 24
+                height: 44
+                radius: 13
+                color: "#E8131317"
+                border.color: idOverlay.isSelected ? theme.accent : "#2E2E3A"
+                border.width: idOverlay.isSelected ? 2 : 1
+
+                RowLayout {
+                    id: idRow
+                    anchors.centerIn: parent
+                    spacing: 10
+
+                    // Monitor Number Badge (1, 2, 3...)
+                    Rectangle {
+                        width: 26
+                        height: 26
+                        radius: 8
+                        color: idOverlay.isSelected ? theme.accent : "#24242E"
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: idOverlay.matchedMon ? String(idOverlay.matchedMon.index + 1) : "?"
+                            color: idOverlay.isSelected ? "#050505" : theme.text
+                            font.pixelSize: 13
+                            font.bold: true
+                            font.family: theme.uiFont
+                        }
+                    }
+
+                    // Connector Name + Resolution
+                    Column {
+                        spacing: 1
+                        Text {
+                            text: idOverlay.modelData ? idOverlay.modelData.name : "Unknown"
+                            color: idOverlay.isSelected ? theme.accent : theme.text
+                            font.pixelSize: 12
+                            font.bold: true
+                            font.family: theme.uiFont
+                        }
+                        Text {
+                            text: idOverlay.matchedMon
+                                  ? (idOverlay.matchedMon.data.width + "×" + idOverlay.matchedMon.data.height + " · " + idOverlay.matchedMon.data.scale + "×")
+                                  : ""
+                            color: theme.textMuted
+                            font.pixelSize: 9
+                            font.family: theme.uiFont
+                        }
                     }
                 }
             }
