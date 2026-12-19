@@ -166,218 +166,222 @@ Item {
         anchors.leftMargin: 16; anchors.rightMargin: 16; anchors.topMargin: 8; anchors.bottomMargin: 12
         spacing: 14
 
-        // LEFT COLUMN: Mode Pills + Progress Ring + Vertically Centered Transport Controls
-        ColumnLayout {
+        // LEFT COLUMN: Centered Mode Pills + Progress Ring + Transport Controls
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 6
 
-            // 5 Clean Mode Pills
-            Row {
-                Layout.alignment: Qt.AlignHCenter
-                spacing: 6
+            ColumnLayout {
+                anchors.centerIn: parent
+                spacing: 8
 
-                Repeater {
-                    model: ["Focus", "Short", "Long", "Custom", "Stopwatch"]
-                    Rectangle {
-                        readonly property bool active: timerTab.mode === modelData
-                        width: mTxt.implicitWidth + 18
-                        height: 26
-                        radius: 13
-                        color: active ? "#E7E7EC" : "#18181D"
-                        border.color: active ? "#F2F2F5" : "#2C2C33"
-                        border.width: 1
+                // 5 Clean Mode Pills
+                Row {
+                    id: modeRow
+                    Layout.alignment: Qt.AlignHCenter
+                    spacing: 6
 
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: timerTab.selectMode(modelData) }
+                    Repeater {
+                        model: ["Focus", "Short", "Long", "Custom", "Stopwatch"]
+                        Rectangle {
+                            readonly property bool active: timerTab.mode === modelData
+                            width: mTxt.implicitWidth + 18
+                            height: 26
+                            radius: 13
+                            color: active ? "#E7E7EC" : "#18181D"
+                            border.color: active ? "#F2F2F5" : "#2C2C33"
+                            border.width: 1
+
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: timerTab.selectMode(modelData) }
+
+                            Text {
+                                id: mTxt
+                                anchors.centerIn: parent
+                                text: modelData
+                                color: active ? "#111114" : theme.textMuted
+                                font.pixelSize: 11
+                                font.bold: active
+                                font.family: theme.uiFont
+                            }
+                        }
+                    }
+                }
+
+                // Center Circular Progress Ring (Canvas renders reliably on Wayland)
+                Item {
+                    Layout.alignment: Qt.AlignHCenter
+                    readonly property int ringSize: (timerTab.mode === "Custom" && !timerTab.running) ? 126 : 146
+                    width: ringSize
+                    height: ringSize
+
+                    Canvas {
+                        id: ringCanvas
+                        anchors.fill: parent
+                        antialiasing: true
+
+                        readonly property real progress: timerTab.smoothProgress
+                        readonly property color ringAccent: theme.accent
+                        onProgressChanged: requestPaint()
+                        onRingAccentChanged: requestPaint()
+                        onWidthChanged: requestPaint()
+                        onHeightChanged: requestPaint()
+                        Component.onCompleted: requestPaint()
+
+                        onPaint: {
+                            var ctx = getContext("2d");
+                            ctx.clearRect(0, 0, width, height);
+
+                            var cx = width / 2;
+                            var cy = height / 2;
+                            var radius = (Math.min(width, height) / 2) - 8;
+                            var start = -Math.PI / 2;
+
+                            // Background Track
+                            ctx.beginPath();
+                            ctx.arc(cx, cy, radius, 0, Math.PI * 2, false);
+                            ctx.strokeStyle = "#26262E";
+                            ctx.lineWidth = 6;
+                            ctx.lineCap = "round";
+                            ctx.stroke();
+
+                            // Active Progress Arc
+                            if (progress > 0.001) {
+                                ctx.beginPath();
+                                ctx.arc(cx, cy, radius, start, start + (Math.PI * 2 * progress), false);
+                                ctx.strokeStyle = ringAccent;
+                                ctx.lineWidth = 6;
+                                ctx.lineCap = "round";
+                                ctx.stroke();
+                            }
+                        }
+                    }
+
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 2
 
                         Text {
-                            id: mTxt
-                            anchors.centerIn: parent
-                            text: modelData
-                            color: active ? "#111114" : theme.textMuted
-                            font.pixelSize: 11
-                            font.bold: active
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: timerTab.mode === "Stopwatch"
+                                  ? timerTab.formatClock(timerTab.elapsedSeconds)
+                                  : timerTab.formatClock(timerTab.remainingSeconds)
+                            color: theme.text
+                            font.pixelSize: (timerTab.mode === "Custom" && !timerTab.running) ? 24 : 28
+                            font.bold: true
+                            font.family: theme.uiFont
+                            font.features: ({ "tnum": 1 })
+                        }
+
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: timerTab.mode + " · " + (timerTab.running ? "running" : "paused")
+                            color: theme.textMuted
+                            font.pixelSize: 10
                             font.family: theme.uiFont
                         }
                     }
                 }
-            }
 
-            // Center Circular Progress Ring (Canvas renders reliably on Wayland)
-            Item {
-                Layout.alignment: Qt.AlignHCenter
-                readonly property int ringSize: (timerTab.mode === "Custom" && !timerTab.running) ? 126 : 146
-                width: ringSize
-                height: ringSize
-
-                Canvas {
-                    id: ringCanvas
-                    anchors.fill: parent
-                    antialiasing: true
-
-                    readonly property real progress: timerTab.smoothProgress
-                    readonly property color ringAccent: theme.accent
-                    onProgressChanged: requestPaint()
-                    onRingAccentChanged: requestPaint()
-                    onWidthChanged: requestPaint()
-                    onHeightChanged: requestPaint()
-                    Component.onCompleted: requestPaint()
-
-                    onPaint: {
-                        var ctx = getContext("2d");
-                        ctx.clearRect(0, 0, width, height);
-
-                        var cx = width / 2;
-                        var cy = height / 2;
-                        var radius = (Math.min(width, height) / 2) - 8;
-                        var start = -Math.PI / 2;
-
-                        // Background Track
-                        ctx.beginPath();
-                        ctx.arc(cx, cy, radius, 0, Math.PI * 2, false);
-                        ctx.strokeStyle = "#26262E";
-                        ctx.lineWidth = 6;
-                        ctx.lineCap = "round";
-                        ctx.stroke();
-
-                        // Active Progress Arc
-                        if (progress > 0.001) {
-                            ctx.beginPath();
-                            ctx.arc(cx, cy, radius, start, start + (Math.PI * 2 * progress), false);
-                            ctx.strokeStyle = ringAccent;
-                            ctx.lineWidth = 6;
-                            ctx.lineCap = "round";
-                            ctx.stroke();
+                // Compact Scroll/Click Custom Duration Bar (Shown only in Custom mode when paused)
+                Row {
+                    visible: timerTab.mode === "Custom" && !timerTab.running
+                    Layout.alignment: Qt.AlignHCenter
+                    spacing: 6
+                    Repeater {
+                        model: [
+                            { unit: "h", step: 1,  max: 23, getVal: function() { return timerTab.customHours; },   setVal: function(v) { timerTab.customHours = v; } },
+                            { unit: "m", step: 5,  max: 59, getVal: function() { return timerTab.customMinutes; }, setVal: function(v) { timerTab.customMinutes = v; } },
+                            { unit: "s", step: 15, max: 59, getVal: function() { return timerTab.customSeconds; }, setVal: function(v) { timerTab.customSeconds = v; } }
+                        ]
+                        Rectangle {
+                            width: 76; height: 24; radius: 8
+                            color: "#18181E"; border.color: "#2A2A34"; border.width: 1
+                            WheelHandler {
+                                onWheel: (ev) => {
+                                    var dir = ev.angleDelta.y > 0 ? 1 : -1;
+                                    var next = (modelData.getVal() + dir + (modelData.max + 1)) % (modelData.max + 1);
+                                    modelData.setVal(next);
+                                    timerTab.applyCustomDuration();
+                                    ev.accepted = true;
+                                }
+                            }
+                            RowLayout {
+                                anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6; spacing: 2
+                                Text {
+                                    text: "−"; color: theme.textMuted; font.pixelSize: 11; font.bold: true
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        onTapped: {
+                                            var next = (modelData.getVal() - modelData.step + (modelData.max + 1)) % (modelData.max + 1);
+                                            modelData.setVal(next);
+                                            timerTab.applyCustomDuration();
+                                        }
+                                    }
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: (modelData.getVal() < 10 ? "0" : "") + modelData.getVal() + modelData.unit
+                                    color: theme.accent
+                                    font.pixelSize: 11; font.bold: true; font.family: theme.uiFont
+                                }
+                                Text {
+                                    text: "+"; color: theme.textMuted; font.pixelSize: 11; font.bold: true
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        onTapped: {
+                                            var next = (modelData.getVal() + modelData.step) % (modelData.max + 1);
+                                            modelData.setVal(next);
+                                            timerTab.applyCustomDuration();
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
-                Column {
-                    anchors.centerIn: parent
-                    spacing: 2
-
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: timerTab.mode === "Stopwatch"
-                              ? timerTab.formatClock(timerTab.elapsedSeconds)
-                              : timerTab.formatClock(timerTab.remainingSeconds)
-                        color: theme.text
-                        font.pixelSize: (timerTab.mode === "Custom" && !timerTab.running) ? 24 : 28
-                        font.bold: true
-                        font.family: theme.uiFont
-                        font.features: ({ "tnum": 1 })
-                    }
-
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: timerTab.mode + " · " + (timerTab.running ? "running" : "paused")
-                        color: theme.textMuted
-                        font.pixelSize: 10
-                        font.family: theme.uiFont
-                    }
-                }
-            }
-
-            // Compact Scroll/Click Custom Duration Bar (Shown only in Custom mode when paused)
-            Row {
-                visible: timerTab.mode === "Custom" && !timerTab.running
-                Layout.alignment: Qt.AlignHCenter
-                spacing: 6
-                Repeater {
-                    model: [
-                        { unit: "h", step: 1,  max: 23, getVal: function() { return timerTab.customHours; },   setVal: function(v) { timerTab.customHours = v; } },
-                        { unit: "m", step: 5,  max: 59, getVal: function() { return timerTab.customMinutes; }, setVal: function(v) { timerTab.customMinutes = v; } },
-                        { unit: "s", step: 15, max: 59, getVal: function() { return timerTab.customSeconds; }, setVal: function(v) { timerTab.customSeconds = v; } }
-                    ]
+                // Vertically Centered Transport Buttons
+                Row {
+                    Layout.alignment: Qt.AlignHCenter
+                    spacing: 20
                     Rectangle {
-                        width: 76; height: 24; radius: 8
-                        color: "#18181E"; border.color: "#2A2A34"; border.width: 1
-                        WheelHandler {
-                            onWheel: (ev) => {
-                                var dir = ev.angleDelta.y > 0 ? 1 : -1;
-                                var next = (modelData.getVal() + dir + (modelData.max + 1)) % (modelData.max + 1);
-                                modelData.setVal(next);
-                                timerTab.applyCustomDuration();
-                                ev.accepted = true;
-                            }
-                        }
-                        RowLayout {
-                            anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6; spacing: 2
-                            Text {
-                                text: "−"; color: theme.textMuted; font.pixelSize: 11; font.bold: true
-                                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
-                                    onTapped: {
-                                        var next = (modelData.getVal() - modelData.step + (modelData.max + 1)) % (modelData.max + 1);
-                                        modelData.setVal(next);
-                                        timerTab.applyCustomDuration();
-                                    }
-                                }
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                horizontalAlignment: Text.AlignHCenter
-                                text: (modelData.getVal() < 10 ? "0" : "") + modelData.getVal() + modelData.unit
-                                color: theme.accent
-                                font.pixelSize: 11; font.bold: true; font.family: theme.uiFont
-                            }
-                            Text {
-                                text: "+"; color: theme.textMuted; font.pixelSize: 11; font.bold: true
-                                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
-                                    onTapped: {
-                                        var next = (modelData.getVal() + modelData.step) % (modelData.max + 1);
-                                        modelData.setVal(next);
-                                        timerTab.applyCustomDuration();
-                                    }
-                                }
-                            }
+                        width: 32; height: 32; radius: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: rstHov.hovered ? "#22222A" : "transparent"
+                        HoverHandler { id: rstHov; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: timerTab.resetTimer() }
+                        Text { anchors.centerIn: parent; text: "\uf021"; color: theme.textMuted; font.pixelSize: 13; font.family: theme.iconFont }
+                    }
+                    Rectangle {
+                        width: 42; height: 42; radius: 21
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: timerTab.running ? theme.accent : (playHov.hovered ? "#34343E" : "#26262E")
+                        border.color: timerTab.running ? theme.accent : "#383844"
+                        border.width: 1
+                        HoverHandler { id: playHov; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: timerTab.running = !timerTab.running }
+                        Text {
+                            anchors.centerIn: parent
+                            anchors.horizontalCenterOffset: timerTab.running ? 0 : 1
+                            text: timerTab.running ? "\uf04c" : "\uf04b"
+                            color: timerTab.running ? "#050505" : theme.text
+                            font.pixelSize: 16
+                            font.family: theme.iconFont
                         }
                     }
-                }
-            }
-
-            // Vertically Centered Transport Buttons
-            Row {
-                Layout.alignment: Qt.AlignHCenter
-                spacing: 20
-                Rectangle {
-                    width: 32; height: 32; radius: 16
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: rstHov.hovered ? "#22222A" : "transparent"
-                    HoverHandler { id: rstHov; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: timerTab.resetTimer() }
-                    Text { anchors.centerIn: parent; text: "\uf021"; color: theme.textMuted; font.pixelSize: 13; font.family: theme.iconFont }
-                }
-                Rectangle {
-                    width: 42; height: 42; radius: 21
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: timerTab.running ? theme.accent : (playHov.hovered ? "#34343E" : "#26262E")
-                    border.color: timerTab.running ? theme.accent : "#383844"
-                    border.width: 1
-                    HoverHandler { id: playHov; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: timerTab.running = !timerTab.running }
-                    Text {
-                        anchors.centerIn: parent
-                        anchors.horizontalCenterOffset: timerTab.running ? 0 : 1
-                        text: timerTab.running ? "\uf04c" : "\uf04b"
-                        color: timerTab.running ? "#050505" : theme.text
-                        font.pixelSize: 16
-                        font.family: theme.iconFont
+                    Rectangle {
+                        width: 32; height: 32; radius: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: skpHov.hovered ? "#22222A" : "transparent"
+                        HoverHandler { id: skpHov; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: timerTab.completeSession() }
+                        Text { anchors.centerIn: parent; text: "\uf051"; color: theme.textMuted; font.pixelSize: 13; font.family: theme.iconFont }
                     }
-                }
-                Rectangle {
-                    width: 32; height: 32; radius: 16
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: skpHov.hovered ? "#22222A" : "transparent"
-                    HoverHandler { id: skpHov; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: timerTab.completeSession() }
-                    Text { anchors.centerIn: parent; text: "\uf051"; color: theme.textMuted; font.pixelSize: 13; font.family: theme.iconFont }
                 }
             }
         }
-
         // RIGHT COLUMN: Interactive 7-Day Focus Analytics & Goal Card
         Rectangle {
             Layout.preferredWidth: 320
