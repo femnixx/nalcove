@@ -449,7 +449,7 @@ ShellRoot {
         return false;
     }
 
-    readonly property string autoTab: "Notes"
+    readonly property string autoTab: "Monitor"
 
     // Native Noctalia-Style Background Layer with Smooth Animated Transition
     WlrLayershell {
@@ -864,22 +864,45 @@ ShellRoot {
                            : shell.currentTab === "Notes"     ? notesComp
                            : shell.currentTab === "Calendar"  ? calendarComp
                            : shell.currentTab === "Clipboard" ? clipboardComp
-                            : shell.currentTab === "Audio"     ? audioComp
-                            : shell.currentTab === "Timer"     ? timerComp
-                            : shell.currentTab === "Network"   ? connectComp
-                            : shell.currentTab === "Power"     ? powerComp
-                            : shell.currentTab === "Bluetooth" ? bluetoothComp
-                            : shell.currentTab === "Notifs"    ? notifsComp
-                            : shell.currentTab === "Apps"      ? appsComp
-                            : shell.currentTab === "Wallpaper" ? wallpaperComp
-                            : shell.currentTab === "Weather"   ? weatherComp
+                           : shell.currentTab === "Audio"     ? audioComp
+                           : shell.currentTab === "Timer"     ? timerComp
+                           : shell.currentTab === "Network"   ? connectComp
+                           : shell.currentTab === "Power"     ? powerComp
+                           : shell.currentTab === "Bluetooth" ? bluetoothComp
+                           : shell.currentTab === "Notifs"    ? notifsComp
+                           : shell.currentTab === "Apps"      ? appsComp
+                           : shell.currentTab === "Wallpaper" ? wallpaperComp
+                           : shell.currentTab === "Weather"   ? weatherComp
                             : shell.currentTab === "System"    ? systemComp
-                            : shell.currentTab === "Monitor"   ? monitorComp
-                            : homeComp
-            }
+                           : homeComp
+             }
+
+             // MonitorTab - lazy loaded only when the Monitor tab is selected
+             Loader {
+                 id: monitorLoader
+                 anchors.top: header.bottom
+                 anchors.left: parent.left
+                 anchors.right: parent.right
+                 anchors.bottom: parent.bottom
+                 visible: shell.notchState === 2 && shell.currentTab === "Monitor"
+                 active: shell.notchState === 2 && shell.currentTab === "Monitor"
+                 source: "MonitorTab.qml"
+             }
+
+             // SettingsTab - lazy loaded only when the Settings tab is selected
+             Loader {
+                 id: settingsLoader
+                 anchors.top: header.bottom
+                 anchors.left: parent.left
+                 anchors.right: parent.right
+                 anchors.bottom: parent.bottom
+                 visible: shell.notchState === 2 && shell.currentTab === "Settings"
+                 active: shell.notchState === 2 && shell.currentTab === "Settings"
+                 source: "SettingsTab.qml"
+             }
 
 
-            Keys.onPressed: (event) => {
+             Keys.onPressed: (event) => {
                 if (event.key === Qt.Key_Escape && shell.notchState === 2) {
                     shell.collapse();
                     event.accepted = true;
@@ -1006,14 +1029,6 @@ ShellRoot {
     Component {
         id: systemComp
         SystemTab { width: tabLoader.width; height: tabLoader.height }
-    }
-    Component {
-        id: monitorComp
-        MonitorTab { width: tabLoader.width; height: tabLoader.height }
-    }
-    Component {
-        id: settingsComp
-        SettingsTab { width: tabLoader.width; height: tabLoader.height }
     }
 
     LockScreen {

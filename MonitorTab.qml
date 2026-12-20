@@ -13,12 +13,13 @@ Item {
 
     property var monitors: []
     property string selectedMonitorName: ""
-    property string primaryMonitorName: ""
     property bool refreshing: false
+    property bool isSaving: false
     property var brightnessMap: ({})
+    property var configMonitorMap: ({})
+    property var liveOutputMap: ({})
     property int positionVersion: 0
 
-    // Selection is tracked by output NAME so refreshes (position changes, loop/refresh, reorder) never desync it to a different monitor.
     readonly property int selectedMonitorIdx: {
         for (var i = 0; i < monitors.length; i++) {
             if (monitors[i].name === selectedMonitorName) return i;
@@ -27,9 +28,224 @@ Item {
     }
     readonly property var selectedMon: (selectedMonitorIdx >= 0 && selectedMonitorIdx < monitors.length) ? monitors[selectedMonitorIdx] : null
     readonly property string configKdlPath: Quickshell.env("HOME") + "/.config/niri/config.kdl"
+    property string configKdlText: ""
+    property int lastSaveDoneMs: -100000
+    property var lastSavedPositions: ({})
+
+    // ---- DEBUG LOGGING: gated behind dbgEnabled (off by default) ----
+    readonly property bool dbgEnabled: false
+    property int dbgSeq: 0
+    readonly property string dbgLogPath: "/tmp/mt_debug.log"
+    function dbg(tag, msg) {
+        if (!monitorTab.dbgEnabled) return;
+        var seq = ++dbgSeq;
+        var line = "[MT-DBG " + seq + "] " + tag + " :: " + (typeof msg === "string" ? msg : JSON.stringify(msg));
+        console.log(line);
+        var b64 = toBase64Utf8(line);
+        Quickshell.execDetached(["sh", "-c", 'printf "%s" "$1" | base64 -d >> "$2"; printf "\\n" >> "$2"', "mt-dbg", b64, dbgLogPath]);
+    }
+    function fmtMon(m) {
+        if (!m) return "null";
+        return "{" + m.name + "@" + m.x + "," + m.y + " " + m.width + "x" + m.height + " scale" + m.scale + " t:" + m.transform + " off:" + !m.enabled + "}";
+    }
+    function fmtMonList() {
+        var parts = [];
+        for (var i = 0; i < monitors.length; i++) parts.push("[" + i + "]=" + fmtMon(monitors[i]));
+        return parts.join(" ");
+    }
+
+    function toBase64Utf8(str) {
+        var utf8 = unescape(encodeURIComponent(str));
+        var bytes = new Uint8Array(utf8.length);
+        for (var i = 0; i < utf8.length; i++) {
+            bytes[i] = utf8.charCodeAt(i);
+        }
+        return Qt.btoa(bytes.buffer);
+    }
+
+    // ---- CONFIG.KDL AS HARD SOURCE OF TRUTH ----
+    // Parse config.kdl output blocks into a name-keyed map. config.kdl wins for
+    // position/scale/transform/mode/enabled; niri live output only supplements
+    // (make/model/modes/brightness/actual state).
+    function parseConfigKdl(text) {
+        var map = {};
+        if (!text) return map;
+        var blockRe = /output\s+"([^"]+)"\s*\{([^}]*)\}/g;
+        var match;
+        while ((match = blockRe.exec(text)) !== null) {
+            var name = match[1];
+            var body = match[2];
+            var entry = { name: name, enabled: true, x: 0, y: 0, scale: 1.0, transform: "Normal", width: 0, height: 0, currentModeArg: "", currentModeLabel: "" };
+            var lines = body.split("\n");
+            for (var l = 0; l < lines.length; l++) {
+                var line = lines[l].trim();
+                if (line === "off") { entry.enabled = false; continue; }
+                var m;
+                if ((m = /^mode\s+"([^"]+)"\s*$/.exec(line))) {
+                    entry.currentModeArg = m[1];
+                    entry.currentModeLabel = m[1];
+                    var dims = /^(\d+)x(\d+)/.exec(m[1]);
+                    if (dims) { entry.width = parseInt(dims[1], 10); entry.height = parseInt(dims[2], 10); }
+                } else if ((m = /^scale\s+([0-9.]+)\s*$/.exec(line))) {
+                    entry.scale = parseFloat(m[1]);
+                } else if ((m = /^transform\s+"([^"]+)"\s*$/.exec(line))) {
+                    entry.transform = m[1];
+                } else if ((m = /^position\s+x=(-?\d+)\s+y=(-?\d+)\s*$/.exec(line))) {
+                    entry.x = parseInt(m[1], 10);
+                    entry.y = parseInt(m[2], 10);
+                }
+            }
+            map[name] = entry;
+        }
+        return map;
+    }
+
+    function matchBrightness(o) {
+        if (!o.name) return { dev: "", pct: -1 };
+        var bKeys = Object.keys(monitorTab.brightnessMap);
+        var key = (o.name || "").toLowerCase().replace(/[^a-z0-9]/gi, "");
+        for (var b = 0; b < bKeys.length; b++) {
+            var dev = bKeys[b];
+            var dkey = dev.toLowerCase().replace(/[^a-z0-9]/gi, "");
+            if (dkey.indexOf(key) !== -1 || key.indexOf(dkey) !== -1 || bKeys.length === 1) {
+                return monitorTab.brightnessMap[dev];
+            }
+        }
+        return { dev: "", pct: -1 };
+    }
+
+    // Merge config.kdl (source of truth) with niri live output. config fields
+    // (x, y, scale, transform, mode, enabled) are never overwritten by live niri.
+    function rebuildMonitors() {
+        var cKeys = Object.keys(monitorTab.configMonitorMap);
+        var lKeys = Object.keys(monitorTab.liveOutputMap);
+        // Stable order: config monitors first (preserving config order), then live-only.
+        var ordered = cKeys.slice();
+        for (var i = 0; i < lKeys.length; i++) if (ordered.indexOf(lKeys[i]) < 0) ordered.push(lKeys[i]);
+        var next = [];
+        for (var i = 0; i < ordered.length; i++) {
+            var nm = ordered[i];
+            var cfg = monitorTab.configMonitorMap[nm] || {};
+            var live = monitorTab.liveOutputMap[nm] || {};
+            var bInfo = matchBrightness(live);
+            var enabled = cfg.enabled !== undefined ? cfg.enabled : (live.enabled !== undefined ? live.enabled : true);
+            // LOGICAL width/height for the canvas & snapping. niri reports logical
+            // size in `logical` (already divided by scale), but config.kdl stores
+            // the PHYSICAL mode resolution + scale. Compute logical = physical/scale,
+            // swapping W/H for 90/270 rotations.
+            var scale = cfg.scale !== undefined ? cfg.scale : (live.scale !== undefined ? live.scale : 1.0);
+            var transform = cfg.transform !== undefined ? cfg.transform : (live.transform || "Normal");
+            var logW, logH;
+            if (live.width && live.height) {
+                // Prefer niri's own authoritative logical size (already divided by
+                // scale AND rotation-adjusted). Rounding these exactly matches what
+                // niri lays out, so snapping lands on true edges (no 1px voids).
+                logW = live.width;
+                logH = live.height;
+            } else if (cfg.width) {
+                // No live data: derive logical from config.kdl PHYSICAL mode + scale.
+                var rawW = cfg.width;
+                var rawH = cfg.height;
+                var lt = String(transform).toLowerCase();
+                var isRot = (lt === "90" || lt === "270" || lt === "flipped90" || lt === "flipped270");
+                if (isRot) { var t = rawW; rawW = rawH; rawH = t; }
+                logW = Math.round(rawW / scale);
+                logH = Math.round(rawH / scale);
+            } else {
+                logW = 1920;
+                logH = 1080;
+            }
+            next.push({
+                name: nm,
+                make: live.make || "",
+                modelName: live.modelName || "",
+                serial: live.serial || "",
+                enabled: enabled,
+                x: cfg.x !== undefined ? cfg.x : (live.x !== undefined ? live.x : 0),
+                y: cfg.y !== undefined ? cfg.y : (live.y !== undefined ? live.y : 0),
+                width: logW,
+                height: logH,
+                scale: scale,
+                transform: transform,
+                currentModeArg: cfg.currentModeArg || live.currentModeArg || "",
+                currentModeLabel: cfg.currentModeLabel || live.currentModeLabel || "",
+                modes: live.modes || [],
+                brightnessDev: bInfo.dev || "",
+                brightness: bInfo.pct !== undefined ? bInfo.pct : -1
+            });
+        }
+        monitorTab.monitors = next;
+        monitorTab.positionVersion++;
+        // Reselect if the previously selected monitor disappeared.
+        if (monitorTab.selectedMonitorName !== "") {
+            var still = false;
+            for (var s = 0; s < next.length; s++) if (next[s].name === monitorTab.selectedMonitorName) { still = true; break; }
+            if (!still && next.length > 0) monitorTab.selectedMonitorName = next[0].name;
+        } else if (next.length > 0) {
+            monitorTab.selectedMonitorName = next[0].name;
+        }
+        dbg("rebuild", "monitors rebuilt from config.kdl source of truth | " + monitorTab.fmtMonList());
+    }
+
+    // Keep draggable displays inside a sane bounding region around the current
+    // layout (cluster extent plus one largest monitor of margin) so they cannot
+    // be dragged off to infinity.
+    function clampToLayoutBounds(x, y, w, h) {
+        var minX = 999999, minY = 999999, maxX = -999999, maxY = -999999;
+        var maxW = 0, maxH = 0;
+        for (var i = 0; i < monitorTab.monitors.length; i++) {
+            var m = monitorTab.monitors[i];
+            minX = Math.min(minX, m.x); minY = Math.min(minY, m.y);
+            maxX = Math.max(maxX, m.x + m.width); maxY = Math.max(maxY, m.y + m.height);
+            maxW = Math.max(maxW, m.width); maxH = Math.max(maxH, m.height);
+        }
+        if (minX === 999999) return { x: x, y: y };
+        var padW = maxW || 1920, padH = maxH || 1080;
+        return {
+            x: Math.min(Math.max(x, minX - padW), maxX),
+            y: Math.min(Math.max(y, minY - padH), maxY)
+        };
+    }
+
+    // Remove `include "monitor.kdl"` when the referenced generated file is absent,
+    // so config.kdl stays a loadable, self-contained source of truth (nwg-displays
+    // may leave a dangling include behind). Outputs are managed inline here, so a
+    // dangling monitor.kdl include must go. Other includes are left untouched.
+    function stripDanglingIncludes(text) {
+        if (monitorTab.monitorKdlExists === false) {
+            var re = /^[ \t]*include[ \t]+"monitor\.kdl"[ \t]*$/gm;
+            if (re.test(text)) {
+                text = text.replace(re, "");
+                text = text.replace(/\n{3,}/g, "\n\n");
+            }
+        }
+        return text;
+    }
+
+    // Probe whether the generated monitor.kdl exists so a dangling include can be
+    // stripped. Cached for the session; re-probed on each refresh. Defaults to
+    // false so a not-yet-probed or genuinely missing include is stripped (keeps
+    // config.kdl self-contained/loadable).
+    property bool monitorKdlExists: false
+    Process {
+        id: monitorKdlProbe
+        running: false
+        command: ["sh", "-c", "test -f \"" + Quickshell.env("HOME") + "/.config/niri/monitor.kdl\" && echo yes || echo no"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                monitorTab.monitorKdlExists = (text.trim() === "yes");
+                dbg("probe", "monitor.kdl exists = " + monitorTab.monitorKdlExists);
+            }
+        }
+    }
 
     function refreshMonitors() {
+        if (isSaving) { dbg("refresh", "SKIPPED isSaving=true"); return; }
+        dbg("refresh", "START refreshing=true isSaving=false | current: " + fmtMonList());
         refreshing = true;
+        monitorKdlProbe.running = false;
+        monitorKdlProbe.running = true;
+        configKdlWatcher.read();
         niriProc.running = false;
         niriProc.running = true;
         brightnessProc.running = false;
@@ -37,17 +253,29 @@ Item {
     }
 
     Component.onCompleted: {
-        refreshMonitors();
-        monitorRefreshTimer.running = true;
+        configKdlWatcher.read();
+        niriProc.running = false;
+        niriProc.running = true;
+        brightnessProc.running = false;
+        brightnessProc.running = true;
     }
-    onVisibleChanged: { if (visible) refreshMonitors(); }
 
-    Timer {
-        id: monitorRefreshTimer
-        interval: 10000
-        repeat: true
-        running: monitorTab.visible
-        onTriggered: refreshMonitors()
+    // FileView watches config.kdl: reloads only when the file changes,
+    // replacing the old 15s polling timer.
+    FileView {
+        id: configKdlWatcher
+        path: monitorTab.configKdlPath
+        onLoaded: {
+            if (monitorTab.isSaving) return;
+            monitorTab.configKdlText = text;
+            monitorTab.configMonitorMap = monitorTab.parseConfigKdl(text);
+            monitorTab.rebuildMonitors();
+            // niri live output supplements config.kdl; refresh it on config change too.
+            niriProc.running = false;
+            niriProc.running = true;
+            brightnessProc.running = false;
+            brightnessProc.running = true;
+        }
     }
 
     Process {
@@ -56,9 +284,13 @@ Item {
         command: ["niri", "msg", "-j", "outputs"]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (monitorTab.isSaving) {
+                    monitorTab.refreshing = false;
+                    return;
+                }
                 try {
                     var obj = JSON.parse(text);
-                    var next = [];
+                    var live = {};
                     var keys = Object.keys(obj);
                     for (var i = 0; i < keys.length; i++) {
                         var key = keys[i];
@@ -83,19 +315,7 @@ Item {
                             });
                         }
 
-                        var bKeys = Object.keys(monitorTab.brightnessMap);
-                        var bInfo = null;
-                        for (var b = 0; b < bKeys.length; b++) {
-                            var dev = bKeys[b];
-                            if (dev.toLowerCase().indexOf((o.name || key).toLowerCase().replace(/[^a-z0-9]/gi, "")) !== -1 ||
-                                (o.name || key).toLowerCase().indexOf(dev.toLowerCase().replace(/[^a-z0-9]/gi, "")) !== -1 ||
-                                bKeys.length === 1) {
-                                bInfo = monitorTab.brightnessMap[dev];
-                                break;
-                            }
-                        }
-
-                        next.push({
+                        live[o.name || key] = {
                             name: o.name || key,
                             make: o.make || "",
                             modelName: o.model || "",
@@ -109,45 +329,26 @@ Item {
                             transform: logical ? (logical.transform || "Normal") : "Normal",
                             currentModeArg: curMode.width + "x" + curMode.height + "@" + curHz,
                             currentModeLabel: curMode.width + " × " + curMode.height + " @ " + curHz + " Hz",
-                            modes: formattedModes,
-                            brightnessDev: bInfo ? bInfo.dev : "",
-                            brightness: bInfo ? bInfo.pct : -1
-                        });
+                            modes: formattedModes
+                        };
                     }
-                    monitorTab.monitors = next;
-                    monitorTab.positionVersion++;
-                    // Preserve the selected monitor by name across refreshes so position/drag/refresh never desync it to a different monitor.
-                    if (next.length === 0) {
-                        monitorTab.selectedMonitorName = "";
-                    } else {
-                        var stillSelected = false;
-                        for (var s = 0; s < next.length; s++) {
-                            if (next[s].name === monitorTab.selectedMonitorName) { stillSelected = true; break; }
-                        }
-                        if (!stillSelected) {
-                            monitorTab.selectedMonitorName = next[0].name;
+                    monitorTab.liveOutputMap = live;
+                    // config.kdl is the hard source of truth; niri live output only supplements it.
+                    monitorTab.rebuildMonitors();
+                    // Detect a refresh that clobbered a freshly-saved position (the race).
+                    if (monitorTab.lastSaveDoneMs > 0 && (Date.now() - monitorTab.lastSaveDoneMs) < 3000) {
+                        var next = monitorTab.monitors;
+                        for (var ci = 0; ci < next.length; ci++) {
+                            var nm = next[ci].name;
+                            var sp = monitorTab.lastSavedPositions[nm];
+                            if (sp !== undefined && (sp.x !== next[ci].x || sp.y !== next[ci].y)) {
+                                dbg("niriProc", "!! CLOBBER: " + nm + " saved=(" + sp.x + "," + sp.y + ") but niri reports=(" + next[ci].x + "," + next[ci].y + ") after reload (savedAgo=" + (Date.now() - monitorTab.lastSaveDoneMs) + "ms)");
+                            }
                         }
                     }
+                    dbg("niriProc", "live outputs merged onto config.kdl source of truth -> " + monitorTab.fmtMonList());
                 } catch (e) {
                     console.warn("[MonitorTab] JSON parse error: " + e);
-                    monitorTab.monitors = [];
-                }
-                // Detect current primary from config.kdl (isolated so it can never clear the monitor list)
-                try {
-                    var cfgPath2 = Quickshell.env("HOME") + "/.config/niri/config.kdl";
-                    var cf = QFile(cfgPath2);
-                    if (cf.open(io.ReadOnly | io.Text)) {
-                        var ctext = cf.readAll();
-                        cf.close();
-                        var primRe = /output\s+"([^"]+)"\s*\{[^}]*?\bprimary\s+true\b[^}]*\}/;
-                        var pm = ctext.match(primRe);
-                        monitorTab.primaryMonitorName = pm ? pm[1] : "";
-                    } else {
-                        monitorTab.primaryMonitorName = "";
-                    }
-                } catch (e2) {
-                    console.warn("[MonitorTab] primary detect error: " + e2);
-                    monitorTab.primaryMonitorName = "";
                 }
                 monitorTab.refreshing = false;
             }
@@ -155,6 +356,7 @@ Item {
         stderr: StdioCollector {
             onStreamFinished: {
                 if (text && text.trim()) console.warn("[MonitorTab] niriProc stderr: " + text);
+                dbg("niriProc", "stderr finished (refreshing=false)");
                 monitorTab.refreshing = false;
             }
         }
@@ -179,25 +381,71 @@ Item {
                     }
                 }
                 monitorTab.brightnessMap = map;
+                // Brightness supplements the config.kdl-driven model; rebuild so it shows.
+                monitorTab.rebuildMonitors();
             }
         }
     }
 
-    // config.kdl is the single source of truth for output layout (niri 26.04 has no IPC action for
-    // primary, and `niri msg output` changes are temporary/vanish on reload). We rewrite only the
-    // top-level `output "NAME" { ... }` blocks, then reload niri. Backed up + brace-validated first.
-    function rewriteOutputBlocks(monList, reload) {
+    // ---- BRIGHTNESS (supplemental, refreshed on config.kdl change) ----
+
+    function countChar(s, ch) {
+        var n = 0;
+        for (var i = 0; i < s.length; i++) {
+            if (s[i] === ch) n++;
+        }
+        return n;
+    }
+
+    // Sequential save process: writes config.kdl -> reloads niri config -> only THEN allows refresh
+    Process {
+        id: saveConfigProc
+        running: false
+        onExited: (exitCode) => {
+            dbg("saveConfigProc", "onExited exitCode=" + exitCode + " (last cmd: write config.kdl + niri msg action load-config-file)");
+            monitorTab.lastSaveDoneMs = Date.now();
+            saveUnlockTimer.restart();
+            if (exitCode === 0 && typeof shell.showToast === "function") {
+                shell.showToast("Monitor layout applied & saved", "\uf108");
+            }
+        }
+    }
+
+    Timer {
+        id: saveUnlockTimer
+        interval: 400
+        repeat: false
+        onTriggered: {
+            dbg("saveUnlockTimer", "UNLOCKING isSaving -> refreshMonitors");
+            monitorTab.isSaving = false;
+            monitorTab.refreshMonitors();
+        }
+    }
+
+    function persistAndApplyLayout(monList, liveNiriArgs) {
         var list = monList || monitors;
         var cfgPath = monitorTab.configKdlPath;
-        var cfg = QFile(cfgPath);
-        if (!cfg.open(io.ReadOnly | io.Text)) {
-            shell.showToast("Could not read config.kdl", "\uf071");
-            return false;
-        }
-        var text = cfg.readAll();
-        cfg.close();
+        var text = monitorTab.configKdlText;
 
-        // Build the desired body (without outer braces) for every monitor, keyed by name.
+        dbg("persist", "BEGIN list=" + fmtMonList() + " | text loaded? " + (!!text) + " (len=" + (text ? text.length : 0) + ") | liveNiriArgs=" + JSON.stringify(liveNiriArgs));
+        // Snapshot intended positions so a later refresh can detect clobbering.
+        monitorTab.lastSavedPositions = {};
+        for (var si = 0; si < list.length; si++) lastSavedPositions[list[si].name] = { x: Math.round(list[si].x), y: Math.round(list[si].y) };
+        monitorTab.lastSaveDoneMs = Date.now();
+        dbg("persist", "SNAPSHOT intended positions for clobber-check: " + JSON.stringify(monitorTab.lastSavedPositions));
+
+        monitorTab.isSaving = true;
+        monitorTab.refreshing = true;
+
+        // 1. Apply immediate runtime IPC change if provided
+        var liveCmd = "";
+        if (liveNiriArgs && liveNiriArgs.length > 0) {
+            var escapedArgs = liveNiriArgs.map(function(a) { return "'" + String(a).replace(/'/g, "'\\''") + "'"; });
+            liveCmd = "niri msg output " + escapedArgs.join(" ") + " && ";
+        }
+
+        // config.kdl is the hard source of truth: always (re)write it from the
+        // current layout before applying anything to niri.
         var desired = {};
         for (var i = 0; i < list.length; i++) {
             var m = list[i];
@@ -210,146 +458,151 @@ Item {
                 body += "    transform \"" + m.transform.toLowerCase() + "\"\n";
                 body += "    position x=" + Math.round(m.x) + " y=" + Math.round(m.y) + "\n";
             }
-            if (monitorTab.primaryMonitorName === m.name) body = "    primary true\n" + body;
             desired[m.name] = "\n" + body;
         }
-
-        // Walk each top-level `output "NAME" { ... }` block and replace its body.
-        var re = /(output\s+"([^"]+)"\s*\{)/g;
         var result = "";
-        var last = 0;
-        var m;
-        while ((m = re.exec(text)) !== null) {
-            var openIdx = m.index + m[0].length - 1; // index of '{'
-            var depth = 1;
-            var i = openIdx + 1;
-            for (; i < text.length && depth > 0; i++) {
-                if (text[i] === '{') depth++;
-                else if (text[i] === '}') depth--;
+        if (!text) {
+            // No existing config.kdl loaded: generate one from the current layout
+            // so config.kdl becomes the source of truth instead of being skipped.
+            for (var n = 0; n < list.length; n++) {
+                var nm = list[n].name;
+                result += "output \"" + nm + "\" {" + desired[nm] + "}\n\n";
             }
-            var blockEnd = i - 1; // index of closing '}'
-            var outName = m[2];
-            var body = (outName in desired) ? desired[outName] : text.substring(openIdx + 1, blockEnd);
-            result += text.substring(last, openIdx + 1) + body + "}";
-            last = blockEnd + 1;
+        } else {
+            var re = /(output\s+"([^"]+)"\s*{)/g;
+            var last = 0;
+            var match;
+            while ((match = re.exec(text)) !== null) {
+                var openIdx = match.index + match[0].length - 1;
+                var depth = 1;
+                var idx = openIdx + 1;
+                for (; idx < text.length && depth > 0; idx++) {
+                    if (text[idx] === '{') depth++;
+                    else if (text[idx] === '}') depth--;
+                }
+                var blockEnd = idx - 1;
+                var outName = match[2];
+                var bodyStr = (outName in desired) ? desired[outName] : text.substring(openIdx + 1, blockEnd);
+                result += text.substring(last, openIdx + 1) + bodyStr + "}";
+                last = blockEnd + 1;
+            }
+            result += text.substring(last);
         }
-        result += text.substring(last);
-
-        // Add output blocks for any monitor not already present in config.kdl.
         var present = {};
-        var re2 = /(output\s+"([^"]+)"\s*\{)/g;
+        var re2 = /(output\s+"([^"]+)"\s*{)/g;
         var mm;
         while ((mm = re2.exec(result)) !== null) present[mm[2]] = true;
         var additions = "";
         for (var n = 0; n < list.length; n++) {
             var nm = list[n].name;
             if (!(nm in present)) {
-                additions += "output \"" + nm + "\" {\n" + desired[nm] + "}\n\n";
+                additions += "output \"" + nm + "\" {" + desired[nm] + "}\n\n";
             }
         }
         if (additions !== "") {
-            // Insert before the final closing of a top-level block region: append after last output block is fine
-            // but safer to append at end of file outputs section is unknown; append before trailing "include" if present.
             var incIdx = result.indexOf('include "noctalia.kdl"');
             if (incIdx >= 0) result = result.substring(0, incIdx) + additions + result.substring(incIdx);
-            else result = result + additions;
+            else result = result + "\n" + additions;
         }
-
-        // Validate brace balance before writing; bail out (and revert) if malformed.
-        if (result.count('{') !== result.count('}')) {
-            shell.showToast("Config rewrite failed (brace mismatch) — nothing changed", "\uf071");
-            return false;
+        // config.kdl (our source of truth) holds the output blocks inline. If it
+        // carries a dangling include for a missing monitor.kdl (nwg-displays
+        // legacy), drop it so niri can actually load/validate the config.
+        result = stripDanglingIncludes(result);
+        if (countChar(result, '{') !== countChar(result, '}')) {
+            dbg("persist", "ABORT brace mismatch result=" + result.substring(0, 400));
+            monitorTab.isSaving = false;
+            monitorTab.refreshing = false;
+            if (typeof shell.showToast === "function") {
+                shell.showToast("Config rewrite failed (brace mismatch)", "\uf071");
+            }
+            return;
         }
-
-        // Backup the previous config, then write.
+        // DEBUG: show the output block for the monitor that just changed
+        var changedNames = list.map(function(mm) { return mm.name; });
+        dbg("persist", "NEW KDL output blocks:");
+        var dbgRe = /(output\s+"([^"]+)"\s*\{[^}]*\})/g;
+        var dm, dbgBlocks = [];
+        while ((dm = dbgRe.exec(result)) !== null) dbgBlocks.push(dm[1].trim());
+        dbg("persist", JSON.stringify(dbgBlocks, null, 0));
+        dbg("persist", "COMMAND=" + ('cp "' + cfgPath + '" "' + cfgPath + '.bak" 2>/dev/null || true && printf "%s" "<base64>" | base64 -d > "' + cfgPath + '" && ' + liveCmd + 'niri msg action load-config-file'));
+        // Update cached KDL text AND parsed map in memory immediately so consecutive
+        // drags/edits stay consistent and rebuildMonitors() can't revert positions
+        // before the file finishes reloading.
+        monitorTab.configKdlText = result;
+        monitorTab.configMonitorMap = monitorTab.parseConfigKdl(result);
         var bakPath = cfgPath + ".bak";
-        var bak = QFile(bakPath);
-        if (bak.open(io.WriteOnly | io.Text)) { bak.write(text); bak.close(); }
-
-        cfg.open(io.WriteOnly | io.Text);
-        cfg.write(result);
-        cfg.close();
-
-        if (reload) Quickshell.execDetached(["niri", "msg", "action", "load-config-file"]);
-        return true;
+        var b64 = toBase64Utf8(result);
+        // config.kdl is written FIRST (hard source of truth), then an instant live
+        // IPC apply, then an authoritative reload from config.kdl so niri can never
+        // override the persisted layout. The backup is non-fatal: when config.kdl
+        // does not exist yet (first save), there is nothing to back up, but the
+        // write and niri commands must still run.
+        var cmd = 'cp "' + cfgPath + '" "' + bakPath + '" 2>/dev/null || true && printf "%s" "' + b64 + '" | base64 -d > "' + cfgPath + '" && ' + liveCmd + 'niri msg action load-config-file';
+        saveConfigProc.command = ["sh", "-c", cmd];
+        saveConfigProc.running = false;
+        saveConfigProc.running = true;
     }
 
-    // Debounced: live temp-IPC gives instant feedback; this persists to config.kdl and reloads once things settle.
-    Timer {
-        id: persistTimer
-        interval: 700
-        repeat: false
-        onTriggered: {
-            if (rewriteOutputBlocks(monitorTab.monitors, true))
-                shell.showToast("Monitor layout saved", "\uf108");
+    function applyMonitorMutation(idx, mutatorFn, niriArgs, targetName) {
+        var targetIdx = idx;
+        if (targetName !== undefined && targetName !== null && targetName !== "") {
+            // Resolve by NAME so a monitors reorder between press/release can never mutate the wrong output.
+            var found = -1;
+            for (var q = 0; q < monitors.length; q++) if (monitors[q].name === targetName) { found = q; break; }
+            if (found >= 0) targetIdx = found;
+            else dbg("applyMut", "WARN name '" + targetName + "' not found, falling back to idx=" + idx);
         }
-    }
-
-    // Apply the full monitor layout to config.kdl and reload immediately (used by discrete actions).
-    function applyMonitorMutation(idx, mutatorFn, niriArgs) {
-        if (idx < 0 || idx >= monitors.length) return;
+        if (targetIdx < 0 || targetIdx >= monitors.length) { dbg("applyMut", "RETURN idx out of range " + targetIdx + " len=" + monitors.length); return; }
+        if (targetName !== undefined && targetName !== null && monitors[targetIdx].name !== targetName)
+            dbg("applyMut", "WARN mismatch idx=" + idx + " name=" + monitors[idx].name + " targetName=" + targetName + " -> using idx " + targetIdx + "=" + monitors[targetIdx].name);
+        dbg("applyMut", "BEGIN idx=" + targetIdx + " name=" + monitors[targetIdx].name + " niriArgs=" + JSON.stringify(niriArgs) + " | before: " + fmtMonList());
         var copy = monitors.slice();
-        var updated = Object.assign({}, copy[idx]);
+        var updated = Object.assign({}, copy[targetIdx]);
         mutatorFn(updated);
-        copy[idx] = updated;
+        copy[targetIdx] = updated;
         monitors = copy;
         positionVersion++;
-
-        // Live temp-IPC for instant feedback on this single output.
-        if (niriArgs && niriArgs.length) Quickshell.execDetached(["niri", "msg", "output"].concat(niriArgs));
-
-        // Persist the whole layout to config.kdl (debounced reload so dragging doesn't spam reloads).
-        rewriteOutputBlocks(copy, false);
-        persistTimer.restart();
-        postActionRefresh.restart();
-    }
-
-    Timer {
-        id: postActionRefresh
-        interval: 350
-        repeat: false
-        onTriggered: monitorTab.refreshMonitors()
-    }
-
-    // Primary is set via config.kdl (niri 26.04 has no IPC primary action) and reloads immediately.
-    function setPrimary(name) {
-        if (!name) return;
-        var copy = monitors.slice();
-        var nextPrimary = (monitorTab.primaryMonitorName === name) ? "" : name;
-        var oldPrimary = monitorTab.primaryMonitorName;
-        monitorTab.primaryMonitorName = nextPrimary;
-        if (rewriteOutputBlocks(copy, true))
-            shell.showToast("Primary: " + (nextPrimary || "none"), "\uf108");
-        else
-            monitorTab.primaryMonitorName = oldPrimary;
+        dbg("applyMut", "AFTER local update name=" + updated.name + " -> " + fmtMon(updated) + " | now: " + fmtMonList());
+        persistAndApplyLayout(copy, niriArgs);
     }
 
     function setBrightness(dev, pct) {
         if (!dev) return;
         var cmd = "brightnessctl -d '" + dev + "' set " + Math.round(pct) + "% 2>/dev/null || echo " + Math.round(pct / 100.0 * 255) + " > /sys/class/backlight/" + dev + "/brightness 2>/dev/null";
         Quickshell.execDetached(["sh", "-c", cmd]);
-        postActionRefresh.restart();
     }
 
+    // Resolve a drag candidate into a non-overlapping position, mirroring nwg-displays:
+    // snap to other monitors' edges within a small threshold (so dropped-adjacent
+    // monitors end up exactly touching), and otherwise resolve any overlap with the
+    // MINIMAL translation (no cascading pushes that fling a monitor far away).
     function resolveNonOverlappingPosition(idx, candX, candY) {
         var cur = monitors[idx];
+        dbg("resolve", "idx=" + idx + " name=" + (cur?cur.name:"?") + " cand=(" + candX + "," + candY + ") curPos=(" + cur.x + "," + cur.y + ")");
         var w = cur.width;
         var h = cur.height;
         var x = Math.round(candX / 10) * 10;
         var y = Math.round(candY / 10) * 10;
+        // nwg-displaces snaps to edges; we use a small threshold so a deliberate
+        // placement isn't overridden. minGap = 0 so monitors TOUCH (niri only lets
+        // the cursor cross where edges are exactly adjacent; any gap blocks it).
+        var snapDist = 20;
+        var minGap = 0;
 
-        var snapDist = 60;
+        // Snap to nearest edge of each other monitor (nwg-displays snap logic).
         for (var j = 0; j < monitors.length; j++) {
             if (j === idx) continue;
             var o = monitors[j];
-            if (Math.abs(x - (o.x + o.width)) < snapDist) x = o.x + o.width;
-            if (Math.abs((x + w) - o.x) < snapDist) x = o.x - w;
+            if (Math.abs(x - (o.x + o.width)) < snapDist) x = o.x + o.width + minGap;
+            if (Math.abs((x + w) - o.x) < snapDist) x = o.x - w - minGap;
             if (Math.abs(x - o.x) < snapDist) x = o.x;
             if (Math.abs(y - o.y) < snapDist) y = o.y;
-            if (Math.abs(y - (o.y + o.height)) < snapDist) y = o.y + o.height;
-            if (Math.abs((y + h) - o.y) < snapDist) y = o.y - h;
+            if (Math.abs(y - (o.y + o.height)) < snapDist) y = o.y + o.height + minGap;
+            if (Math.abs((y + h) - o.y) < snapDist) y = o.y - h - minGap;
         }
 
+        // Resolve any remaining overlap by the minimal translation toward each
+        // conflicting monitor, applying the smallest non-overlapping shift only.
         for (var pass = 0; pass < 4; pass++) {
             var moved = false;
             for (var k = 0; k < monitors.length; k++) {
@@ -357,22 +610,28 @@ Item {
                 var b = monitors[k];
                 var overlapX = Math.min(x + w, b.x + b.width) - Math.max(x, b.x);
                 var overlapY = Math.min(y + h, b.y + b.height) - Math.max(y, b.y);
-
                 if (overlapX > 0 && overlapY > 0) {
-                    var pushLeft = (x + w) - b.x;
-                    var pushRight = (b.x + b.width) - x;
-                    var pushUp = (y + h) - b.y;
-                    var pushDown = (b.y + b.height) - y;
-                    var minPush = Math.min(pushLeft, pushRight, pushUp, pushDown);
-                    if (minPush === pushLeft) x = b.x - w;
-                    else if (minPush === pushRight) x = b.x + b.width;
-                    else if (minPush === pushUp) y = b.y - h;
-                    else y = b.y + b.height;
+                    // Choose the smallest push-out so we don't fling the monitor far.
+                    var candidates = [
+                        { dx: b.x - w - minGap - x, dy: 0 },
+                        { dx: b.x + b.width + minGap - x, dy: 0 },
+                        { dx: 0, dy: b.y - h - minGap - y },
+                        { dx: 0, dy: b.y + b.height + minGap - y }
+                    ];
+                    var best = candidates[0];
+                    for (var c = 1; c < candidates.length; c++) {
+                        var cx = x + candidates[c].dx;
+                        var cy = y + candidates[c].dy;
+                        if (Math.abs(cx - x) + Math.abs(cy - y) < Math.abs(best.dx) + Math.abs(best.dy)) best = candidates[c];
+                    }
+                    x += best.dx;
+                    y += best.dy;
                     moved = true;
                 }
             }
             if (!moved) break;
         }
+        dbg("resolve", "-> final=(" + Math.round(x) + "," + Math.round(y) + ") (orig cand was " + Math.round(candX/10)*10 + "," + Math.round(candY/10)*10 + ")");
         return { x: Math.round(x), y: Math.round(y) };
     }
 
@@ -383,7 +642,6 @@ Item {
         anchors.topMargin: 8
         anchors.bottomMargin: 14
         spacing: 12
-
         // ============================================================
         // LEFT PANEL: wdisplays Arrangement Canvas + Output Selector
         // ============================================================
@@ -407,7 +665,12 @@ Item {
                         Text { text: monitorTab.monitors.length; color: theme.textDim; font.pixelSize: 10; font.family: theme.uiFont; anchors.verticalCenter: parent.verticalCenter }
                     }
                     Item { Layout.fillWidth: true }
-                    Text { text: "Drag screens to arrange"; color: theme.textDim; font.pixelSize: 9; font.family: theme.uiFont }
+                    Text {
+                        text: monitorTab.isSaving ? "Saving layout..." : "Drag screens to arrange"
+                        color: monitorTab.isSaving ? theme.accent : theme.textDim
+                        font.pixelSize: 9
+                        font.family: theme.uiFont
+                    }
                     Rectangle {
                         width: 24; height: 24; radius: 7
                         color: "#18181E"
@@ -415,7 +678,18 @@ Item {
                         border.width: 1
                         HoverHandler { id: refHov; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: monitorTab.refreshMonitors() }
-                        Text { anchors.centerIn: parent; text: "\uf021"; color: refHov.hovered ? theme.accent : theme.textMuted; font.pixelSize: 10; font.family: theme.iconFont }
+                        Text {
+                            anchors.centerIn: parent
+                            text: "\uf021"
+                            color: refHov.hovered ? theme.accent : theme.textMuted
+                            font.pixelSize: 10
+                            font.family: theme.iconFont
+                            NumberAnimation on rotation {
+                                running: monitorTab.refreshing
+                                loops: Animation.Infinite
+                                from: 0; to: -360; duration: 900
+                            }
+                        }
                     }
                 }
 
@@ -486,19 +760,6 @@ Item {
                                         font.family: theme.uiFont
                                     }
                                 }
-                                Rectangle {
-                                    visible: monitorTab.primaryMonitorName === modelData.name
-                                    width: 44; height: 14; radius: 7
-                                    color: theme.accent
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: "PRIMARY"
-                                        color: "#050505"
-                                        font.pixelSize: 7
-                                        font.bold: true
-                                        font.family: theme.uiFont
-                                    }
-                                }
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: modelData.width + "×" + modelData.height
@@ -523,13 +784,20 @@ Item {
                                     var visualY = screenCard.y - canvasBox.offsetY;
                                     var rawX = visualX / canvasBox.fitScale;
                                     var rawY = visualY / canvasBox.fitScale;
+                                    // Bound the dragged display to the layout region so it cannot be dragged off to infinity.
+                                    var bounded = monitorTab.clampToLayoutBounds(rawX, rawY, modelData.width, modelData.height);
+                                    rawX = bounded.x;
+                                    rawY = bounded.y;
                                     screenCard.dragging = false;
                                     cursorShape = Qt.OpenHandCursor;
+                                    dbg("drag", "RELEASED idx=" + index + " name=" + modelData.name + " | delegate idx now " + index + " | resolved=" + JSON.stringify({x: Math.round(rawX / 10) * 10, y: Math.round(rawY / 10) * 10}) + " | beforeResolve: " + fmtMonList());
                                     var resolved = monitorTab.resolveNonOverlappingPosition(index, rawX, rawY);
+                                    dbg("drag", "applyMonitorMutation(idx=" + index + ", name=" + modelData.name + ", resolved=" + JSON.stringify(resolved) + ")");
                                     monitorTab.applyMonitorMutation(
                                         index,
                                         function(m) { m.x = resolved.x; m.y = resolved.y; },
-                                        [modelData.name, "position", "set", resolved.x.toString(), resolved.y.toString()]
+                                        [modelData.name, "position", "set", resolved.x.toString(), resolved.y.toString()],
+                                        modelData.name
                                     );
                                 }
                             }
@@ -592,7 +860,6 @@ Item {
                 anchors.fill: parent
                 anchors.margins: 12
                 spacing: 8
-
                 // Monitor Header + Power Toggle
                 RowLayout {
                     Layout.fillWidth: true
@@ -654,46 +921,6 @@ Item {
                             text: (monitorTab.selectedMon && monitorTab.selectedMon.enabled) ? "Active" : "Off"
                             color: (monitorTab.selectedMon && monitorTab.selectedMon.enabled) ? "#34D399" : "#F87171"
                             font.pixelSize: 9
-                            font.bold: true
-                            font.family: theme.uiFont
-                        }
-                    }
-                }
-
-                // Primary Monitor Toggle
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 30
-                    radius: 8
-                    color: (monitorTab.selectedMon && monitorTab.primaryMonitorName === monitorTab.selectedMon.name) ? "#162E24" : "#18181E"
-                    border.color: (monitorTab.selectedMon && monitorTab.primaryMonitorName === monitorTab.selectedMon.name) ? "#34D399" : "#26262C"
-                    border.width: 1
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        onTapped: {
-                            var m = monitorTab.selectedMon;
-                            if (!m) return;
-                            monitorTab.setPrimary(m.name);
-                        }
-                    }
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        spacing: 8
-                        Text {
-                            text: "\uf108"
-                            color: (monitorTab.selectedMon && monitorTab.primaryMonitorName === monitorTab.selectedMon.name) ? "#34D399" : theme.textMuted
-                            font.pixelSize: 11
-                            font.family: theme.iconFont
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: (monitorTab.selectedMon && monitorTab.primaryMonitorName === monitorTab.selectedMon.name)
-                                    ? "Primary Monitor"
-                                    : "Make Primary"
-                            color: (monitorTab.selectedMon && monitorTab.primaryMonitorName === monitorTab.selectedMon.name) ? theme.text : theme.textMuted
-                            font.pixelSize: 10
                             font.bold: true
                             font.family: theme.uiFont
                         }
@@ -963,6 +1190,9 @@ Item {
                                 if (!m) return;
                                 var rx = parseInt(posXInput.text, 10) || 0;
                                 var ry = parseInt(posYInput.text, 10) || 0;
+                                var bounded = monitorTab.clampToLayoutBounds(rx, ry, m.width, m.height);
+                                rx = bounded.x;
+                                ry = bounded.y;
                                 var resolved = monitorTab.resolveNonOverlappingPosition(monitorTab.selectedMonitorIdx, rx, ry);
                                 monitorTab.applyMonitorMutation(
                                     monitorTab.selectedMonitorIdx,
@@ -976,97 +1206,89 @@ Item {
                 }
             }
         }
-    }
+        // ============================================================
+        // ON-SCREEN CORNER IDENTIFICATION OSD (created only while visible)
+        // ============================================================
+        Loader {
+            active: monitorTab.visible
+            sourceComponent: osdComponent
+        }
 
-    // ============================================================
-    // ON-SCREEN CORNER IDENTIFICATION OSD (Shown while MonitorTab is open)
-    // ============================================================
-    Variants {
-        model: Quickshell.screens
-
-        PanelWindow {
-            id: idOverlay
-            required property var modelData
-            screen: modelData
-
-            visible: monitorTab.visible
-            anchors.bottom: true
-            anchors.left: true
-            margins.bottom: 24
-            margins.left: 24
-
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.namespace: "notch-monitor-id"
-            exclusionMode: ExclusionMode.Ignore
-            color: "transparent"
-
-            implicitWidth: idPill.width + 8
-            implicitHeight: idPill.height + 8
-
-            // Click-through so it never blocks desktop interaction
-            mask: Region {}
-
-            readonly property var matchedMon: {
-                var sName = modelData ? modelData.name : "";
-                for (var i = 0; i < monitorTab.monitors.length; i++) {
-                    if (monitorTab.monitors[i].name === sName) {
-                        return { data: monitorTab.monitors[i], index: i };
+        Component {
+            id: osdComponent
+            Variants {
+                model: Quickshell.screens
+                PanelWindow {
+                    id: idOverlay
+                    required property var modelData
+                    screen: modelData
+                    visible: monitorTab.visible
+                    anchors.bottom: true
+                    anchors.left: true
+                    margins.bottom: 24
+                    margins.left: 24
+                    WlrLayershell.layer: WlrLayer.Overlay
+                    WlrLayershell.namespace: "notch-monitor-id"
+                    exclusionMode: ExclusionMode.Ignore
+                    color: "transparent"
+                    implicitWidth: idPill.width + 8
+                    implicitHeight: idPill.height + 8
+                    mask: Region {}
+                    readonly property var matchedMon: {
+                        var sName = modelData ? modelData.name : "";
+                        for (var i = 0; i < monitorTab.monitors.length; i++) {
+                            if (monitorTab.monitors[i].name === sName) {
+                                return { data: monitorTab.monitors[i], index: i };
+                            }
+                        }
+                        return null;
                     }
-                }
-                return null;
-            }
-
-            readonly property bool isSelected: matchedMon !== null && matchedMon.index === monitorTab.selectedMonitorIdx
-
-            Rectangle {
-                id: idPill
-                anchors.centerIn: parent
-                width: idRow.implicitWidth + 24
-                height: 44
-                radius: 13
-                color: "#E8131317"
-                border.color: idOverlay.isSelected ? theme.accent : "#2E2E3A"
-                border.width: idOverlay.isSelected ? 2 : 1
-
-                RowLayout {
-                    id: idRow
-                    anchors.centerIn: parent
-                    spacing: 10
-
-                    // Monitor Number Badge (1, 2, 3...)
+                    readonly property bool isSelected: matchedMon !== null && matchedMon.index === monitorTab.selectedMonitorIdx
                     Rectangle {
-                        width: 26
-                        height: 26
-                        radius: 8
-                        color: idOverlay.isSelected ? theme.accent : "#24242E"
-
-                        Text {
+                        id: idPill
+                        anchors.centerIn: parent
+                        width: idRow.implicitWidth + 24
+                        height: 44
+                        radius: 13
+                        color: "#E8131317"
+                        border.color: idOverlay.isSelected ? theme.accent : "#2E2E3A"
+                        border.width: idOverlay.isSelected ? 2 : 1
+                        RowLayout {
+                            id: idRow
                             anchors.centerIn: parent
-                            text: idOverlay.matchedMon ? String(idOverlay.matchedMon.index + 1) : "?"
-                            color: idOverlay.isSelected ? "#050505" : theme.text
-                            font.pixelSize: 13
-                            font.bold: true
-                            font.family: theme.uiFont
-                        }
-                    }
-
-                    // Connector Name + Resolution
-                    Column {
-                        spacing: 1
-                        Text {
-                            text: idOverlay.modelData ? idOverlay.modelData.name : "Unknown"
-                            color: idOverlay.isSelected ? theme.accent : theme.text
-                            font.pixelSize: 12
-                            font.bold: true
-                            font.family: theme.uiFont
-                        }
-                        Text {
-                            text: idOverlay.matchedMon
-                                  ? (idOverlay.matchedMon.data.width + "×" + idOverlay.matchedMon.data.height + " · " + idOverlay.matchedMon.data.scale + "×")
-                                  : ""
-                            color: theme.textMuted
-                            font.pixelSize: 9
-                            font.family: theme.uiFont
+                            spacing: 10
+                            Rectangle {
+                                width: 26
+                                height: 26
+                                radius: 8
+                                color: idOverlay.isSelected ? theme.accent : "#24242E"
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: idOverlay.matchedMon ? String(idOverlay.matchedMon.index + 1) : "?"
+                                    color: idOverlay.isSelected ? "#050505" : theme.text
+                                    font.pixelSize: 13
+                                    font.bold: true
+                                    font.family: theme.uiFont
+                                }
+                            }
+                            Column {
+                                spacing: 1
+                                Text {
+                                    text: idOverlay.modelData ? idOverlay.modelData.name : "Unknown"
+                                    color: idOverlay.isSelected ? theme.accent : theme.text
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                    font.family: theme.uiFont
+                                }
+                                Text {
+                                    text: idOverlay.matchedMon
+                                    ? (idOverlay.matchedMon.data.width + "×" + idOverlay.matchedMon.data.height + " · " + idOverlay.matchedMon.data.scale + "×")
+                                    : ""
+                                    color: theme.textMuted
+                                    font.pixelSize: 9
+                                    font.family: theme.uiFont
+                                }
+                            }
                         }
                     }
                 }
