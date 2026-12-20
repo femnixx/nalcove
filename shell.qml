@@ -20,6 +20,9 @@ ShellRoot {
     property string currentTab: "Home"
     property string currentWallpaper: ""
     property bool bluetoothPowered: false
+    property string lastOpenedTab: "Home"
+    property bool wallpaperSync: false
+    property bool launchOnLogin: false
     property int pairedDeviceRevision: 0
     property var btPairedDevices: []
     property var btAvailableDevices: []
@@ -649,7 +652,6 @@ ShellRoot {
         keyboardFocus: WlrKeyboardFocus.OnDemand
         anchors { left: true; right: true; top: true }
         exclusiveZone: 0
-        margins.top: shell.testModeOffset ? theme.headerH : 0
         // Keep Wayland surface height STATIC so animations never flood Niri with configure events!
         implicitHeight: theme.expandedH + 220
 
@@ -907,6 +909,10 @@ ShellRoot {
         id: monitorComp
         MonitorTab { width: tabLoader.width; height: tabLoader.height }
     }
+    Component {
+        id: settingsComp
+        SettingsTab { width: tabLoader.width; height: tabLoader.height }
+    }
 
     LockScreen {
         id: lockScreen
@@ -921,7 +927,7 @@ ShellRoot {
 
     function open() {
         shell.notchState = 2;
-        shell.currentTab = shell.autoTab;
+        shell.currentTab = shell.lastOpenedTab !== "Home" ? shell.lastOpenedTab : shell.autoTab;
         shell.userSelected = false;
         shell.dragOpened = false;
     }
@@ -947,6 +953,7 @@ ShellRoot {
 
     function selectTab(tab) {
         shell.currentTab = tab;
+        shell.lastOpenedTab = tab;
         shell.userSelected = true;
         shell.dragOpened = false;
     }

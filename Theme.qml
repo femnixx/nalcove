@@ -55,4 +55,5 @@ QtObject {
 
     property string shelfPath: "/home/arch3/.config/notch-niri/shelf.json"
     property string notesPath: Quickshell.dataPath("glossy-notch-notes.txt")
+    property string bluetoothHistoryPath: Quickshell.dataPath("glossy-notch-bt-history.json")
 }

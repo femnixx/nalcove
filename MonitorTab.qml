@@ -175,6 +175,42 @@ Item {
             lines.push("");
         }
         outputsKdlFile.setText(lines.join("\n"));
+
+        // Also persist to config.kdl so niri remembers positions across reloads
+        var cfgPath = Quickshell.env("HOME") + "/.config/niri/config.kdl";
+        var cfg = QFile(cfgPath);
+        if (cfg.open(io.ReadOnly | io.Text)) {
+            var cfgText = cfg.readAll();
+            cfg.close();
+            // Replace the three output blocks with current data
+            var escapedNames = ["eDP-1", "DP-1", "HDMI-A-1"];
+            for (var j = 0; j < escapedNames.length; j++) {
+                var name = escapedNames[j];
+                var blockPattern = new RegExp("output \"" + name + "\" \\{.*?\\n\\n}", "s");
+                var newBlock = "output \"" + name + "\" {\\n";
+                // Find the matching monitor
+                for (var i = 0; i < list.length; i++) {
+                    var m = list[i];
+                    if (m.name === name) {
+                        if (!m.enabled) {
+                            newBlock += "    off\\n";
+                        } else {
+                            newBlock += "    mode \"" + m.currentModeArg + "\"\\n";
+                            newBlock += "    scale " + m.scale + "\\n";
+                            newBlock += "    transform \"" + m.transform.toLowerCase() + "\"\\n";
+                            newBlock += "    position x=" + Math.round(m.x) + " y=" + Math.round(m.y) + "\\n";
+                        }
+                        break;
+                    }
+                }
+                newBlock += "}\\n\\n";
+                cfgText = cfgText.replace(blockPattern, newBlock);
+            }
+            if (cfg.open(io.WriteOnly | io.Text)) {
+                cfg.write(cfgText);
+                cfg.close();
+            }
+        }
     }
 
     Timer {

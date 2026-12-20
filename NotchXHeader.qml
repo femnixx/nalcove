@@ -69,6 +69,7 @@ Item {
         if (name === "Home")      return "\uf015";
         if (name === "Media")     return "\uf001";
         if (name === "Shelf")     return "\uf07c";
+        if (name === "Settings") return "\uf013";
         if (name === "Notes")     return "\uf02d";
         if (name === "Calendar")  return "\uf073";
         if (name === "Audio")     return "\uf1de";
@@ -123,7 +124,7 @@ Item {
                 spacing: 4
 
                 Repeater {
-                    model: ["Home", "Media", "Shelf", "Notes", "Calendar", "Audio", "Timer", "Apps", "Wallpaper", "System", "Monitor"]
+                    model: ["Home", "Media", "Shelf", "Notes", "Calendar", "Audio", "Timer", "Apps", "Wallpaper", "System", "Monitor", "Settings"]
                     Rectangle {
                         id: primaryChip
                         readonly property bool isActive: shell.currentTab === modelData
@@ -310,7 +311,7 @@ Item {
             Layout.preferredHeight: 34
             spacing: 10
                 Repeater {
-                    model: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs", "Weather"]
+                    model: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs", "Weather", "Settings"]
                     Rectangle {
                         readonly property bool isActive: shell.currentTab === modelData
                         width: 50

@@ -369,7 +369,7 @@ Item {
                                         width: parent.width
                                         horizontalAlignment: Text.AlignHCenter
                                         text: modelData.dayNum
-                                        color: modelData.isToday ? "#050505" : "#6E6E76"
+                                        color: modelData.isToday ? "#050505" : "#A0A0AA"
                                         font.pixelSize: 12
                                         font.bold: modelData.isToday
                                         font.family: theme.uiFont
