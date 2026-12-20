@@ -116,7 +116,7 @@ Item {
                     }
                     monitorTab.monitors = next;
                     monitorTab.positionVersion++;
-                    // Preserve the selected monitor by name across refreshes so position/drag/refresh never randomizes it.
+                    // Preserve the selected monitor by name across refreshes so position/drag/refresh never desync it to a different monitor.
                     if (next.length === 0) {
                         monitorTab.selectedMonitorName = "";
                     } else {
@@ -128,7 +128,12 @@ Item {
                             monitorTab.selectedMonitorName = next[0].name;
                         }
                     }
-                    // Detect current primary from config.kdl
+                } catch (e) {
+                    console.warn("[MonitorTab] JSON parse error: " + e);
+                    monitorTab.monitors = [];
+                }
+                // Detect current primary from config.kdl (isolated so it can never clear the monitor list)
+                try {
                     var cfgPath2 = Quickshell.env("HOME") + "/.config/niri/config.kdl";
                     var cf = QFile(cfgPath2);
                     if (cf.open(io.ReadOnly | io.Text)) {
@@ -137,10 +142,12 @@ Item {
                         var primRe = /output\s+"([^"]+)"\s*\{[^}]*?\bprimary\s+true\b[^}]*\}/;
                         var pm = ctext.match(primRe);
                         monitorTab.primaryMonitorName = pm ? pm[1] : "";
+                    } else {
+                        monitorTab.primaryMonitorName = "";
                     }
-                } catch (e) {
-                    console.warn("[MonitorTab] JSON parse error: " + e);
-                    monitorTab.monitors = [];
+                } catch (e2) {
+                    console.warn("[MonitorTab] primary detect error: " + e2);
+                    monitorTab.primaryMonitorName = "";
                 }
                 monitorTab.refreshing = false;
             }
