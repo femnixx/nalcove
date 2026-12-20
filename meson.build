@@ -1,0 +1,15 @@
+project('notch', 'c', 'cpp', default_options: ['c_std=c99', 'cpp_std=c++20', 'buildtype=release'])
+
+wayland_client_dep = dependency('wayland-client')
+wayland_protocols_dep = dependency('wayland-protocols')
+egl_dep = dependency('egl')
+glesv2_dep = dependency('glesv2')
+glib_dep = dependency('glib-2.0')
+dbus_dep = dependency('dbus-1')
+pango_dep = dependency('pango')
+cairo_dep = dependency('cairo')
+nlohmann_json_dep = dependency('nlohmann_json')
+spdlog_dep = dependency('spdlog')
+
+subdir('lib')
+subdir('src')
