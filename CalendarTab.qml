@@ -558,18 +558,19 @@ Item {
                                         delegate: Item {
                                             required property int modelData
                                             readonly property int val: calendarTab.use24Hour ? modelData : (modelData + 1)
+                                            readonly property real displacement: Tumbler.displacement
                                             Text {
                                                 anchors.fill: parent
                                                 anchors.horizontalCenter: parent.horizontalCenter
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 text: calendarTab.use24Hour && val < 10 ? ("0" + val) : String(val)
-                                                color: Tumbler.displacement === 0 ? theme.text : theme.textDim
-                                                font.pixelSize: Tumbler.displacement === 0 ? 15 : 12
-                                                font.bold: Tumbler.displacement === 0
+                                                color: parent.displacement === 0 ? theme.text : theme.textDim
+                                                font.pixelSize: parent.displacement === 0 ? 15 : 12
+                                                font.bold: parent.displacement === 0
                                                 font.family: theme.uiFont
                                                 horizontalAlignment: Text.AlignHCenter
                                                 verticalAlignment: Text.AlignVCenter
-                                                opacity: 1.0 - Math.min(0.65, Math.abs(Tumbler.displacement) * 0.45)
+                                                opacity: 1.0 - Math.min(0.65, Math.abs(parent.displacement) * 0.45)
                                             }
                                         }
                                     }
@@ -596,18 +597,19 @@ Item {
                                         }
                                         delegate: Item {
                                             required property int modelData
+                                            readonly property real displacement: Tumbler.displacement
                                             Text {
                                                 anchors.fill: parent
                                                 anchors.horizontalCenter: parent.horizontalCenter
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 text: (modelData < 10 ? "0" : "") + modelData
-                                                color: Tumbler.displacement === 0 ? theme.text : theme.textDim
-                                                font.pixelSize: Tumbler.displacement === 0 ? 15 : 12
-                                                font.bold: Tumbler.displacement === 0
+                                                color: parent.displacement === 0 ? theme.text : theme.textDim
+                                                font.pixelSize: parent.displacement === 0 ? 15 : 12
+                                                font.bold: parent.displacement === 0
                                                 font.family: theme.uiFont
                                                 horizontalAlignment: Text.AlignHCenter
                                                 verticalAlignment: Text.AlignVCenter
-                                                opacity: 1.0 - Math.min(0.65, Math.abs(Tumbler.displacement) * 0.45)
+                                                opacity: 1.0 - Math.min(0.65, Math.abs(parent.displacement) * 0.45)
                                             }
                                         }
                                     }

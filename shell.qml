@@ -657,9 +657,10 @@ ShellRoot {
 
         mask: Region { item: (tabLoader.item && tabLoader.item.dropdownOpen) ? panel : notchContainer }
 
-        Item {
-            id: notchContainer
-            anchors.top: parent.top
+            Item {
+                id: notchContainer
+                focus: true
+                anchors.top: parent.top
             anchors.horizontalCenter: parent.horizontalCenter
             width:  shell.notchState === 0 ? theme.pillW
                   : shell.notchState === 1 ? theme.peekW
