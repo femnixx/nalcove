@@ -12,11 +12,19 @@ Item {
     height: parent.height
 
     property var monitors: []
-    property int selectedMonitorIdx: 0
+    property string selectedMonitorName: ""
+    property string primaryMonitorName: ""
     property bool refreshing: false
     property var brightnessMap: ({})
     property int positionVersion: 0
 
+    // Selection is tracked by output NAME so refreshes (position changes, loop/refresh, reorder) never desync it to a different monitor.
+    readonly property int selectedMonitorIdx: {
+        for (var i = 0; i < monitors.length; i++) {
+            if (monitors[i].name === selectedMonitorName) return i;
+        }
+        return selectedMonitorName === "" ? (monitors.length > 0 ? 0 : -1) : -1;
+    }
     readonly property var selectedMon: (selectedMonitorIdx >= 0 && selectedMonitorIdx < monitors.length) ? monitors[selectedMonitorIdx] : null
     readonly property string niriOutputsKdlPath: Quickshell.env("HOME") + "/.config/niri/outputs.kdl"
 
@@ -108,10 +116,27 @@ Item {
                     }
                     monitorTab.monitors = next;
                     monitorTab.positionVersion++;
+                    // Preserve the selected monitor by name across refreshes so position/drag/refresh never randomizes it.
                     if (next.length === 0) {
-                        monitorTab.selectedMonitorIdx = -1;
-                    } else if (monitorTab.selectedMonitorIdx < 0 || monitorTab.selectedMonitorIdx >= next.length) {
-                        monitorTab.selectedMonitorIdx = 0;
+                        monitorTab.selectedMonitorName = "";
+                    } else {
+                        var stillSelected = false;
+                        for (var s = 0; s < next.length; s++) {
+                            if (next[s].name === monitorTab.selectedMonitorName) { stillSelected = true; break; }
+                        }
+                        if (!stillSelected) {
+                            monitorTab.selectedMonitorName = next[0].name;
+                        }
+                    }
+                    // Detect current primary from config.kdl
+                    var cfgPath2 = Quickshell.env("HOME") + "/.config/niri/config.kdl";
+                    var cf = QFile(cfgPath2);
+                    if (cf.open(io.ReadOnly | io.Text)) {
+                        var ctext = cf.readAll();
+                        cf.close();
+                        var primRe = /output\s+"([^"]+)"\s*\{[^}]*?\bprimary\s+true\b[^}]*\}/;
+                        var pm = ctext.match(primRe);
+                        monitorTab.primaryMonitorName = pm ? pm[1] : "";
                     }
                 } catch (e) {
                     console.warn("[MonitorTab] JSON parse error: " + e);
@@ -202,6 +227,47 @@ Item {
         interval: 350
         repeat: false
         onTriggered: monitorTab.refreshMonitors()
+    }
+
+    // Primary can't be set via `niri msg output` in niri 26.04, so it is persisted in config.kdl and reloaded.
+    function setPrimary(name) {
+        if (!name) return;
+        var cfgPath = Quickshell.env("HOME") + "/.config/niri/config.kdl";
+        var cfg = QFile(cfgPath);
+        if (!cfg.open(io.ReadOnly | io.Text)) {
+            shell.showToast("Could not read config.kdl", "\uf071");
+            return;
+        }
+        var text = cfg.readAll();
+        cfg.close();
+
+        // Walk each top-level `output "NAME" { ... }` block, strip any primary flag, and add primary true to the target.
+        var re = /(output\s+"([^"]+)"\s*\{)/g;
+        var result = "";
+        var last = 0;
+        var m;
+        while ((m = re.exec(text)) !== null) {
+            var openIdx = m.index + m[0].length - 1; // index of '{'
+            var depth = 1;
+            var i = openIdx + 1;
+            for (; i < text.length && depth > 0; i++) {
+                if (text[i] === '{') depth++;
+                else if (text[i] === '}') depth--;
+            }
+            var blockEnd = i; // index of '}'
+            var block = text.substring(openIdx + 1, blockEnd);
+            var outName = m[2];
+            var body = block.replace(/\bprimary\s+true\s*/g, "");
+            if (outName === name) body = "primary true\n" + body;
+            result += text.substring(last, openIdx + 1) + body + "}";
+            last = blockEnd + 1;
+        }
+        result += text.substring(last);
+        cfg.open(io.WriteOnly | io.Text);
+        cfg.write(result);
+        cfg.close();
+        Quickshell.execDetached(["niri", "msg", "action", "load-config-file"]);
+        shell.showToast("Primary: " + name, "\uf108");
     }
 
     function applyMonitorMutation(idx, mutatorFn, niriArgs) {
@@ -380,6 +446,19 @@ Item {
                                         font.family: theme.uiFont
                                     }
                                 }
+                                Rectangle {
+                                    visible: monitorTab.primaryMonitorName === modelData.name
+                                    width: 44; height: 14; radius: 7
+                                    color: theme.accent
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: "PRIMARY"
+                                        color: "#050505"
+                                        font.pixelSize: 7
+                                        font.bold: true
+                                        font.family: theme.uiFont
+                                    }
+                                }
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: modelData.width + "×" + modelData.height
@@ -394,7 +473,7 @@ Item {
                                 drag.target: screenCard
                                 drag.axis: Drag.XAndYAxis
                                 onPressed: {
-                                    monitorTab.selectedMonitorIdx = index;
+                                    monitorTab.selectedMonitorName = modelData.name;
                                     screenCard.dragging = true;
                                     cursorShape = Qt.ClosedHandCursor;
                                 }
@@ -435,7 +514,7 @@ Item {
                             border.color: active ? theme.accent : "#262630"
                             border.width: 1
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: monitorTab.selectedMonitorIdx = index }
+                            TapHandler { onTapped: monitorTab.selectedMonitorName = modelData.name }
                             Row {
                                 anchors.centerIn: parent
                                 spacing: 5
@@ -535,6 +614,46 @@ Item {
                             text: (monitorTab.selectedMon && monitorTab.selectedMon.enabled) ? "Active" : "Off"
                             color: (monitorTab.selectedMon && monitorTab.selectedMon.enabled) ? "#34D399" : "#F87171"
                             font.pixelSize: 9
+                            font.bold: true
+                            font.family: theme.uiFont
+                        }
+                    }
+                }
+
+                // Primary Monitor Toggle
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 30
+                    radius: 8
+                    color: (monitorTab.selectedMon && monitorTab.primaryMonitorName === monitorTab.selectedMon.name) ? "#162E24" : "#18181E"
+                    border.color: (monitorTab.selectedMon && monitorTab.primaryMonitorName === monitorTab.selectedMon.name) ? "#34D399" : "#26262C"
+                    border.width: 1
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler {
+                        onTapped: {
+                            var m = monitorTab.selectedMon;
+                            if (!m) return;
+                            monitorTab.setPrimary(m.name);
+                        }
+                    }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 8
+                        Text {
+                            text: "\uf108"
+                            color: (monitorTab.selectedMon && monitorTab.primaryMonitorName === monitorTab.selectedMon.name) ? "#34D399" : theme.textMuted
+                            font.pixelSize: 11
+                            font.family: theme.iconFont
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: (monitorTab.selectedMon && monitorTab.primaryMonitorName === monitorTab.selectedMon.name)
+                                    ? "Primary Monitor"
+                                    : "Make Primary"
+                            color: (monitorTab.selectedMon && monitorTab.primaryMonitorName === monitorTab.selectedMon.name) ? theme.text : theme.textMuted
+                            font.pixelSize: 10
                             font.bold: true
                             font.family: theme.uiFont
                         }
