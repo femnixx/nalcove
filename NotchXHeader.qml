@@ -124,7 +124,7 @@ Item {
                 spacing: 4
 
                 Repeater {
-                    model: ["Home", "Media", "Shelf", "Notes", "Calendar", "Audio", "Timer", "Apps", "Wallpaper", "System", "Monitor", "Settings"]
+                    model: ["Home", "Media", "Shelf", "Notes", "Calendar", "Audio", "Timer", "Apps", "Wallpaper", "System", "Monitor"]
                     Rectangle {
                         id: primaryChip
                         readonly property bool isActive: shell.currentTab === modelData
@@ -162,7 +162,7 @@ Item {
 
                 // "More ▾" Button to Toggle Row 2
                 Rectangle {
-                    readonly property bool hasActiveSecondary: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs", "Weather"].indexOf(shell.currentTab) !== -1
+                    readonly property bool hasActiveSecondary: ["Clipboard", "Bluetooth", "Network", "Power", "Notifs", "Weather", "Settings"].indexOf(shell.currentTab) !== -1
                     width: 50
                     height: 28
                     radius: 9
