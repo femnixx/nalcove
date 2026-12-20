@@ -62,6 +62,17 @@ ShellRoot {
     property var notifHistory: []
     property var activeToast: null
 
+    property string toastMsg: ""
+    property string toastIcon: ""
+    property bool toastVisible: false
+
+    function showToast(msg, icon) {
+        shell.toastMsg = msg;
+        shell.toastIcon = icon;
+        shell.toastVisible = true;
+        toastHideTimer.restart();
+    }
+
     function pushNotification(appName, summary, body, urgency) {
         var entry = {
             id: String(Date.now()) + "_" + Math.floor(Math.random() * 1000),
@@ -98,6 +109,13 @@ ShellRoot {
         interval: 4500
         repeat: false
         onTriggered: shell.activeToast = null
+    }
+
+    Timer {
+        id: toastHideTimer
+        interval: 2500
+        repeat: false
+        onTriggered: shell.toastVisible = false
     }
 
     // ---- Smart Active Media Player (ignores WhatsApp/browser stubs, prefers playing, then oldest first-seen) ----
@@ -635,6 +653,70 @@ ShellRoot {
                     wrapMode: Text.WordWrap
                     maximumLineCount: 3
                     elide: Text.ElideRight
+                }
+            }
+        }
+    }
+
+    // Top-Right Volume/Brightness/Screenshot Toast Popup
+    WlrLayershell {
+        id: toastLayer2
+        layer: WlrLayer.Overlay
+        namespace: "notch-toast2"
+        exclusionMode: ExclusionMode.Ignore
+        color: "transparent"
+        anchors { top: true; right: true }
+        margins.top: 78
+        margins.right: 16
+        implicitWidth: 340
+        implicitHeight: toastCard2.implicitHeight + 10
+        visible: shell.toastVisible
+
+        Rectangle {
+            id: toastCard2
+            width: 330
+            implicitHeight: toastCol2.implicitHeight + 20
+            radius: 14
+            color: "#17171B"
+            border.color: "#3A3445"
+            border.width: 1
+
+            ColumnLayout {
+                id: toastCol2
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: 12
+                spacing: 8
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Rectangle {
+                        width: 30; height: 30; radius: 8
+                        color: "#26222E"
+                        border.color: "#3B3347"
+                        border.width: 1
+                        Text {
+                            anchors.centerIn: parent
+                            text: shell.toastIcon
+                            color: theme.accent
+                            font.pixelSize: 13
+                            font.family: theme.iconFont
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: shell.toastMsg
+                        color: theme.text
+                        font.pixelSize: 12
+                        font.bold: true
+                        font.family: theme.uiFont
+                        wrapMode: Text.WordWrap
+                        elide: Text.ElideRight
+                    }
                 }
             }
         }

@@ -323,6 +323,7 @@ Item {
                             if (!pressed && homeTab.pendingVol >= 0) {
                                 volApplyTimer.stop();
                                 exec("wpctl", ["set-volume", "@DEFAULT_AUDIO_SINK@", Math.round(value) + "%"]);
+                                shell.showToast("Output Volume " + Math.round(value) + "%", "\uf028");
                             }
                         }
                         background: Rectangle {
@@ -418,6 +419,7 @@ Item {
                                         onClicked: {
                                             homeTab.switchGlobalOutput(model.sinkName, model.desc);
                                             sinkPopup.close();
+                                            shell.showToast("Output: " + model.desc, "\uf028");
                                         }
                                     }
                                 }
@@ -441,6 +443,7 @@ Item {
                             if (!pressed && homeTab.pendingMicVol >= 0) {
                                 micApplyTimer.stop();
                                 exec("wpctl", ["set-volume", "@DEFAULT_AUDIO_SOURCE@", Math.round(value) + "%"]);
+                                shell.showToast("Input Volume " + Math.round(value) + "%", "\uf130");
                             }
                         }
                         background: Rectangle {
@@ -536,6 +539,7 @@ Item {
                                         onClicked: {
                                             homeTab.switchGlobalInput(model.sourceName, model.desc);
                                             sourcePopup.close();
+                                            shell.showToast("Input: " + model.desc, "\uf130");
                                         }
                                     }
                                 }
@@ -563,6 +567,7 @@ Item {
                             if (!pressed && homeTab.pendingBright >= 0) {
                                 brightApplyTimer.stop();
                                 exec("brightnessctl", ["set", Math.round(value) + "%"]);
+                                shell.showToast("Brightness " + Math.round(value) + "%", "\uf185");
                             }
                         }
                         background: Rectangle {
@@ -968,7 +973,7 @@ Item {
                         Layout.fillWidth: true; Layout.fillHeight: true; radius: 11
                         color: theme.cardInner; border.color: theme.cardBorder; border.width: 1
                         Text { anchors.centerIn: parent; text: "\uf0c4"; color: theme.text; font.pixelSize: 13; font.family: theme.iconFont }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: exec("sh", ["-c", "grim -g \"$(slurp)\" - | wl-copy"]) }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { exec("sh", ["-c", "grim -g \"$(slurp)\" - | wl-copy"]); shell.showToast("Screenshot copied to clipboard", "\uf0c4"); } }
                     }
 
                     // 5. Color Palette / Brush (Empty function)

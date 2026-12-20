@@ -533,6 +533,7 @@ Item {
                             if (!pressed && audioTab.pendingOutVol >= 0) {
                                 outVolTimer.stop();
                                 Quickshell.execDetached(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", Math.round(value) + "%"]);
+                                shell.showToast("Output Volume " + Math.round(value) + "%", "\uf028");
                             }
                         }
                         background: Rectangle {
@@ -572,6 +573,7 @@ Item {
                             if (!pressed && audioTab.pendingMicVol >= 0) {
                                 micVolTimer.stop();
                                 Quickshell.execDetached(["wpctl", "set-volume", "@DEFAULT_AUDIO_SOURCE@", Math.round(value) + "%"]);
+                                shell.showToast("Input Volume " + Math.round(value) + "%", "\uf130");
                             }
                         }
                         background: Rectangle {
