@@ -803,6 +803,25 @@ ShellRoot {
                 } else if (event.key === Qt.Key_F12) {
                     shell.notchState === 2 ? shell.collapse() : shell.open();
                     event.accepted = true;
+                } else if (event.modifiers & Qt.KeyboardModifier.MetaModifier) {
+                    shell.open();
+                    if (event.key === Qt.Key_V) shell.selectTab("Clipboard");
+                    else if (event.key === Qt.Key_N) shell.selectTab("Notes");
+                    else if (event.key === Qt.Key_C) shell.selectTab("Calendar");
+                    else if (event.key === Qt.Key_M) shell.selectTab("Media");
+                    else if (event.key === Qt.Key_B) shell.selectTab("Bluetooth");
+                    else if (event.key === Qt.Key_P) shell.selectTab("Power");
+                    else if (event.key === Qt.Key_T) shell.selectTab("Timer");
+                    else if (event.key === Qt.Key_W) shell.selectTab("Wallpaper");
+                    else if (event.key === Qt.Key_S) shell.selectTab("System");
+                    else if (event.key === Qt.Key_A) shell.selectTab("Apps");
+                    else if (event.key === Qt.Key_R) shell.selectTab("Notifs");
+                    else if (event.key === Qt.Key_O) shell.selectTab("Weather");
+                    else if (event.key === Qt.Key_E) shell.selectTab("Monitor");
+                    else if (event.key === Qt.Key_G) shell.selectTab("Audio");
+                    else if (event.key === Qt.Key_X) shell.selectTab("Network");
+                    else if (event.key === Qt.Key_H) shell.selectTab("Home");
+                    event.accepted = true;
                 }
             }
 
