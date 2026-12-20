@@ -254,7 +254,7 @@ Item {
                 if (text[i] === '{') depth++;
                 else if (text[i] === '}') depth--;
             }
-            var blockEnd = i; // index of '}'
+            var blockEnd = i - 1; // index of closing '}' (exclusive end for block content)
             var block = text.substring(openIdx + 1, blockEnd);
             var outName = m[2];
             var body = block.replace(/\bprimary\s+true\s*/g, "");
