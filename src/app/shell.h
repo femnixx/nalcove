@@ -6,6 +6,7 @@
 #include <vector>
 #include <wayland-client.h>
 #include <scene/node.h>
+#include <scene/animation_manager.h>
 #include <scene/input_dispatcher.h>
 #include <ui/controls/button.h>
 #include <ui/controls/slider.h>
@@ -96,6 +97,10 @@ private:
     bool running_ = false;
     bool bar_ready_ = false;  // set once layer-shell configure has been acked
     float last_bar_h_ = 0;   // last layer-surface height configured
+    float header_h() const { return moreExpanded_ ? 72.0f : 44.0f; }  // 44 == geom.headerH
+    float bar_h_ = 0;        // animated body height (persists across frames)
+    notch::scene::Spring* bar_spring_ = nullptr;  // cached spring driving bar_h_
+    bool moreExpanded_ = true;  // NotchXHeader.moreExpanded (shows secondary tab row)
 
     int width_ = 1040, height_ = 400;
 

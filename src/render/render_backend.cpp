@@ -6,41 +6,39 @@
 namespace notch::render {
 
 static const char* RECT_VERT = R"(
-attribute vec2 position;
-uniform vec2 u_rect;
-uniform vec4 u_radius;
-varying vec2 v_uv;
+attribute vec2 position;      // NDC (-1..1)
+uniform vec2 u_rect;          // pixel size (w,h)
+varying vec2 v_uv;            // 0..1
 void main() {
-    v_uv = position;
-    gl_Position = vec4(position * 2.0 - 1.0, 0.0, 1.0);
+    v_uv = position * 0.5 + 0.5;
+    gl_Position = vec4(position, 0.0, 1.0);
 }
 )";
 
 static const char* RECT_FRAG = R"(
-precision mediump float;
+precision highp float;
 varying vec2 v_uv;
-uniform vec2 u_rect;
+uniform vec2 u_rect;          // pixel size (w,h)
+uniform vec2 u_origin;        // rect origin (x,y) in pixels
 uniform float u_radius;
 uniform vec4 u_color;
 void main() {
-    vec2 uv = v_uv * u_rect;
-    vec2 wh = u_rect * 0.5;
-    vec2 d = abs(uv - wh) - (wh - u_radius);
-    float d2 = max(d.x, d.y);
-    vec2 d3 = clamp(d, 0.0, d2);
-    float dist = length(d3) + min(d2, 0.0);
+    vec2 p = v_uv * u_rect + u_origin;   // absolute pixel coords
+    vec2 wh = u_origin + u_rect * 0.5;   // absolute center
+    vec2 q = abs(p - wh) - (wh - u_radius);
+    float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - u_radius;
     float a = smoothstep(0.0, 1.0, -dist);
     gl_FragColor = u_color * a;
 }
 )";
 
 static const char* TEX_VERT = R"(
-attribute vec2 position;
-attribute vec2 texcoord;
+attribute vec2 position;      // NDC
+attribute vec2 texcoord;      // 0..1
 varying vec2 v_texcoord;
 void main() {
     v_texcoord = texcoord;
-    gl_Position = vec4(position * 2.0 - 1.0, 0.0, 1.0);
+    gl_Position = vec4(position, 0.0, 1.0);
 }
 )";
 
@@ -126,6 +124,10 @@ void RenderBackend::enable_blend(bool enable) {
 }
 
 void RenderBackend::set_scissor(int x, int y, int w, int h) {
+    if (w <= 0 || h <= 0) {
+        glDisable(GL_SCISSOR_TEST);  // properly disable instead of a 0x0 rect
+        return;
+    }
     glEnable(GL_SCISSOR_TEST);
     glScissor(x, y, w, h);
 }
@@ -153,9 +155,11 @@ void RenderBackend::draw_rounded_rect(float x, float y, float w, float h,
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, 0);
 
     GLint loc_rect = glGetUniformLocation(rect_program_, "u_rect");
+    GLint loc_origin = glGetUniformLocation(rect_program_, "u_origin");
     GLint loc_radius = glGetUniformLocation(rect_program_, "u_radius");
     GLint loc_color = glGetUniformLocation(rect_program_, "u_color");
     glUniform2f(loc_rect, w, h);
+    glUniform2f(loc_origin, x, y);
     glUniform1f(loc_radius, radius);
     glUniform4f(loc_color, r, g, b, a);
 
@@ -248,6 +252,42 @@ void RenderBackend::draw_triangle(float x1, float y1, float x2, float y2, float 
     glUniform4f(loc_color, r, g, b, a);
 
     glDrawArrays(GL_TRIANGLES, 0, 3);
+    glDisableVertexAttribArray(0);
+}
+
+void RenderBackend::draw_quarter_disc(float cx, float cy, float r, bool top_left,
+                                     float rcol, float gcol, float bcol, float a) {
+    // Fill a quarter-disc centered at (cx,cy). top_left=true fills the quadrant
+    // down-right (x>cx, y>cy) [for a top-left notch corner]; false fills down-left.
+    glUseProgram(rect_program_);
+    glEnableVertexAttribArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+
+    const int SEGS = 16;
+    GLint loc_color = glGetUniformLocation(rect_program_, "u_color");
+    glUniform4f(loc_color, rcol, gcol, bcol, a);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, 0);
+
+    float cx0 = cx, cy0 = cy;
+    for (int i = 0; i < SEGS; ++i) {
+        float a0 = (float)i / SEGS;
+        float a1 = (float)(i + 1) / SEGS;
+        float x0, y0, x1, y1;
+        if (top_left) {
+            x0 = cx + r * a0; y0 = cy + r * a0;
+            x1 = cx + r * a1; y1 = cy + r * a1;
+        } else {
+            x0 = cx - r * a0; y0 = cy + r * a0;
+            x1 = cx - r * a1; y1 = cy + r * a1;
+        }
+        float p0x = 2.0f * cx0 / viewport_w_ - 1.0f, p0y = 1.0f - 2.0f * cy0 / viewport_h_;
+        float p1x = 2.0f * x0 / viewport_w_ - 1.0f, p1y = 1.0f - 2.0f * y0 / viewport_h_;
+        float p2x = 2.0f * x1 / viewport_w_ - 1.0f, p2y = 1.0f - 2.0f * y1 / viewport_h_;
+        float verts[] = { p0x,p0y, p1x,p1y, p2x,p2y };
+        glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, 0);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
     glDisableVertexAttribArray(0);
 }
 

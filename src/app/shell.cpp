@@ -16,6 +16,9 @@
 #include <services/audio_brightness_service.h>
 #include <services/mpris_service.h>
 #include <core/resource_paths.h>
+#include <cstring>
+#include <vector>
+#include <array>
 
 using namespace notch::ui;
 using namespace notch::ui::controls;
@@ -69,7 +72,7 @@ bool Shell::initialize() {
     // Configure with the primary output, sized to the expanded notch, so the
     // layer surface is exactly the notch (not full-screen black).
     bar_surface_->configure(sw_.primary_output(), Layer::Top, "notch",
-                           (uint32_t)geom.expandedW, (uint32_t)(geom.headerH + geom.expandedH),
+                           (uint32_t)geom.expandedW, (uint32_t)(header_h() + geom.expandedH),
                            false, false, true, false,
                            -1, 0, 0, 0, 0);
     bar_surface_->commit();
@@ -147,16 +150,14 @@ void Shell::draw_notch_body(float x, float y, float w, float h, float radius) {
     body.border_width = 1.0f;
     body.render(&backend_);
 
-    // flare ears (concave quarter-circles at top corners)
-    // top-left ear
-    backend_.draw_triangle(x, y, x + flare, y, x, y + flare, 0.02f, 0.02f, 0.02f, 1.0f);
-    // top-right ear
-    backend_.draw_triangle(x + w, y, x + w - flare, y, x + w, y + flare, 0.02f, 0.02f, 0.02f, 1.0f);
+    // flare ears (curved quarter-disc fills at the top corners, NotchShape.qml)
+    backend_.draw_quarter_disc(x, y, flare, true, 0.02f, 0.02f, 0.02f, 1.0f);   // top-left
+    backend_.draw_quarter_disc(x + w, y, flare, false, 0.02f, 0.02f, 0.02f, 1.0f); // top-right
 }
 
 void Shell::ensure_bar_size() {
     float target_h = (state_ == NotchState::Collapsed) ? geom.pillH :
-                  (state_ == NotchState::Peek) ? geom.peekH : (geom.headerH + geom.expandedH);
+                  (state_ == NotchState::Peek) ? geom.peekH : (header_h() + geom.expandedH);
     float notch_w = (state_ == NotchState::Collapsed) ? geom.pillW :
                   (state_ == NotchState::Peek) ? geom.peekW : geom.expandedW;
     if (!bar_surface_ || !rc_.egl_surface()) return;
@@ -177,10 +178,18 @@ void Shell::render_bar() {
     // (Background is cleared transparent in render(); only the notch body is drawn.)
 
     float target_h = (state_ == NotchState::Collapsed) ? geom.pillH :
-                     (state_ == NotchState::Peek) ? geom.peekH : (geom.headerH + geom.expandedH);
-    float cur_h = 0;
-    scene::AnimationManager::instance().add_spring(&cur_h, target_h,
-        geom.spring, geom.damping, geom.mass);
+                     (state_ == NotchState::Peek) ? geom.peekH : (header_h() + geom.expandedH);
+    // Animated body height: a single persistent spring (cached, not re-added each
+    // frame) drives bar_h_ toward the target so the body actually renders at the
+    // full height and animates on expand/collapse. (A local cur_h reset to 0 each
+    // frame with a fresh spring always pointed at a doomed stack value -> body was 0-height.)
+    if (!bar_spring_) {
+        bar_spring_ = &scene::AnimationManager::instance().add_spring(
+            &bar_h_, target_h, geom.spring, geom.damping, geom.mass);
+    } else {
+        bar_spring_->target = target_h;
+    }
+    float cur_h = bar_h_;
 
     float notch_w = (state_ == NotchState::Collapsed) ? geom.pillW :
                   (state_ == NotchState::Peek) ? geom.peekW : geom.expandedW;
@@ -189,7 +198,7 @@ void Shell::render_bar() {
     float radius = (state_ == NotchState::Collapsed) ? geom.pillH / 2 :
                   (state_ == NotchState::Peek) ? 20 : geom.radiusExpanded;
 
-    // Draw the notch body (black + ears)
+// Draw the notch body (black + ears)
     draw_notch_body(nx, 0, notch_w, cur_h, radius);
 
     if (state_ == NotchState::Collapsed || state_ == NotchState::Peek) {
@@ -246,101 +255,185 @@ void Shell::render_bar() {
     }
 }
 
-void Shell::render_header(float nx, float hdr_h, float notch_w) {
-    // NotchXHeader.qml Row 1: primary tab chips + More | date/time + battery + action pill
-    float pad = 16;
-    float row_y = 6;
-    float row_h = 30;
+// Read system battery (capacity %, charging) from sysfs, like NotchXHeader.
+static void read_system_battery(int& pct, bool& charging) {
+    pct = -1; charging = false;
+    FILE* f = fopen("/sys/class/power_supply/BAT0/capacity", "r");
+    if (f) { if (fscanf(f, "%d", &pct) != 1) pct = -1; fclose(f); }
+    if (pct < 0) {
+        f = fopen("/sys/class/power_supply/BAT1/capacity", "r");
+        if (f) { if (fscanf(f, "%d", &pct) != 1) pct = -1; fclose(f); }
+    }
+    if (pct >= 0) {
+        f = fopen("/sys/class/power_supply/BAT0/status", "r");
+        if (!f) f = fopen("/sys/class/power_supply/BAT1/status", "r");
+        if (f) { char s[32]; if (fscanf(f, "%31s", s) == 1) charging = (strcmp(s, "Charging") == 0); fclose(f); }
+    }
+}
 
-    // Primary tab chips: Home, Media, Shelf, Notes, Calendar, Audio, Timer, Apps, Wallpaper, System, Monitor
+void Shell::render_header(float nx, float hdr_h, float notch_w) {
+    (void)hdr_h;
+    const float pad = 16;
+    const float row_y = 6;
+    const float row_h = 30;
+
+    // Row 1 left: 11 primary chips (50x28, radius 8) + "More" toggle (50x28, radius 9)
     const char* primary_tabs[] = {"Home","Media","Shelf","Notes","Calendar","Audio","Timer","Apps","Wallpaper","System","Monitor"};
     const char* icons[] = {"\uf015","\uf001","\uf07c","\uf02d","\uf073","\uf1de","\uf017","\uf00a","\uf03e","\uf085","\uf108"};
-    float chip_w = 50, chip_h = 28, chip_gap = 4;
+    const float chip_w = 50, chip_h = 28, chip_gap = 4;
     float cx = nx + pad;
-    float cy = row_y;
     for (int i = 0; i < 11; ++i) {
         bool active = (current_tab_ == primary_tabs[i]);
         controls::Box chip;
-        chip.x = cx; chip.y = cy;
-        chip.w = chip_w; chip.h = chip_h;
-        chip.radius = 8;
+chip.x = cx; chip.y = row_y; chip.w = chip_w; chip.h = chip_h; chip.radius = 8;
         chip.fill = active ? hex_color(0x2A2535) : hex_color(0x000000, 0.0f);
-        // translucent accent border when active
         chip.border = active ? Color{theme.accent.r, theme.accent.g, theme.accent.b, 0.45f}
                             : hex_color(0x000000, 0.0f);
         chip.border_width = active ? 1 : 0;
         chip.render(&backend_);
 
         controls::Label ic;
-        ic.text = icons[i];
-        ic.pixel_size = 10;
+        ic.text = icons[i]; ic.pixel_size = 10;
         ic.color = active ? theme.accent : theme.chipInactiveText;
         ic.font_family = fonts.iconFont;
         float iw, ih; ic.measure(iw, ih);
-        ic.x = cx + (chip_w - iw) / 2;
-        ic.y = cy + 3;
+        ic.x = cx + (chip_w - iw) / 2; ic.y = row_y + 3;
         ic.render(&backend_, nullptr);
 
         controls::Label lbl;
-        lbl.text = primary_tabs[i];
-        lbl.pixel_size = 8;
-        lbl.bold = active;
+        lbl.text = primary_tabs[i]; lbl.pixel_size = 8; lbl.bold = active;
         lbl.color = active ? theme.accent : theme.chipInactiveText;
         lbl.font_family = fonts.uiFont;
         float lw, lh; lbl.measure(lw, lh);
-        lbl.x = cx + (chip_w - lw) / 2;
-        lbl.y = cy + 15;
+        lbl.x = cx + (chip_w - lw) / 2; lbl.y = row_y + 15;
         lbl.render(&backend_, nullptr);
-
         cx += chip_w + chip_gap;
     }
 
-    // Right side: date/time + battery + action pill
-    float right_x = nx + notch_w - pad;
-    // date/time text (muted 11px)
-    controls::Label dt;
-    dt.text = "Mon 21 Dec · 12:00 PM";
-    dt.pixel_size = 11;
-    dt.color = theme.textMuted;
-    dt.font_family = fonts.uiFont;
-    float dtw, dth; dt.measure(dtw, dth);
-    dt.x = right_x - dtw;
-    dt.y = row_y + (row_h - dth) / 2 - 1;
-    dt.render(&backend_, nullptr);
+    // "More" toggle (50x28, radius 9): expands/collapses the secondary row
+    {
+        bool on = moreExpanded_;
+        controls::Box more;
+        more.x = cx + 4; more.y = row_y; more.w = 50; more.h = 28; more.radius = 9;
+        more.fill = on ? hex_color(0x2A2534) : hex_color(0x000000, 0.0f);
+        more.border = on ? hex_color(0x5A4A78) : hex_color(0x000000, 0.0f);
+        more.border_width = on ? 1 : 0;
+        more.render(&backend_);
 
-    // action pill (pin/notes/close) at far right
-    float pill_y = row_y + 1;
+        controls::Label mi;
+        mi.text = on ? "\uf077" : "\uf141";  // chevron-up / burger
+        mi.pixel_size = 12; mi.color = on ? theme.accent : theme.chipInactiveText;
+        mi.font_family = fonts.iconFont;
+        float miw, mih; mi.measure(miw, mih);
+        mi.x = cx + 4 + (50 - miw) / 2; mi.y = row_y + 2;
+        mi.render(&backend_, nullptr);
+
+        controls::Label ml;
+        ml.text = "More"; ml.pixel_size = 10; ml.bold = on;
+        ml.color = on ? theme.accent : theme.chipInactiveText;
+        ml.font_family = fonts.uiFont;
+        float mlw, mlh; ml.measure(mlw, mlh);
+        ml.x = cx + 4 + (50 - mlw) / 2; ml.y = row_y + 16;
+        ml.render(&backend_, nullptr);
+
+        add_input_binding(cx + 4, row_y, 50, 28, [this]() { moreExpanded_ = !moreExpanded_; });
+        cx += 50 + chip_gap;
+    }
+
+    // Row 1 right: date/time + battery pill + action pill, right-aligned
+    int bpct = -1; bool bcharging = false;
+    read_system_battery(bpct, bcharging);
+
+    float right_row_y = row_y;
+    // action pill (pin/notes/close) at the far right
     float btn = 24;
     float pill_w = btn * 3 + 12;
     float pill_x = nx + notch_w - pad - pill_w;
     controls::Box pill;
-    pill.x = pill_x; pill.y = pill_y;
-    pill.w = pill_w; pill.h = 28;
-    pill.radius = 14;
-    pill.fill = theme.darkPill;
-    pill.border = theme.darkPillBorder;
-    pill.border_width = 1;
+    pill.x = pill_x; pill.y = right_row_y + 1; pill.w = pill_w; pill.h = 28; pill.radius = 14;
+    pill.fill = theme.darkPill; pill.border = theme.darkPillBorder; pill.border_width = 1;
     pill.render(&backend_);
-
     const char* act_icons[] = {"\uf08d", "\uf02d", "\uf00d"};
     for (int i = 0; i < 3; ++i) {
         float bx = pill_x + 4 + i * (btn + 4);
         controls::Box btn_box;
-        btn_box.x = bx; btn_box.y = pill_y + 2;
-        btn_box.w = btn; btn_box.h = btn;
-        btn_box.radius = 8;
-        btn_box.fill = hex_color(0x1E1E22); // #1E1E22
+        btn_box.x = bx; btn_box.y = right_row_y + 3; btn_box.w = btn; btn_box.h = btn; btn_box.radius = 8;
+        btn_box.fill = hex_color(0x1E1E22);
         btn_box.render(&backend_);
-
         controls::Label ai;
-        ai.text = act_icons[i];
-        ai.pixel_size = 11;
-        ai.color = theme.textMuted;
+        ai.text = act_icons[i]; ai.pixel_size = 11; ai.color = theme.textMuted;
         ai.font_family = fonts.iconFont;
         float aiw, aih; ai.measure(aiw, aih);
-        ai.x = bx + (btn - aiw) / 2;
-        ai.y = pill_y + 2 + (btn - aih) / 2;
+        ai.x = bx + (btn - aiw) / 2; ai.y = right_row_y + 3 + (btn - aih) / 2;
         ai.render(&backend_, nullptr);
+    }
+
+    // battery pill (colored) just left of the action pill
+    float bat_x = pill_x - 14;
+    if (bpct >= 0) {
+        // battery color: green on AC/charging, low=battery thresholds
+        Color bc;
+        if (bcharging) bc = hex_color(0x34D399);
+        else if (bpct <= 10) bc = hex_color(0xF87171);
+        else if (bpct <= 20) bc = hex_color(0xFBBF24);
+        else if (bpct <= 35) bc = hex_color(0xF59E0B);
+        else bc = hex_color(0x8E8E93);
+        controls::Box bat;
+        bat.x = bat_x; bat.y = right_row_y + 2; bat.w = 40; bat.h = 26; bat.radius = 13;
+        bat.fill = bc; bat.border = bc; bat.border_width = 1;
+        bat.render(&backend_);
+        controls::Label bat_txt;
+        bat_txt.text = std::to_string(bpct) + "%";
+        bat_txt.pixel_size = 11; bat_txt.bold = true; bat_txt.color = hex_color(0xFFFFFF);
+        bat_txt.font_family = fonts.uiFont;
+        float btw, bth; bat_txt.measure(btw, bth);
+        bat_txt.x = bat_x + (40 - btw) / 2; bat_txt.y = right_row_y + 2 + (26 - bth) / 2;
+        bat_txt.render(&backend_, nullptr);
+    }
+
+    // date/time text, right-aligned before the battery/action group
+    controls::Label dt;
+    dt.text = "Mon 21 Dec · 12:00 PM";
+    dt.pixel_size = 11; dt.color = theme.textMuted; dt.font_family = fonts.uiFont;
+    float dtw, dth; dt.measure(dtw, dth);
+    float group_right = (bpct >= 0) ? (bat_x - 14) : pill_x;
+    dt.x = group_right - dtw - 10;
+    dt.y = right_row_y + (row_h - dth) / 2 - 1;
+    dt.render(&backend_, nullptr);
+
+    // Row 2: secondary tabs (when moreExpanded_) - 7 chips
+    if (moreExpanded_) {
+        const char* sec_tabs[] = {"Clipboard","Bluetooth","Network","Power","Notifs","Weather","Settings"};
+        const char* sec_icons[] = {"\uf0ea","\uf294","\uf1eb","\uf0e7","\uf0f3","\uf0c2","\uf013"};
+        float sy = row_y + 30;
+        float sx = nx + pad;
+        for (int i = 0; i < 7; ++i) {
+            bool active = (current_tab_ == sec_tabs[i]);
+            controls::Box chip;
+            chip.x = sx; chip.y = sy; chip.w = 50; chip.h = 28; chip.radius = 8;
+            chip.fill = active ? hex_color(0x2A2535) : hex_color(0x000000, 0.0f);
+            chip.border = active ? Color{theme.accent.r, theme.accent.g, theme.accent.b, 0.45f}
+                                : hex_color(0x000000, 0.0f);
+            chip.border_width = active ? 1 : 0;
+            chip.render(&backend_);
+
+            controls::Label ic;
+            ic.text = sec_icons[i]; ic.pixel_size = 10;
+            ic.color = active ? theme.accent : theme.chipInactiveText;
+            ic.font_family = fonts.iconFont;
+            float iw, ih; ic.measure(iw, ih);
+            ic.x = sx + (50 - iw) / 2; ic.y = sy + 3;
+            ic.render(&backend_, nullptr);
+
+            controls::Label lbl;
+            lbl.text = sec_tabs[i]; lbl.pixel_size = 8; lbl.bold = active;
+            lbl.color = active ? theme.accent : theme.chipInactiveText;
+            lbl.font_family = fonts.uiFont;
+            float lw, lh; lbl.measure(lw, lh);
+            lbl.x = sx + (50 - lw) / 2; lbl.y = sy + 15;
+            lbl.render(&backend_, nullptr);
+            sx += 50 + chip_gap;
+        }
     }
 }
 
@@ -963,7 +1056,7 @@ void Shell::render_expanded() {
     // Content area lives inside the notch, below the header. render() applies a
     // scissor to this region so nothing bleeds onto the desktop (no full-screen
     // black box).
-    float hdr = geom.headerH;
+    float hdr = header_h();
 
     // Content background (cardBg) filling the notch content region
     controls::Box card;
@@ -1005,20 +1098,21 @@ void Shell::render() {
 
     render_bar();
     if (state_ == NotchState::Peek) render_peek();
+    if (state_ == NotchState::Peek) render_peek();
     if (state_ == NotchState::Expanded) {
         // Clip content to the notch region below the header so it never bleeds
         // onto the desktop (avoids the full-screen black box).
         float notch_w = geom.expandedW;
         float nx = (width_ - notch_w) / 2;
         float cur_h = (state_ == NotchState::Collapsed) ? geom.pillH :
-                      (state_ == NotchState::Peek) ? geom.peekH : (geom.headerH + geom.expandedH);
-        backend_.set_scissor((int)nx, (int)geom.headerH,
-                            (int)notch_w, (int)(cur_h - geom.headerH));
+                      (state_ == NotchState::Peek) ? geom.peekH : (header_h() + geom.expandedH);
+        backend_.set_scissor((int)nx, (int)header_h(),
+                            (int)notch_w, (int)(cur_h - header_h()));
         render_expanded();
         backend_.set_scissor(0, 0, 0, 0); // disable scissor
     }
 
-    backend_.end_frame();
+backend_.end_frame();
     rc_.swap_buffers();
 }
 
