@@ -91,7 +91,7 @@ private:
     scene::Node::Ptr root_;
     scene::InputDispatcher dispatcher_;
 
-    NotchState state_ = NotchState::Collapsed;
+    NotchState state_ = NotchState::Expanded;
     std::string current_tab_ = "Home";
     bool running_ = false;
     bool bar_ready_ = false;  // set once layer-shell configure has been acked

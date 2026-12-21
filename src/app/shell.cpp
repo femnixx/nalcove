@@ -999,8 +999,9 @@ void Shell::render() {
     rc_.make_current();
     backend_.begin_frame();
     backend_.set_viewport(width_, height_);
-    // Clear to transparent so the desktop shows through except the notch itself.
-    backend_.clear(0, 0, 0, 0);
+    // Clear to opaque black so the notch surface is always visible (sized to the
+    // notch via ensure_bar_size; not a full-screen black box).
+    backend_.clear(0, 0, 0, 1);
 
     render_bar();
     if (state_ == NotchState::Peek) render_peek();
