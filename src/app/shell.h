@@ -69,7 +69,9 @@ private:
     void render_network_tab();
     void render_settings_tab();
     void render_tab_placeholder(const std::string& name);
-    void draw_notch_body(float x, float y, float w, float h, float radius);
+    void draw_notch_body(float x, float y, float w, float h,
+                         float bodyX, float bodyW, float bodyH,
+                         float rTop, float rBot, float flare);
     void render_header(float nx, float hdr_h, float notch_w);
     void ensure_bar_size();  // reconfigure layer surface to match current notch height
 

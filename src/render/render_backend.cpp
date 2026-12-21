@@ -53,6 +53,35 @@ void main() {
 }
 )";
 
+// Notch body shader: renders the notch silhouette (body + flare ears) as a
+// signed-distance field. The body is a rect with square top corners and rounded
+// bottom corners; two outward quarter-circle ears flare from the top corners.
+static const char* NOTCH_VERT = R"(
+attribute vec2 position;
+varying vec2 v_uv;
+void main() {
+    v_uv = position * 0.5 + 0.5;
+    gl_Position = vec4(position, 0.0, 1.0);
+}
+)";
+
+static const char* NOTCH_FRAG = R"(
+precision highp float;
+varying vec2 v_uv;
+uniform vec2 u_rect;      // surface size (w,h) in pixels
+uniform float u_bodyX;    // body left offset within surface
+uniform float u_bodyW;    // body width
+uniform float u_bodyH;    // body height
+uniform float u_rTop;     // top corner radius
+uniform float u_rBot;     // bottom corner radius
+uniform float u_flare;    // ear flare radius
+uniform vec4 u_fill;      // body/ear fill color (#050505)
+uniform vec4 u_border;    // 1px body border color (#3A3A42)
+void main() {
+    gl_FragColor = u_fill;
+}
+)";
+
 RenderBackend::RenderBackend(EGLDisplay display) : display_(display) {
     // GL resources created lazily on first frame (context must be current)
 }
@@ -61,6 +90,7 @@ RenderBackend::~RenderBackend() {
     if (program_) glDeleteProgram(program_);
     if (rect_program_) glDeleteProgram(rect_program_);
     if (tex_program_) glDeleteProgram(tex_program_);
+    if (notch_program_) glDeleteProgram(notch_program_);
     if (vbo_) glDeleteBuffers(1, &vbo_);
 }
 
@@ -68,6 +98,7 @@ void RenderBackend::ensure_programs() {
     if (rect_program_) return; // already compiled
     if (!rect_program_) rect_program_ = compile_program(RECT_VERT, RECT_FRAG);
     if (!tex_program_) tex_program_ = compile_program(TEX_VERT, TEX_FRAG);
+    if (!notch_program_) notch_program_ = compile_program(NOTCH_VERT, NOTCH_FRAG);
     glGenBuffers(1, &vbo_);
 }
 
@@ -255,40 +286,54 @@ void RenderBackend::draw_triangle(float x1, float y1, float x2, float y2, float 
     glDisableVertexAttribArray(0);
 }
 
-void RenderBackend::draw_quarter_disc(float cx, float cy, float r, bool top_left,
-                                     float rcol, float gcol, float bcol, float a) {
-    // Fill a quarter-disc centered at (cx,cy). top_left=true fills the quadrant
-    // down-right (x>cx, y>cy) [for a top-left notch corner]; false fills down-left.
-    glUseProgram(rect_program_);
-    glEnableVertexAttribArray(0);
+void RenderBackend::draw_notch_body(float x, float y, float w, float h,
+                                     float bodyX, float bodyW, float bodyH,
+                                     float rTop, float rBot, float flare,
+                                     float r, float g, float b, float a) {
+    // Draw a quad covering the surface [x,x+w]x[y,y+h]; the fragment shader
+    // computes the notch silhouette (body + flare ears) in pixel coordinates.
+    glUseProgram(notch_program_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
 
-    const int SEGS = 16;
-    GLint loc_color = glGetUniformLocation(rect_program_, "u_color");
-    glUniform4f(loc_color, rcol, gcol, bcol, a);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, 0);
+    float ndcx = 2.0f * x / viewport_w_ - 1.0f;
+    float ndcy = 1.0f - 2.0f * y / viewport_h_;
+    float ndcw = 2.0f * w / viewport_w_;
+    float ndch = 2.0f * h / viewport_h_;
 
-    float cx0 = cx, cy0 = cy;
-    for (int i = 0; i < SEGS; ++i) {
-        float a0 = (float)i / SEGS;
-        float a1 = (float)(i + 1) / SEGS;
-        float x0, y0, x1, y1;
-        if (top_left) {
-            x0 = cx + r * a0; y0 = cy + r * a0;
-            x1 = cx + r * a1; y1 = cy + r * a1;
-        } else {
-            x0 = cx - r * a0; y0 = cy + r * a0;
-            x1 = cx - r * a1; y1 = cy + r * a1;
-        }
-        float p0x = 2.0f * cx0 / viewport_w_ - 1.0f, p0y = 1.0f - 2.0f * cy0 / viewport_h_;
-        float p1x = 2.0f * x0 / viewport_w_ - 1.0f, p1y = 1.0f - 2.0f * y0 / viewport_h_;
-        float p2x = 2.0f * x1 / viewport_w_ - 1.0f, p2y = 1.0f - 2.0f * y1 / viewport_h_;
-        float verts[] = { p0x,p0y, p1x,p1y, p2x,p2y };
-        glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
-        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, 0);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-    }
-    glDisableVertexAttribArray(0);
+    float verts[] = {
+        ndcx, ndcy,
+        ndcx + ndcw, ndcy,
+        ndcx, ndcy - ndch,
+        ndcx + ndcw, ndcy - ndch,
+    };
+    glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
+
+    GLint loc_rect = glGetUniformLocation(notch_program_, "u_rect");
+    GLint loc_bodyX = glGetUniformLocation(notch_program_, "u_bodyX");
+    GLint loc_bodyW = glGetUniformLocation(notch_program_, "u_bodyW");
+    GLint loc_bodyH = glGetUniformLocation(notch_program_, "u_bodyH");
+    GLint loc_rTop = glGetUniformLocation(notch_program_, "u_rTop");
+    GLint loc_rBot = glGetUniformLocation(notch_program_, "u_rBot");
+    GLint loc_flare = glGetUniformLocation(notch_program_, "u_flare");
+    GLint loc_fill = glGetUniformLocation(notch_program_, "u_fill");
+    GLint loc_border = glGetUniformLocation(notch_program_, "u_border");
+    GLint loc_pos = glGetAttribLocation(notch_program_, "position");
+
+    glUniform2f(loc_rect, w, h);
+    glUniform1f(loc_bodyX, bodyX);
+    glUniform1f(loc_bodyW, bodyW);
+    glUniform1f(loc_bodyH, bodyH);
+    glUniform1f(loc_rTop, rTop);
+    glUniform1f(loc_rBot, rBot);
+    glUniform1f(loc_flare, flare);
+    glUniform4f(loc_fill, r, g, b, a);
+    glUniform4f(loc_border, 0.227f, 0.227f, 0.259f, 1.0f); // #3A3A42
+
+    glEnableVertexAttribArray(loc_pos);
+    glVertexAttribPointer(loc_pos, 2, GL_FLOAT, GL_FALSE, 0, 0);
+
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisableVertexAttribArray(loc_pos);
 }
 
 void RenderBackend::begin_frame() {

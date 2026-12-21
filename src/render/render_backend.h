@@ -31,9 +31,15 @@ public:
     void draw_triangle(float x1, float y1, float x2, float y2, float x3, float y3,
                        float r, float g, float b, float a);
 
-    // Draw a filled quarter-disc (notch ear) at a corner. radius r, center at
-    // (cx,cy); for top-left, the disc occupies the quadrant up-left of center.
-    void draw_quarter_disc(float cx, float cy, float r, bool top_left, float rcol, float gcol, float bcol, float a);
+    // Draw the notch body: a surface quad [x,x+w]x[y,y+h] containing the notch
+    // body rect [bodyX, bodyX+bodyW]x[0,bodyH] (top corners u_rTop, bottom corners
+    // u_rBot) plus outward quarter-circle flare ears (radius u_flare) at the top
+    // corners, filled u_fill with a 1px u_border around the body. Matches
+    // NotchShape.qml (square top, rounded bottom, concave flare ears).
+    void draw_notch_body(float x, float y, float w, float h,
+                         float bodyX, float bodyW, float bodyH,
+                         float rTop, float rBot, float flare,
+                         float r, float g, float b, float a);
 
     TextureId create_texture(int w, int h, const uint8_t* data);
     void update_texture(TextureId tex, int w, int h, const uint8_t* data);
@@ -49,6 +55,7 @@ private:
     GLuint program_ = 0;
     GLuint rect_program_ = 0;
     GLuint tex_program_ = 0;
+    GLuint notch_program_ = 0;
     GLuint vbo_ = 0;
     int viewport_w_ = 0;
     int viewport_h_ = 0;

@@ -17,8 +17,6 @@
 #include <services/mpris_service.h>
 #include <core/resource_paths.h>
 #include <cstring>
-#include <vector>
-#include <array>
 
 using namespace notch::ui;
 using namespace notch::ui::controls;
@@ -137,29 +135,22 @@ void Shell::select_tab(const std::string& tab) {
     set_state(NotchState::Expanded);
 }
 
-// Draw the notch body: black fill (#050505), 1px rimLight border, bottom radius,
-// plus concave flare "ears" at the top corners (NotchShape.qml).
-void Shell::draw_notch_body(float x, float y, float w, float h, float radius) {
-    float flare = 12.0f;
-    // body: black, bottom corners rounded, top square
-    controls::Box body;
-    body.x = x; body.y = y; body.w = w; body.h = h;
-    body.radius = radius;
-    body.fill = hex_color(0x050505); // #050505
-    body.border = hex_color(0x3A3A42); // #3A3A42
-    body.border_width = 1.0f;
-    body.render(&backend_);
-
-    // flare ears (curved quarter-disc fills at the top corners, NotchShape.qml)
-    backend_.draw_quarter_disc(x, y, flare, true, 0.02f, 0.02f, 0.02f, 1.0f);   // top-left
-    backend_.draw_quarter_disc(x + w, y, flare, false, 0.02f, 0.02f, 0.02f, 1.0f); // top-right
+// Draw the notch body: black fill (#050505), bottom radius, top square with
+// concave flare ears at the top corners (NotchShape.qml).
+void Shell::draw_notch_body(float x, float y, float w, float h,
+                            float bodyX, float bodyW, float bodyH,
+                            float rTop, float rBot, float flare) {
+    backend_.draw_notch_body(x, y, w, h,
+                             bodyX, bodyW, bodyH,
+                             rTop, rBot, flare,
+                             0.02f, 0.02f, 0.02f, 1.0f); // #050505
 }
 
 void Shell::ensure_bar_size() {
     float target_h = (state_ == NotchState::Collapsed) ? geom.pillH :
                   (state_ == NotchState::Peek) ? geom.peekH : (header_h() + geom.expandedH);
     float notch_w = (state_ == NotchState::Collapsed) ? geom.pillW :
-                  (state_ == NotchState::Peek) ? geom.peekW : geom.expandedW;
+                  (state_ == NotchState::Peek) ? geom.peekW : geom.expandedW + 2.0f * 12.0f;
     if (!bar_surface_ || !rc_.egl_surface()) return;
     if (target_h == last_bar_h_) return;
 
@@ -174,7 +165,6 @@ void Shell::ensure_bar_size() {
 }
 
 void Shell::render_bar() {
-    float w = (float)width_;
     // (Background is cleared transparent in render(); only the notch body is drawn.)
 
     float target_h = (state_ == NotchState::Collapsed) ? geom.pillH :
@@ -191,20 +181,23 @@ void Shell::render_bar() {
     }
     float cur_h = bar_h_;
 
-    float notch_w = (state_ == NotchState::Collapsed) ? geom.pillW :
-                  (state_ == NotchState::Peek) ? geom.peekW : geom.expandedW;
-    float nx = (w - notch_w) / 2;
+    const float flare = 12.0f;
+    float surfaceW = (state_ == NotchState::Collapsed) ? geom.pillW :
+                     (state_ == NotchState::Peek) ? geom.peekW : geom.expandedW + 2.0f * flare;
+    float bodyX = (state_ == NotchState::Expanded) ? flare : 0.0f;
+    float bodyW = (state_ == NotchState::Expanded) ? geom.expandedW : surfaceW;
+    float bodyH = cur_h;
+    float rTop = (state_ == NotchState::Expanded) ? 0.0f :
+                 (state_ == NotchState::Peek) ? 20.0f : geom.pillH / 2;
+    float rBot = (state_ == NotchState::Expanded) ? geom.radiusExpanded :
+                 (state_ == NotchState::Peek) ? 20.0f : geom.pillH / 2;
 
-    float radius = (state_ == NotchState::Collapsed) ? geom.pillH / 2 :
-                  (state_ == NotchState::Peek) ? 20 : geom.radiusExpanded;
-
-// Draw the notch body (black + ears)
-    draw_notch_body(nx, 0, notch_w, cur_h, radius);
+    draw_notch_body(0, 0, surfaceW, cur_h, bodyX, bodyW, bodyH, rTop, rBot, flare);
 
     if (state_ == NotchState::Collapsed || state_ == NotchState::Peek) {
         // Collapsed live pill content (LivePill.qml): badge + clock + date
         // (or media thumbnail + marquee + visualizer)
-        float content_x = nx + 16;
+        float content_x = bodyX + 16;
         float content_y = (cur_h - 20) / 2; // center a 20px-tall row
 
         // Workspace badge (22x22, radius 10, #1A1A1E, #3A3A42 border, accent number)
@@ -251,7 +244,7 @@ void Shell::render_bar() {
         date.render(&backend_, nullptr);
     } else {
         // Expanded: draw the header (NotchXHeader.qml) over the body
-        render_header(nx, cur_h, notch_w);
+        render_header(bodyX, cur_h, bodyW);
     }
 }
 
