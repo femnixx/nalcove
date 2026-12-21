@@ -241,6 +241,7 @@ ShellRoot {
         shell.ensureShelfDir();
         shell.initBluetoothState();
         bluetoothRefreshTimer.running = true;
+        syncAnim()
     }
 
     function initBluetoothState() {
@@ -423,7 +424,7 @@ ShellRoot {
     }
 
     function refreshCalendarEvents() {
-        calendarFile.read();
+        calendarFile.reload();
     }
 
     function openCalendarReminder(dateStr, reminderId) {
@@ -432,6 +433,7 @@ ShellRoot {
         shell.notchState = 2;
         shell.currentTab = "Calendar";
         shell.userSelected = true;
+        syncAnim()
     }
 
     SystemClock {
@@ -448,8 +450,6 @@ ShellRoot {
         }
         return false;
     }
-
-    readonly property string autoTab: "Monitor"
 
     // Native Noctalia-Style Background Layer with Smooth Animated Transition
     WlrLayershell {
@@ -744,15 +744,12 @@ ShellRoot {
                 focus: true
                 anchors.top: parent.top
             anchors.horizontalCenter: parent.horizontalCenter
-            width:  shell.notchState === 0 ? theme.pillW
-                  : shell.notchState === 1 ? theme.peekW
-                  : theme.expandedW
-            height: shell.notchState === 0 ? theme.pillH
-                  : shell.notchState === 1 ? theme.peekH
-                  : header.implicitHeight + theme.expandedH
-
-                Behavior on width { SpringAnimation { spring: theme.spring; damping: theme.damping; mass: theme.mass; epsilon: 1.0 } }
-            Behavior on height { SpringAnimation { spring: theme.spring; damping: theme.damping; mass: theme.mass; epsilon: 1.0 } }
+            // Size via proxy props (_animW/_animH), assigned directly by syncAnim()
+            // (continuous animations on width/height spin the CPU in this layershell).
+            property real _animW: 290
+            property real _animH: 38
+            width: _animW
+            height: _animH
 
             NotchShape {
                 id: notchBg
@@ -873,11 +870,12 @@ ShellRoot {
                            : shell.currentTab === "Apps"      ? appsComp
                            : shell.currentTab === "Wallpaper" ? wallpaperComp
                            : shell.currentTab === "Weather"   ? weatherComp
-                            : shell.currentTab === "System"    ? systemComp
+                           : shell.currentTab === "System"    ? systemComp
+                           : (shell.currentTab === "Monitor" || shell.currentTab === "Settings") ? null
                            : homeComp
-             }
+            }
 
-             // MonitorTab - lazy loaded only when the Monitor tab is selected
+            // MonitorTab - lazy loaded only when the Monitor tab is selected
              Loader {
                  id: monitorLoader
                  anchors.top: header.bottom
@@ -1035,18 +1033,35 @@ ShellRoot {
         id: lockScreen
     }
 
+    function syncAnim() {
+        // Direct assignment to the proxy size properties. (Animations on width/height or
+        // these proxies spin the CPU persistently in this layershell, so we assign directly.)
+        if (shell.notchState === 0) {
+            notchContainer._animW = theme.pillW
+            notchContainer._animH = theme.pillH
+        } else if (shell.notchState === 1) {
+            notchContainer._animW = theme.peekW
+            notchContainer._animH = theme.peekH
+        } else {
+            notchContainer._animW = theme.expandedW
+            notchContainer._animH = header.implicitHeight + theme.expandedH
+        }
+    }
+
     function peek() {
         if (shell.notchState === 2) return;
         shell.notchState = 1;
         shell.userSelected = false;
         shell.dragOpened = false;
+        syncAnim()
     }
 
     function open() {
         shell.notchState = 2;
-        shell.currentTab = shell.lastOpenedTab !== "Home" ? shell.lastOpenedTab : shell.autoTab;
+        shell.currentTab = shell.lastOpenedTab;
         shell.userSelected = false;
         shell.dragOpened = false;
+        syncAnim()
     }
 
     function openShelf() {
@@ -1054,6 +1069,7 @@ ShellRoot {
         shell.currentTab = "Shelf";
         shell.dragOpened = true;
         shell.userSelected = false;
+        syncAnim()
     }
 
     function collapse() {
@@ -1061,6 +1077,7 @@ ShellRoot {
         shell.currentTab = "Home";
         shell.userSelected = false;
         shell.dragOpened = false;
+        syncAnim()
     }
 
     function lockSession() {

@@ -245,7 +245,7 @@ Item {
         refreshing = true;
         monitorKdlProbe.running = false;
         monitorKdlProbe.running = true;
-        configKdlWatcher.read();
+        configKdlWatcher.reload();
         niriProc.running = false;
         niriProc.running = true;
         brightnessProc.running = false;
@@ -253,7 +253,7 @@ Item {
     }
 
     Component.onCompleted: {
-        configKdlWatcher.read();
+        configKdlWatcher.reload();
         niriProc.running = false;
         niriProc.running = true;
         brightnessProc.running = false;
@@ -267,8 +267,8 @@ Item {
         path: monitorTab.configKdlPath
         onLoaded: {
             if (monitorTab.isSaving) return;
-            monitorTab.configKdlText = text;
-            monitorTab.configMonitorMap = monitorTab.parseConfigKdl(text);
+            monitorTab.configKdlText = configKdlWatcher.text();
+            monitorTab.configMonitorMap = monitorTab.parseConfigKdl(configKdlWatcher.text());
             monitorTab.rebuildMonitors();
             // niri live output supplements config.kdl; refresh it on config change too.
             niriProc.running = false;
