@@ -19,12 +19,20 @@ pub fn pill(cx: &Cx) -> Stack {
 				.align(Align::Center)
 				.style(Style::new().width(PILL_W - 32.0).height(PILL_H - 8.0))
 				.child(
-					Stack::new()
-						.style(BADGE)
-						.style(Style::new().width(22.0).height(20.0))
+					Row::new()
+						.align(Align::Center)
+						.justify(Justify::Center)
+						.style(
+							Style::new()
+								.background(Color::hex("#1A1A1E"))
+								.border(1.0, RIM_LIGHT)
+								.radius(10.0)
+								.width(22.0)
+								.height(20.0),
+						)
 						.child(
 							Text::new("1")
-								.style(Style::new().color(ACCENT).font(text_bold(11.0))),
+								.style(Style::new().color(ACCENT).font(text_bold(11.0)).line_height(0.85)),
 						),
 				)
 				.child(Text::new(move || time()).style(

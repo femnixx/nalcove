@@ -24,12 +24,19 @@ pub const NOTCH_BORDER: Color = Color::hex("#3A3A42");
 // ---- Geometry ----
 pub const PILL_W: f32 = 290.0;
 pub const PILL_H: f32 = 38.0;
-pub const PEEK_W: f32 = 495.0;
+pub const PEEK_W: f32 = 540.0;
 pub const PEEK_H: f32 = 158.0;
 pub const RADIUS_EXPANDED: f32 = 20.0;
 pub const RADIUS_COLLAPSED: f32 = 16.0;
 pub const RADIUS_BODY: f32 = 18.0;
 pub const FLARE: f32 = 12.0;
+
+// State 2 (expanded hub) geometry. Width fills the output; height is the
+// header plus the tab/body area below it.
+pub const EXPANDED_W: f32 = 1000.0;
+pub const HEADER_H: f32 = 68.0;
+pub const EXPANDED_H: f32 = 460.0;
+pub const STATE2_H: f32 = HEADER_H + EXPANDED_H;
 
 /// Extra room around the largest shape for its shadow, and the fixed window
 /// size (width is the full output; height leaves a bottom shadow margin).

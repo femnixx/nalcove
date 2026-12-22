@@ -8,6 +8,7 @@ mod notch;
 mod peek;
 mod pill;
 mod shape;
+mod tabs;
 mod theme;
 
 use crabshell::prelude::*;
@@ -16,7 +17,8 @@ use crate::ipc::register;
 fn main() {
 	crabshell::run(|cx| {
 		let peek = cx.signal(false);
-		register(cx, peek);
-		cx.per_output(move |cx, o| notch::window(cx, o, peek));
+		let expanded = cx.signal(false);
+		register(cx, peek, expanded);
+		cx.per_output(move |cx, o| notch::window(cx, o, peek, expanded));
 	})
 }
