@@ -182,7 +182,9 @@ fn expand_button(_cx: &Cx, expand: impl Fn(&Cx) + 'static) -> Button {
 }
 
 /// Left column (Media): album art + title/artist + transport controls. Shows
-/// the live track when MPRIS reports one playing, else the placeholder.
+/// the live track when MPRIS reports one playing, else the placeholder. The
+/// title is ellipsized and the column is width-constrained so a long track
+/// title can never collide with the calendar column to its right.
 fn media_column(
 	_cx: &Cx,
 	has_media: Memo<bool>,
@@ -220,9 +222,8 @@ fn media_column(
 		.gap(2)
 		.style(
 			Style::new()
-				.width(194.0)
-				.height(86.0)
-				.grow(1.0),
+				.width(PEEK_MEDIA_W)
+				.height(86.0),
 		)
 		.child(
 			Row::new()
@@ -235,16 +236,16 @@ fn media_column(
 					Column::new()
 						.align(Align::Start)
 						.gap(2)
-						.style(Style::new().height(82.0).grow(1.0))
+						.style(Style::new().height(82.0).width(PEEK_MEDIA_TEXT_W))
 						.child(
-							Text::new(move || title.get()).style(
-								Style::new().color(TEXT).font(text_bold(13.0)),
-							),
+							Text::new(move || title.get())
+								.elide(Elide::End)
+								.style(Style::new().color(TEXT).font(text_bold(13.0))),
 						)
 						.child(
-							Text::new(move || artist.get()).style(
-								Style::new().color(TEXT_MUTED).font(text(11.0)),
-							),
+							Text::new(move || artist.get())
+								.elide(Elide::End)
+								.style(Style::new().color(TEXT_MUTED).font(text(11.0))),
 						)
 						.child(Spacer::new())
 						.child(controls),

@@ -22,9 +22,18 @@ use crate::theme::*;
 pub fn window(cx: &Cx, o: &Output, peek: Signal<bool>, expanded: Signal<bool>) -> PanelWindow {
 	let hovered = cx.signal(false);
 	let pinned = cx.signal(false);
+	// Guard that suppresses any auto-collapse triggered by the click that just
+	// opened State 2 (prevents a click/focus/pointer-leave race from closing
+	// the hub immediately after opening it). Manual actions (Escape, the
+	// close button) always collapse.
+	let just_expanded = cx.signal(false);
 	let grace = cx
 		.after(Duration::from_millis(HOVER_GRACE_MS), move || {
-			if !hovered.get_untracked() && !pinned.get_untracked() && !expanded.get_untracked() {
+			if !just_expanded.get()
+				&& !hovered.get_untracked()
+				&& !pinned.get_untracked()
+				&& !expanded.get_untracked()
+			{
 				peek.set(false);
 			}
 		})
@@ -43,27 +52,34 @@ pub fn window(cx: &Cx, o: &Output, peek: Signal<bool>, expanded: Signal<bool>) -
 	};
 
 	// Hovering the notch opens the peek; leaving starts the grace collapse
-	// (unless the peek is locked open or we're expanded).
+	// (unless the peek is locked open, we're expanded, or we just expanded).
 	cx.effect(move || {
-		if hovered.get() && !peek.get() && !expanded.get() && !pinned.get() {
+		if hovered.get() && !peek.get() && !expanded.get() && !pinned.get() && !just_expanded.get() {
 			peek.set(true);
 		}
 	});
 	cx.effect(move || {
-		let collapsing = !hovered.get() && peek.get() && !expanded.get() && !pinned.get();
+		let collapsing = !hovered.get()
+			&& peek.get()
+			&& !expanded.get()
+			&& !pinned.get()
+			&& !just_expanded.get();
 		if collapsing {
 			grace.restart();
-		} else if hovered.get() || pinned.get() || expanded.get() {
+		} else if hovered.get() || pinned.get() || expanded.get() || just_expanded.get() {
 			grace.stop();
 		}
 	});
 
-	// Open the full notch (state 2) from the peek: clicking the peek body,
-	// the expand button, or `crabshell ipc notch expand`.
 	let open_state2 = move |_cx: &Cx| {
 		grace.stop();
 		expanded.set(true);
 		peek.set(false);
+		just_expanded.set(true);
+		let guard = just_expanded;
+		_cx.after(Duration::from_millis(300), move || {
+			guard.set(false);
+		});
 	};
 
 	// Collapse everything back to the pill (state 0).
@@ -77,7 +93,7 @@ pub fn window(cx: &Cx, o: &Output, peek: Signal<bool>, expanded: Signal<bool>) -
 	let w = cx.spring(
 		move || {
 			match state() {
-				2 => EXPANDED_W,
+				2 => HUB_W,
 				1 => PEEK_W,
 				_ => PILL_W,
 			}
@@ -87,7 +103,7 @@ pub fn window(cx: &Cx, o: &Output, peek: Signal<bool>, expanded: Signal<bool>) -
 	let h = cx.spring(
 		move || {
 			match state() {
-				2 => STATE2_H,
+				2 => HUB_H,
 				1 => PEEK_H,
 				_ => PILL_H,
 			}
@@ -108,6 +124,7 @@ pub fn window(cx: &Cx, o: &Output, peek: Signal<bool>, expanded: Signal<bool>) -
 	// same way `canvas_w` does, otherwise the peek height can stay stale at
 	// the collapsed value while the content is already expanded.
 	let h_now = cx.memo(move || h.value().get());
+	let w_now = cx.memo(move || w.value().get());
 
 	// Cross-fade the pill, peek, and expanded hub.
 	let pill_a = fade(cx, move || state() == 0);
@@ -119,7 +136,7 @@ pub fn window(cx: &Cx, o: &Output, peek: Signal<bool>, expanded: Signal<bool>) -
 	let output_w = cx.memo(move || {
 		info.with(|i| i.as_ref().map_or(WIN_W as f32, |info| info.width as f32))
 	});
-	let canvas_w = cx.memo(move || w.value().get() + 2.0 * FLARE);
+	let canvas_w = cx.memo(move || w_now.get() + 2.0 * FLARE);
 	let notch_left = cx.memo(move || (output_w.get() - canvas_w.get()) / 2.0);
 
 
@@ -213,7 +230,11 @@ pub fn window(cx: &Cx, o: &Output, peek: Signal<bool>, expanded: Signal<bool>) -
 							.visible(move || state() == 1 || peek_a.get() > 0.003)
 					},
 				)
-				// Expanded hub (state 2): header + tab body below.
+				// Expanded hub (state 2): header + tab body below. The
+				// background Canvas (notch_shape) and this content share the
+				// exact same centered box (left, top, width, height springs)
+				// so the hub is never transparent, never pinned to (0, 0),
+				// and never misaligned. Content is clipped to the body.
 				.child_when(
 					move || state() == 2 || hub_a.get() > 0.003,
 					move |cx| {
@@ -224,7 +245,7 @@ pub fn window(cx: &Cx, o: &Output, peek: Signal<bool>, expanded: Signal<bool>) -
 						let header = header_widget(cx, current_tab, on_select, collapse);
 						let placeholder = |_cx: &Cx, label: &str| {
 							Stack::new()
-								.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
+								.style(Style::new().width(HUB_W).height(HUB_H))
 								.child(
 									Column::new()
 										.align(Align::Center)
@@ -245,7 +266,7 @@ pub fn window(cx: &Cx, o: &Output, peek: Signal<bool>, expanded: Signal<bool>) -
 						let body = Column::new()
 							.style(move || {
 								Style::new()
-									.width(output_w.get())
+									.width(w_now.get())
 									.height((h_now.get() - HEADER_H).max(0.0))
 							})
 							.children_keyed(
@@ -268,18 +289,21 @@ pub fn window(cx: &Cx, o: &Output, peek: Signal<bool>, expanded: Signal<bool>) -
 							.child(body)
 							.style(move || {
 								Style::new()
-									.width(output_w.get())
+									.width(w_now.get())
 									.height(h_now.get())
+									.clip(true)
 							});
 						Button::new(content)
 							.hovered(hovered)
 							.cursor(CursorShape::Default)
 							.style(move || {
+								let left = notch_left.get() + FLARE;
+								let width = w_now.get();
 								let height = h_now.get();
 								Style::new()
-									.left(0.0)
+									.left(left)
 									.top(0.0)
-									.width(output_w.get())
+									.width(width)
 									.height(height)
 									.opacity(hub_a.get())
 							})
