@@ -256,7 +256,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 		.style(Style::new().width(content_w).height(20.0))
 		.child(
 			Text::new(move || fmt_sec(position.get().map_or(0.0, |d| d.as_secs_f32())))
-				.style(Style::new().color(TEXT_DIM).font(text(10.0)).width(38.0)),
+				.style(Style::new().color(TEXT_DIM).font(type_label_small()).width(38.0)),
 		)
 		.child(
 			Slider::new(scrub)
@@ -278,7 +278,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 					Style::new()
 						.width(12.0)
 						.height(12.0)
-						.radius(6.0)
+						.radius(RADIUS_XS)
 						.background(Color::hex("#FFFFFF")),
 				)
 		)
@@ -292,7 +292,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 					"--:--".to_string()
 				}
 			})
-			.style(Style::new().color(TEXT_DIM).font(text(10.0)).width(44.0)),
+			.style(Style::new().color(TEXT_DIM).font(type_label_small()).width(44.0)),
 		);
 
 	let transport = Row::new()
@@ -307,7 +307,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 					Style::new()
 						.width(28.0)
 						.height(28.0)
-						.radius(14.0)
+						.radius(RADIUS_LG)
 						.background(if on { ACCENT } else { Color::hex("#00000000") })
 						.border(1.0, if on { ACCENT } else { Color::hex("#00000000") })
 						.color(if on { Color::hex("#050505") } else { TEXT_MUTED })
@@ -352,7 +352,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 					Style::new()
 						.width(28.0)
 						.height(28.0)
-						.radius(14.0)
+						.radius(RADIUS_LG)
 						.background(if on { ACCENT } else { Color::hex("#00000000") })
 						.border(1.0, if on { ACCENT } else { Color::hex("#00000000") })
 						.color(if on { Color::hex("#050505") } else { TEXT_MUTED })
@@ -386,7 +386,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 					Style::new()
 						.width(12.0)
 						.height(12.0)
-						.radius(6.0)
+						.radius(RADIUS_XS)
 						.background(Color::hex("#FFFFFF")),
 				),
 		);
@@ -409,7 +409,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 								.height(EXPANDED_H - 32.0)
 								.background(Color::hex("#141419"))
 								.border(1.0, Color::hex("#222228"))
-								.radius(14.0)
+								.radius(RADIUS_LG)
 								.clip(true),
 						)
 						.child_when(
@@ -458,7 +458,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 								.style(Style::new().height(22.0))
 								.child(
 									Text::new(move || identity.get())
-										.style(Style::new().color(TEXT_DIM).font(text(11.0))),
+										.style(Style::new().color(TEXT_DIM).font(type_body_small())),
 								)
 								.child(
 									Text::new("\u{f017}")
@@ -466,7 +466,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 								)
 								.child(
 									Text::new(move || if playing.get() { "Playing".to_string() } else { "Paused".to_string() })
-										.style(Style::new().color(if playing.get() { ACCENT } else { TEXT_DIM }).font(text(10.0))),
+										.style(Style::new().color(if playing.get() { ACCENT } else { TEXT_DIM }).font(type_label_small())),
 								),
 						)
 						.child(scrub_row)
@@ -484,7 +484,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 								.height(EXPANDED_H - 32.0)
 								.background(CARD_BG)
 								.border(1.0, CARD_BORDER)
-								.radius(14.0)
+								.radius(RADIUS_LG)
 								.padding(14, 14),
 						)
 						.child(
@@ -494,7 +494,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 						.child(
 							Text::new(move || lyrics.get())
 								.elide(Elide::End)
-								.style(Style::new().color(TEXT).font(text(12.0)).line_height(1.4)),
+								.style(Style::new().color(TEXT).font(type_body_medium()).line_height(1.4)),
 						),
 				),
 		)

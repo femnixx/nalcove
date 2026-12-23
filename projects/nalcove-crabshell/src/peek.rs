@@ -67,6 +67,7 @@ pub fn peek(
 	let clock = cx.clock(Precision::Minute);
 	let peek_mode = cx.signal("Nook".to_string());
 	let tray_refresh = cx.signal(0u32);
+	let active_path = cx.signal(None::<String>);
 
 	let date = move || clock.with(|c| c.strftime("%a %-d").to_string());
 
@@ -181,7 +182,11 @@ pub fn peek(
 					if peek_mode.get() == "Tray" {
 						match content {
 							DragContent::Uris(uris) => {
-								let _ = add_shelf_uris(uris);
+								let list = add_shelf_uris(uris.clone());
+								if let Some(first) = list.last() {
+									active_path.set(Some(first.path.clone()));
+								}
+								tray_refresh.update(|t| *t += 1);
 							}
 							DragContent::Text(text) => {
 								let lines: Vec<String> = text
@@ -189,7 +194,9 @@ pub fn peek(
 									.filter(|s| !s.is_empty())
 									.map(|s| s.to_string())
 									.collect();
-								let _ = add_shelf_uris(lines);
+								let _ = add_shelf_uris(lines.clone());
+								if let Some(p) = lines.last() { active_path.set(Some(p.clone())); }
+								tray_refresh.update(|t| *t += 1);
 							}
 							_ => {}
 						}
@@ -202,7 +209,7 @@ pub fn peek(
 					Style::new()
 						.width(PEEK_W)
 						.height(PEEK_H)
-						.padding(10, 10),
+						.padding(SPACE_SM as u32, SPACE_SM as u32),
 				)
 				.child(
 					// Top Header Row: Nook/Tray pills left; pin + expand right.
@@ -226,11 +233,12 @@ pub fn peek(
 						.visible(move || peek_mode.get() == "Nook")
 						.gap(24)
 						.justify(Justify::Center)
-						.align(Align::Center)
+						.align(Align::Start)
 						.style(
 							Style::new()
 								.width(PEEK_W - 20.0)
 					.height(PEEK_H - 50.0)
+								.padding_top(SPACE_SM as u32)
 								.grow(1.0),
 						)
 						.child(media_column(
@@ -248,7 +256,7 @@ pub fn peek(
 				)
 				.child(
 					// Tray body: full-width drop-zone card
-					tray_column(cx, tray_refresh).visible(move || peek_mode.get() == "Tray"),
+					tray_column(cx, tray_refresh, active_path).visible(move || peek_mode.get() == "Tray"),
 				),
 		)
 }
@@ -270,17 +278,17 @@ fn mode_pill(
 			.justify(Justify::Center)
 			.style(Style::new().height(24.0))
 			.child(Text::glyph(glyph).style(Style::new().font(icon(10.0)).color(TEXT)))
-			.child(Text::new(label).style(text_style(active()))),
+			.child(Text::new(label).style(move || text_style(active()))),
 	)
 	.style(move || {
 		let on = active();
 		Style::new()
 			.width(72.0)
 			.height(24.0)
-			.radius(12.0)
+			.radius(RADIUS_MD)
 			.background(if on { ACCENT } else { SURFACE_LITE })
 			.color(if on { Color::hex("#050505") } else { TEXT_MUTED })
-			.font(Font::new(UI_FONT, 11.0).weight(if on { 700 } else { 400 }))
+			.font(type_body_small().weight(if on { 700 } else { 400 }))
 	})
 	.cursor(CursorShape::Pointer)
 	.on_click(move |_| {
@@ -293,9 +301,9 @@ fn mode_pill(
 
 fn text_style(active: bool) -> Style {
 	if active {
-		Style::new().color(TEXT).font(Font::new(UI_FONT, 11.0).weight(700))
+		Style::new().color(TEXT).font(type_title_small())
 	} else {
-		Style::new().color(TEXT_MUTED).font(Font::new(UI_FONT, 11.0))
+		Style::new().color(TEXT_MUTED).font(type_body_small())
 	}
 }
 
@@ -311,7 +319,7 @@ fn pin_button(_cx: &Cx, pinned: Signal<bool>, toggle_pin: impl Fn() + 'static) -
 		Style::new()
 			.width(28.0)
 			.height(28.0)
-			.radius(14.0)
+			.radius(RADIUS_LG)
 			.background(if on { ACCENT } else { SURFACE_LITE })
 			.border(1.0, if on { ACCENT } else { RIM_LIGHT })
 			.color(if on { Color::hex("#050505") } else { TEXT_DIM })
@@ -327,7 +335,7 @@ fn expand_button(_cx: &Cx, expand: impl Fn(&Cx) + 'static) -> Button {
 	Button::new(
 		Text::new("\u{f065}").style(Style::new().font(icon(11.0)).line_height(0.85).color(TEXT_DIM)),
 	)
-	.style(Style::new().width(28.0).height(28.0).radius(14.0).border(1.0, RIM_LIGHT))
+	.style(Style::new().width(28.0).height(28.0).radius(RADIUS_LG).border(1.0, RIM_LIGHT))
 	.cursor(CursorShape::Pointer)
 	.on_click(move |cx| {
 		expand(cx);
@@ -375,7 +383,7 @@ fn media_column(
 						.height(art_side)
 						.background(Color::hex("#151519"))
 						.border(1.0, RIM_LIGHT)
-						.radius(13.0)
+						.radius(RADIUS_LG)
 						.clip(true),
 				)
 				.child_when(
@@ -405,7 +413,7 @@ fn media_column(
 						.top(56.0)
 						.width(22.0)
 						.height(22.0)
-						.radius(6.0)
+						.radius(RADIUS_XS)
 						.background(ACCENT)
 						.border(2.0, Color::hex("#050505")),
 				)
@@ -463,7 +471,7 @@ fn media_column(
 						.child(
 							Text::new(move || artist.get())
 								.elide(Elide::End)
-								.style(Style::new().color(TEXT_MUTED).font(text(11.0))),
+								.style(Style::new().color(TEXT_MUTED).font(type_body_small())),
 						)
 						.child(Spacer::new())
 						.child(controls),
@@ -475,7 +483,7 @@ fn media_column(
 /// files from the shared shelf manifest. Cards show a thumbnail/file icon,
 /// elided name and size. Clicking the × removes only the shelf reference —
 /// never the real file on disk. Dropping files stages their path references.
-fn tray_column(cx: &Cx, tray_refresh: Signal<u32>) -> Column {
+fn tray_column(cx: &Cx, tray_refresh: Signal<u32>, active_path: Signal<Option<String>>) -> Column {
 	let refresh = cx.signal(0u32);
 
 	let items = cx.memo(move || {
@@ -501,6 +509,7 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>) -> Column {
 					let path_btn_rm = item.path.clone();
 					let path_btn_open = item.path.clone();
 					let path_drag = item.path.clone();
+					let path_for_active = item.path.clone();
 					let is_img = item.is_image;
 					let is_zip = item.is_zip;
 
@@ -511,7 +520,7 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>) -> Column {
 							Style::new()
 								.width(42.0)
 								.height(42.0)
-								.radius(9.0)
+								.radius(RADIUS_MD)
 								.background(Color::hex("#101014"))
 								.border(1.0, RIM_LIGHT)
 								.clip(true),
@@ -540,7 +549,7 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>) -> Column {
 						Style::new()
 							.width(16.0)
 							.height(16.0)
-							.radius(8.0)
+							.radius(RADIUS_SM)
 							.background(Color::hex("#2E151B"))
 							.border(1.0, Color::hex("#F87171")),
 					)
@@ -562,13 +571,13 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>) -> Column {
 									Style::new()
 										.width(64.0)
 										.color(TEXT)
-										.font(text(10.0))
+										.font(type_label_small())
 										.line_height(0.85),
 								),
 						)
 						.child(
 							Text::new(item.size.clone())
-								.style(Style::new().color(TEXT_MUTED).font(text(9.0))),
+								.style(Style::new().color(TEXT_MUTED).font(type_label_small())),
 						);
 
 					Button::new(
@@ -582,12 +591,13 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>) -> Column {
 									.child(remove),
 							),
 					)
-					.style(
+					.style(move || {
+						let active = active_path.get().as_deref() == Some(path_for_active.as_str());
 						Style::new()
 							.padding(0, 0)
-							.background(Color::rgba(0, 0, 0, 0))
-							.border(0.0, Color::rgba(0, 0, 0, 0)),
-					)
+							.background(if active { Color::hex("#171522") } else { Color::rgba(0, 0, 0, 0) })
+							.border(if active { 1.5 } else { 0.0 }, if active { ACCENT } else { Color::rgba(0,0,0,0) })
+					})
 					.cursor(CursorShape::Pointer)
 					.drag_content(Some(DragContent::Uris(vec![path_drag])))
 					.on_click(move |_cx| {
@@ -608,11 +618,11 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>) -> Column {
 			Style::new()
 				.width(PEEK_W - 20.0)
 				.height(PEEK_H - 46.0)
-				.padding(10, 14)
-				.padding_top(6)
+				.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING as u32)
+				.padding_top(10)
 				.background(Color::hex("#0C0C0F"))
 				.border(1.0, Color::hex("#2A2A32"))
-				.radius(14.0)
+				.radius(RADIUS_LG)
 				.clip(true),
 		)
 		.child_when(
@@ -633,7 +643,7 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>) -> Column {
 							)
 							.child(
 								Text::new("Drop files here to stage in Tray")
-									.style(Style::new().color(Color::hex("#A1A1AA")).font(text(12.0))),
+									.style(Style::new().color(Color::hex("#A1A1AA")).font(type_body_medium())),
 							),
 					)
 			},
@@ -643,11 +653,6 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>) -> Column {
 			move |_| {
 				Column::new()
 					.style(Style::new().grow(1.0))
-					.gap(8)
-					.child(
-						Text::new("Drop files here to stage in Tray")
-							.style(Style::new().color(TEXT_MUTED).font(text(12.0))),
-					)
 					.child(chips().unwrap())
 			},
 		)
@@ -661,10 +666,10 @@ fn calendar_column(
 ) -> Column {
 	let week = week_days(date);
 
-	Column::new()
-		.align(Align::Start)
-		.gap(14)
-		.style(Style::new().width(202.0).height(86.0).padding_top(0))
+		Column::new()
+			.align(Align::Start)
+			.gap(14)
+			.style(Style::new().width(202.0).height(106.0).padding_top(0))
 		.child(
 			Row::new()
 				.gap(8)
@@ -675,56 +680,78 @@ fn calendar_column(
 				.child(week_strip(week)),
 		)
 		.child(
-			ScrollView::new(
-				Column::new()
-					.align(Align::Center)
-					.justify(Justify::Start)
-					.style(Style::new().height(62.0).padding_top(2))
-					.child_when(
-						move || !reminders.get().is_empty(),
-					move |_cx| {
+			Stack::new()
+				.style(Style::new().width(202.0).height(62.0))
+				.child(
+					ScrollView::new(
 						Column::new()
-							.gap(6)
-							.children_keyed(
-								move || reminders.get(),
-								|r| format!("{}-{}", r.0, r.1),
-								move |_cx, r| {
-									let list = reminders.get();
-									let idx = list.iter().position(|x| x.0 == r.get().0).unwrap_or(0);
-									let r = r.get();
-									let shown = idx < 3;
-									Row::new()
-										.gap(8)
-										.align(Align::Center)
-										.justify(Justify::SpaceBetween)
-										.style(Style::new().width(202.0).height(26.0).padding(0, 10).opacity(if shown { 1.0 } else { 0.0 }).background(Color::hex("#141419")).border(1.0, Color::hex("#24242C")).radius(10.0))
-										.child(
+							.align(Align::Center)
+							.justify(Justify::Start)
+							.gap(4)
+							.style(Style::new().padding_top(2))
+							.child_when(
+								move || !reminders.get().is_empty(),
+							move |_cx| {
+								Column::new()
+									.gap(4)
+									.children_keyed(
+										move || reminders.get(),
+										|r| format!("{}-{}", r.0, r.1),
+										move |_cx, r| {
+											let r = r.get();
 											Row::new()
-												.gap(6)
+												.gap(8)
 												.align(Align::Center)
-												.child(Text::glyph("\u{f111}").style(Style::new().font(icon(7.0)).line_height(0.85).color(Color::hex("#A78BFA"))))
-												.child(Text::new(r.1.clone()).style(Style::new().color(TEXT).font(text_bold(10.0)))),
+												.justify(Justify::SpaceBetween)
+												.style(Style::new().width(202.0).height(22.0).padding(0, 10).background(Color::hex("#141419")).border(1.0, Color::hex("#24242C")).radius(RADIUS_SM))
+												.child(
+													Row::new()
+														.gap(6)
+														.align(Align::Center)
+														.child(Text::glyph("\u{f111}").style(Style::new().font(icon(7.0)).line_height(0.85).color(Color::hex("#A78BFA"))))
+														.child(Text::new(r.1.clone()).style(Style::new().color(TEXT).font(text_bold(10.0)))),
+												)
+												.child(Text::new(r.2.clone()).style(Style::new().color(Color::hex("#A78BFA")).font(text_bold(10.0))))
+										},
+									)
+							},
+							)
+							.child_when(
+								move || reminders.get().is_empty(),
+								move |_cx| {
+									Column::new()
+										.align(Align::Center)
+										.justify(Justify::Center)
+										.style(Style::new().height(60.0))
+										.child(
+											Text::new("Nothing for today").style(
+												Style::new().color(TEXT_DIM).font(type_label_small()).line_height(0.85),
+											),
 										)
-										.child(Text::new(r.2.clone()).style(Style::new().color(Color::hex("#A78BFA")).font(text_bold(10.0))))
 								},
+							),
+					)
+					.style(Style::new().width(202.0).height(62.0)),
+				)
+				.child_when(
+					move || reminders.get().len() > 2,
+					move |_cx| {
+						Stack::new()
+							.style(
+								Style::new()
+									.left(0.0)
+									.top(50.0)
+									.width(202.0)
+									.height(12.0)
+									.background(Color::rgba(0, 0, 0, 0))
+									.gradient(Gradient::linear(
+										180.0,
+										Color::rgba(0, 0, 0, 0),
+										Color::rgba(0, 0, 0, 217),
+									)),
 							)
 					},
-					)
-					.child_when(
-						move || reminders.get().is_empty(),
-						move |_cx| {
-							Column::new()
-								.align(Align::Center)
-								.justify(Justify::Center)
-								.style(Style::new().height(60.0))
-								.child(
-									Text::new("Nothing for today").style(
-										Style::new().color(TEXT_DIM).font(text(10.0)).line_height(0.85),
-									),
-								)
-						},
-					),
-			).style(Style::new().height(62.0)),
+				),
 		)
 }
 
@@ -775,7 +802,7 @@ fn week_strip(week: Vec<(String, String, bool)>) -> Row {
 					Text::new(if active { name.clone() } else { "".to_string() }).style(
 						Style::new()
 							.color(Color::hex("#050505"))
-							.font(Font::new(UI_FONT, 7.0).weight(700))
+							.font(type_label_small())
 							.line_height(0.85)
 							.padding(2, 4),
 					),
@@ -792,7 +819,7 @@ fn week_strip(week: Vec<(String, String, bool)>) -> Row {
 					if active {
 						Style::new()
 							.background(ACCENT)
-							.radius(9.0)
+							.radius(RADIUS_MD)
 							.width(28.0)
 							.height(32.0)
 					} else {

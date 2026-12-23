@@ -1,6 +1,8 @@
-//! Tab 7 — Timer / focus. Ported from `TimerTab.qml`: five modes, a ring
-//! clock, transport controls and a seven-day focus card with daily goal
-//! and streak. Session stats persist to `~/.config/notch-niri/focus-stats.txt`.
+//! Tab 7 — Timer / focus. Ported from `TimerTab.qml`: five modes, a 156px
+//! circular progress ring around the countdown, transport controls and a
+//! seven-day focus card. Session stats persist to
+//! `~/.config/notch-niri/focus-stats.txt`. Fits inside `EXPANDED_W` ×
+//! `EXPANDED_H` with zero bottom overflow.
 
 use std::time::Duration;
 
@@ -188,7 +190,6 @@ pub fn timer_tab(cx: &Cx) -> Column {
 		let running = running;
 		let remaining = remaining;
 		let elapsed = elapsed;
-		let total = total;
 		let mode = mode;
 		move || {
 			running.set(false);
@@ -231,11 +232,29 @@ pub fn timer_tab(cx: &Cx) -> Column {
 		}
 	};
 
+	// ---- Left column: mode pills ----
+
+	let mut mode_row = Row::new().gap(8).align(Align::Center).style(Style::new().height(PILL_BTN_H));
+	for m in ["Focus", "Short", "Long", "Custom", "Stopwatch"] {
+		let active = mode.get() == m;
+		let m = m.to_string();
+		mode_row = mode_row.child(
+			Button::new(Text::new(m.clone()).style(Style::new().color(if active { Color::hex("#050505") } else { TEXT_MUTED }).font(text_bold(11.0))))
+				.style(Style::new().height(PILL_BTN_H).padding(0, 12).radius(RADIUS_PILL).background(if active { ACCENT } else { SURFACE_LITE }))
+				.cursor(CursorShape::Pointer)
+				.on_click(move |_| set_mode(m.clone())),
+		);
+	}
+
+	// ---- Left column: circular progress ring ----
+
+	let ring_size = 156.0;
+	let ring_stroke = 5.5;
+	let ring_radius = (ring_size - ring_stroke) / 2.0;
+
 	let ring = Canvas::new(move |pen| {
-		let size = 180.0;
-		let cxp = size / 2.0;
-		let cyp = size / 2.0;
-		let radius = size / 2.0 - 9.0;
+		let cxp = ring_size / 2.0;
+		let cyp = ring_size / 2.0;
 		let progress = if mode.get() == "Stopwatch" {
 			(elapsed.get() % 60) as f32 / 60.0
 		} else if total.get() == 0 {
@@ -243,89 +262,16 @@ pub fn timer_tab(cx: &Cx) -> Column {
 		} else {
 			(remaining.get() as f32 / total.get() as f32).clamp(0.0, 1.0)
 		};
-		let track = Path::new().move_to(Point::new(cxp + radius, cyp)).arc(Point::new(cxp, cyp), radius, 0.0, 360.0).close();
-		pen.stroke(&track, &Stroke::new(6.0, Color::hex("#26262E")));
+		let start_x = cxp;
+		let start_y = cyp - ring_radius;
+		let track = Path::new().move_to(Point::new(start_x, start_y)).arc(Point::new(cxp, cyp), ring_radius, -90.0, 360.0);
+		pen.stroke(&track, &Stroke::new(ring_stroke, Color::hex("#26262E")));
 		if progress > 0.001 {
-			let start = -90.0;
-			let sweep = progress * 360.0;
-			let arc = Path::new().move_to(Point::new(cxp + radius, cyp)).arc(Point::new(cxp, cyp), radius, start, sweep).close();
-			pen.stroke(&arc, &Stroke::new(6.0, ACCENT));
+			let arc = Path::new().move_to(Point::new(start_x, start_y)).arc(Point::new(cxp, cyp), ring_radius, -90.0, progress * 360.0);
+			pen.stroke(&arc, &Stroke::new(ring_stroke, ACCENT).cap(Cap::Round));
 		}
-	});
-
-	let custom_visible = mode.get() == "Custom" && !running.get();
-	let custom_h = cx.signal(0u32);
-	let custom_m = cx.signal(10u32);
-	let custom_s = cx.signal(0u32);
-	let apply_custom = {
-		let total = total;
-		let remaining = remaining;
-		let h = custom_h;
-		let m = custom_m;
-		let s = custom_s;
-		move || {
-			let v = h.get() * 3600 + m.get() * 60 + s.get();
-			let v = if v == 0 { 60 } else { v };
-			total.set(v);
-			remaining.set(v);
-		}
-	};
-	let custom_unit = |label: &'static str, value: Signal<u32>, max: u32, step: u32| -> Row {
-		let v = value;
-		let commit = {
-			let h = custom_h;
-			let m = custom_m;
-			let s = custom_s;
-			let apply = apply_custom;
-			move || {
-				if label == "h" {
-					h.set(v.get());
-				} else if label == "m" {
-					m.set(v.get());
-				} else {
-					s.set(v.get());
-				}
-				apply();
-			}
-		};
-		Row::new()
-			.gap(4)
-			.align(Align::Center)
-			.style(Style::new().width(76.0).height(24.0).radius(8.0).background(Color::hex("#18181E")).border(1.0, Color::hex("#2A2A34")))
-			.child(
-				Button::new(Text::new("-").style(Style::new().font(text_bold(11.0)).color(TEXT_MUTED)))
-					.style(Style::new().width(18.0).height(20.0).radius(6.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
-					.on_click({
-						let v = v;
-						let commit = commit.clone();
-						move |_| {
-							let next = (v.get() + max + 1 - step) % (max + 1);
-							v.set(next);
-							commit();
-						}
-					}),
-			)
-			.child(Text::new(move || format!("{:02}{}", v.get(), label)).style(Style::new().color(ACCENT).font(text_bold(11.0))))
-			.child(
-				Button::new(Text::new("+").style(Style::new().font(text_bold(11.0)).color(TEXT_MUTED)))
-					.style(Style::new().width(18.0).height(20.0).radius(6.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
-					.on_click({
-						let v = v;
-						let commit = commit.clone();
-						move |_| {
-							let next = (v.get() + step) % (max + 1);
-							v.set(next);
-							commit();
-						}
-					}),
-			)
-	};
-	let custom_row = Row::new()
-		.gap(6)
-		.align(Align::Center)
-		.child(custom_unit("h", custom_h, 23, 1))
-		.child(custom_unit("m", custom_m, 59, 5))
-		.child(custom_unit("s", custom_s, 59, 15));
+	})
+	.style(Style::new().width(ring_size).height(ring_size));
 
 	let time_text = Text::new(move || {
 		if mode.get() == "Stopwatch" {
@@ -334,22 +280,37 @@ pub fn timer_tab(cx: &Cx) -> Column {
 			format_clock(remaining.get())
 		}
 	})
-	.style(Style::new().color(TEXT).font(text_bold(if custom_visible { 30.0 } else { 34.0 })));
+	.style(Style::new().color(TEXT).font(text_bold(32.0)));
 	let sub_text = Text::new(move || format!("{} · {}", mode.get(), if running.get() { "running" } else { "paused" }))
-		.style(Style::new().color(TEXT_MUTED).font(text(11.0)));
+		.style(Style::new().color(TEXT_MUTED).font(type_body_small()));
+
+	let ring_stack = Stack::new()
+		.child(ring)
+		.child(
+			Column::new()
+				.align(Align::Center)
+				.justify(Justify::Center)
+				.gap(2)
+				.style(Style::new().width(ring_size).height(ring_size))
+				.child(time_text)
+				.child(sub_text),
+		);
+
+	// ---- Left column: transport controls ----
 
 	let transport = Row::new()
-		.gap(20)
+		.gap(26)
 		.align(Align::Center)
+		.style(Style::new().height(32.0))
 		.child(
-			Button::new(Text::new("\u{f021}").style(Style::new().font(icon(13.0)).color(TEXT_MUTED)))
+			Button::new(Text::new("\u{f0e2}").style(Style::new().font(icon(13.0)).color(TEXT_MUTED)))
 				.style(Style::new().width(32.0).height(32.0).radius(16.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 				.cursor(CursorShape::Pointer)
 				.on_click(move |_| reset()),
 		)
 		.child(
 			Button::new(Text::new(if running.get() { "\u{f04c}" } else { "\u{f04b}" }).style(Style::new().font(icon(16.0)).color(if running.get() { Color::hex("#050505") } else { TEXT })))
-				.style(Style::new().width(42.0).height(42.0).radius(21.0).background(if running.get() { ACCENT } else { Color::hex("#26262E") }).border(1.0, Color::hex("#383844")))
+				.style(Style::new().width(34.0).height(34.0).radius(17.0).background(if running.get() { ACCENT } else { Color::hex("#1C1C22") }).border(1.0, Color::hex("#2E2E38")))
 				.cursor(CursorShape::Pointer)
 				.on_click(move |_| running.update(|v| *v = !*v)),
 		)
@@ -360,103 +321,98 @@ pub fn timer_tab(cx: &Cx) -> Column {
 				.on_click(move |_| complete()),
 		);
 
-	let mut mode_row = Row::new().gap(6).align(Align::Center);
-	for m in ["Focus", "Short", "Long", "Custom", "Stopwatch"] {
-		let active = mode.get() == m;
-		let m = m.to_string();
-		mode_row = mode_row.child(
-			Button::new(Text::new(m.clone()).style(Style::new().color(if active { Color::hex("#111114") } else { TEXT_MUTED }).font(text_bold(11.0))))
-				.style(Style::new().height(26.0).padding(0, 10).radius(13.0).background(if active { Color::hex("#E7E7EC") } else { Color::hex("#18181D") }).border(1.0, if active { Color::hex("#F2F2F5") } else { Color::hex("#2C2C33") }))
-				.cursor(CursorShape::Pointer)
-				.on_click(move |_| set_mode(m.clone())),
-		);
-	}
+	let left = Column::new()
+		.align(Align::Center)
+		.justify(Justify::SpaceBetween)
+		.style(Style::new().width(260.0).height(TAB_CONTENT_H))
+		.child(mode_row)
+		.child(ring_stack)
+		.child(transport);
 
-	let mut bars = Row::new().gap(12).align(Align::Center);
-	for (label, mins, is_today) in &days {
-		let height = ((*mins as f32 / GOAL_MINUTES as f32) * 60.0).clamp(6.0, 60.0) as u32;
-		let mins = *mins;
+	// ---- Right column: 7-day stats card ----
+
+	let mut chart = Row::new().gap(10).justify(Justify::SpaceBetween);
+	for (label, _mins, _is_today) in &days {
 		let label = label.clone();
-		let is_today = *is_today;
-		bars = bars.child(
+		let mins = *_mins;
+		let fill_h = ((mins as f32 / GOAL_MINUTES as f32) * 88.0).clamp(0.0, 88.0);
+		chart = chart.child(
 			Column::new()
 				.align(Align::Center)
-				.gap(4)
-				.style(Style::new().width(30.0))
-				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(Column::new().style(Style::new().width(30.0).height(height as f32).radius(5.0).background(if is_today { ACCENT } else { Color::hex("#2D2D35") })))
-				.child(Text::new(label).style(Style::new().color(if is_today { ACCENT } else { TEXT_MUTED }).font(if is_today { text_bold(10.0) } else { text(10.0) }))),
+				.gap(6)
+				.child(
+					Stack::new()
+						.child(
+							Column::new()
+								.style(Style::new().width(14.0).height(88.0).radius(7.0).background(Color::hex("#24242C"))),
+						)
+						.child(
+							Column::new()
+								.style(Style::new().width(14.0).height(fill_h).radius(7.0).background(ACCENT).align_self(Align::End).justify_self(Align::Center)),
+						),
+				)
+				.child(Text::new(label).style(Style::new().color(TEXT_MUTED).font(type_label_small()))),
 		);
-		let _ = mins;
 	}
 
 	let goal_pct = ((today_minutes as f32 / GOAL_MINUTES as f32) * 100.0).clamp(0.0, 100.0);
-	let right = Column::new()
-		.style(Style::new().width(320.0).height(EXPANDED_H - 8.0).background(CARD_BG).border(1.0, CARD_BORDER).radius(16.0))
-		.padding(14, 14)
-		.gap(8)
+	let summary = Column::new()
+		.gap(4)
 		.child(
 			Row::new()
 				.align(Align::Center)
-				.child(Text::new("FOCUS · LAST 7 DAYS").style(Style::new().color(TEXT_MUTED).font(text_bold(10.0))))
-				.child(Spacer::new().style(Style::new().grow(1.0))),
+				.child(Text::new(move || format!("Today: {} / {} min", today_minutes, GOAL_MINUTES)).style(Style::new().color(TEXT).font(text_bold(11.0))))
+				.child(Spacer::new().style(Style::new().grow(1.0)))
+				.child(Text::new(move || format!("{}%", goal_pct as u32)).style(Style::new().color(ACCENT).font(text_bold(11.0))))
 		)
 		.child(
 			Row::new()
 				.align(Align::Center)
-				.style(Style::new().height(82.0))
-				.child(bars),
-		)
-		.child(
-			Column::new()
-				.gap(4)
-				.child(
-					Row::new()
-						.align(Align::Center)
-						.child(Text::new(move || format!("Today: {} / {} min", today_minutes, GOAL_MINUTES)).style(Style::new().color(TEXT).font(text_bold(11.0))))
-						.child(Spacer::new().style(Style::new().grow(1.0)))
-						.child(Text::new(move || format!("{}%", goal_pct as u32)).style(Style::new().color(ACCENT).font(text_bold(10.0)))),
-				)
 				.child(
 					Column::new()
-						.style(Style::new().height(5.0).radius(3.0).background(Color::hex("#26262E")))
-						.child(Column::new().style(Style::new().width((goal_pct / 100.0 * 100.0).min(100.0)).height(5.0).radius(3.0).background(ACCENT)))
-						.style(Style::new().height(5.0).radius(3.0).background(Color::hex("#26262E"))),
+						.style(Style::new().width(180.0).height(4.0).radius(2.0).background(Color::hex("#24242C")))
+						.child(Column::new().style(Style::new().width(goal_pct / 100.0 * 180.0).height(4.0).radius(2.0).background(ACCENT))),
 				),
 		)
 		.child(
 			Row::new()
 				.align(Align::Center)
-				.child(Text::new(move || format!("Streak: {}d \u{f06d}", streak)).style(Style::new().color(TEXT_MUTED).font(text(10.0))))
+				.child(Text::new("Streak: ").style(Style::new().color(TEXT_MUTED).font(type_body_small())))
+				.child(Text::new(move || format!("{}d", streak)).style(Style::new().color(TEXT).font(type_body_small())))
 				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(Text::new(move || format!("Run: {} · Week: {:.1}h", sessions.get(), week_minutes as f32 / 60.0)).style(Style::new().color(TEXT_MUTED).font(text(10.0)))),
+				.child(Text::new("Run: ").style(Style::new().color(TEXT_MUTED).font(type_body_small())))
+				.child(Text::new(move || format!("{} · Week: {:.1}h", sessions.get(), week_minutes as f32 / 60.0)).style(Style::new().color(TEXT).font(type_body_small()))),
 		);
 
-	Column::new()
-		.padding(16, 20)
-		.gap(10)
-		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
+	let right = Column::new()
+		.style(Style::new().width(320.0).height(TAB_CONTENT_H).grow(1.0).background(Color::hex("#0E0E11")).border(1.0, Color::hex("#1F1F24")).radius(16.0))
+		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
+		.justify(Justify::SpaceBetween)
 		.child(
 			Row::new()
-				.gap(14)
 				.align(Align::Center)
+				.child(Text::new("FOCUS · LAST 7 DAYS").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
+		)
+		.child(chart)
+		.child(summary);
+
+	// ---- Outer bounds: strictly EXPANDED_W × EXPANDED_H ----
+
+	Column::new()
+		.child(
+			Stack::new()
+				.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 				.child(
 					Column::new()
-						.align(Align::Center)
-						.gap(8)
-						.style(Style::new().grow(1.0))
-						.child(mode_row)
-						.child(if custom_visible { Column::new().child(custom_row) } else { Column::new() })
+						.style(Style::new().padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32).padding_bottom(TAB_MARGIN_BOTTOM as u32).width(EXPANDED_W).height(EXPANDED_H))
 						.child(
-							Column::new()
-								.align(Align::Center)
-								.gap(2)
-								.child(ring)
-								.child(time_text)
-								.child(sub_text),
-						)
-						.child(transport),
-				)
-				.child(right),
+							Row::new()
+								.gap(24)
+								.align(Align::Stretch)
+								.style(Style::new().grow(1.0))
+								.child(left)
+								.child(right),
+						),
+				),
 		)
 }

@@ -47,12 +47,19 @@ fn scan(dir: &str) -> Vec<WallEntry> {
 fn apply_wallpaper(path: &str) {
 	let _ = std::fs::create_dir_all(format!("{}/.config/notch-niri", home()));
 	let _ = std::fs::write(format!("{}/.config/notch-niri/wallpaper", home()), path);
+	let uri = format!("file://{}", path);
 	let status = std::process::Command::new("feh")
 		.args(["--bg-fill", path])
 		.status();
 	if status.is_err() {
 		let _ = std::process::Command::new("swaybg")
 			.args(["-i", path, "-m", "fill"])
+			.status();
+		let _ = std::process::Command::new("gsettings")
+			.args(["set", "org.gnome.desktop.background", "picture-uri", &uri])
+			.status();
+		let _ = std::process::Command::new("gsettings")
+			.args(["set", "org.gnome.desktop.background", "picture-uri-dark", &uri])
 			.status();
 	}
 }
@@ -148,12 +155,6 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 		.style(Style::new().grow(1.0).background(CARD_BG).border(1.0, CARD_BORDER).radius(16.0))
 		.child(Text::new("No images here").style(Style::new().color(TEXT_MUTED).font(text(12.0))));
 
-	let parent = {
-		let current = current_dir.get();
-		let idx = current.rfind('/').unwrap_or(0);
-		if idx == 0 { "/".to_string() } else { current[..idx].to_string() }
-	};
-
 	Column::new()
 		.padding(16, 20)
 		.gap(10)
@@ -167,7 +168,12 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 					Button::new(Text::new("\u{f062}").style(Style::new().font(icon(12.0)).color(TEXT)))
 						.style(Style::new().width(30.0).height(30.0).radius(8.0).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")))
 						.cursor(CursorShape::Pointer)
-						.on_click(move |_| navigate(parent.clone())),
+						.on_click(move |_| {
+							let current = current_dir.get();
+							let idx = current.rfind('/').unwrap_or(0);
+							let parent = if idx == 0 { "/".to_string() } else { current[..idx].to_string() };
+							navigate(parent);
+						}),
 				)
 				.child(
 					TextInput::new(filter.clone())

@@ -57,7 +57,7 @@ fn toggle_switch(
 							.top(3.0)
 							.width(16.0)
 							.height(16.0)
-							.radius(8.0)
+							.radius(RADIUS_SM)
 							.background(Color::hex("#FFFFFF"))
 					}),
 			),
@@ -67,7 +67,7 @@ fn toggle_switch(
 		Style::new()
 			.width(42.0)
 			.height(22.0)
-			.radius(11.0)
+			.radius(RADIUS_MD)
 			.background(if on { ACCENT } else { Color::hex("#2A2A32") })
 			.border(1.0, if on { ACCENT } else { Color::hex("#3A3A42") })
 	})
@@ -207,7 +207,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 										.padding(0, 10)
 										.background(CARD_LIFT)
 										.border(1.0, CARD_BORDER)
-										.radius(10.0)
+										.radius(RADIUS_MD)
 										.grow(1.0),
 								)
 								.child_when(
@@ -215,7 +215,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 									move |_cx| {
 										Image::new(std::path::PathBuf::from(&image_path))
 											.fit(Fit::Cover)
-											.style(Style::new().width(48.0).height(32.0).radius(6.0))
+											.style(Style::new().width(48.0).height(32.0).radius(RADIUS_XS))
 									},
 								)
 								.child_when(
@@ -227,7 +227,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 											.style(move || {
 												Style::new()
 													.color(if note.get().done { TEXT_DIM } else { TEXT })
-													.font(crate::theme::text(12.0))
+													.font(crate::theme::type_body_medium())
 													.strikethrough(note.get().done)
 											})
 									},
@@ -241,7 +241,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 											.style(move || {
 												Style::new()
 													.color(if note.get().done { TEXT_DIM } else { TEXT })
-													.font(crate::theme::text(12.0))
+													.font(crate::theme::type_body_medium())
 													.strikethrough(note.get().done)
 											})
 									},
@@ -271,20 +271,20 @@ pub fn notes_tab(cx: &Cx) -> Column {
 									Style::new()
 										.background(CARD_LIFT)
 										.border(1.0, CARD_BORDER)
-										.radius(10.0),
+										.radius(RADIUS_MD),
 								)
 								.child_when(
 									move || expanded_has_image,
 									move |_cx| {
 										Image::new(std::path::PathBuf::from(&img))
 											.fit(Fit::Contain)
-											.style(Style::new().width(EXPANDED_W - 52.0).height(120.0).radius(8.0))
+											.style(Style::new().width(EXPANDED_W - 52.0).height(120.0).radius(RADIUS_SM))
 									},
 								)
 								.child_when(
 									move || expanded_has_text,
 									move |_cx| {
-										Text::new(txt.clone()).style(Style::new().color(TEXT).font(crate::theme::text(12.0)))
+										Text::new(txt.clone()).style(Style::new().color(TEXT).font(crate::theme::type_body_medium()))
 									},
 								)
 						},
@@ -310,7 +310,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 						let img = picked_image.get().unwrap_or_default();
 						Image::new(std::path::PathBuf::from(&img))
 							.fit(Fit::Cover)
-							.style(Style::new().width(34.0).height(30.0).radius(6.0))
+							.style(Style::new().width(34.0).height(30.0).radius(RADIUS_XS))
 					},
 				)
 				.child_when(
@@ -328,9 +328,9 @@ pub fn notes_tab(cx: &Cx) -> Column {
 								.padding_left(12)
 								.background(INPUT_BG)
 								.border(1.0, INPUT_BORDER)
-								.radius(10.0)
+								.radius(RADIUS_MD)
 								.color(TEXT)
-								.font(text(12.0))
+								.font(type_body_medium())
 								.grow(1.0),
 						)
 						.on_accept(move |cx, text| {
@@ -352,7 +352,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 				)
 				.child(
 					Button::new(Text::new("\u{f03e}").style(Style::new().font(icon(12.0)).color(TEXT)))
-						.style(Style::new().width(38.0).height(38.0).radius(10.0).background(INPUT_BG).border(1.0, INPUT_BORDER))
+						.style(Style::new().width(38.0).height(38.0).radius(RADIUS_MD).background(INPUT_BG).border(1.0, INPUT_BORDER))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |cx| {
 							if picking.get() {
@@ -390,7 +390,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 				.child(
 					Button::new(Text::new(move || if confirm_clear.get() { "Confirm?" } else { "\u{f1f8}" }.to_string()).style(move || {
 							if confirm_clear.get() {
-								Style::new().font(text(11.0)).color(Color::hex("#F87171"))
+								Style::new().font(type_body_small()).color(Color::hex("#F87171"))
 							} else {
 								Style::new().font(icon(12.0)).color(TEXT)
 							}
@@ -399,7 +399,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 							Style::new()
 								.width(if confirm_clear.get() { 70.0 } else { 38.0 })
 								.height(38.0)
-								.radius(10.0)
+								.radius(RADIUS_MD)
 								.background(if confirm_clear.get() { Color::hex("#2E151B") } else { INPUT_BG })
 								.border(1.0, if confirm_clear.get() { Color::hex("#F87171") } else { INPUT_BORDER })
 						})
@@ -432,7 +432,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 			move |_cx| {
 				ScrollView::new(build_list())
 					.style(Style::new().grow(1.0))
-					.scroll_bar(Style::new().width(6.0).radius(3.0).background(RIM_LIGHT))
+					.scroll_bar(Style::new().width(6.0).radius(RADIUS_XS).background(RIM_LIGHT))
 			},
 		)
 }

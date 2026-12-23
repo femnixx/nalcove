@@ -38,21 +38,21 @@ fn device_popup(
 	let title = title.to_string();
 	let on_pick = on_pick.clone();
 	PopupWindow::new()
-		.style(Style::new().background(Color::hex("#14141A")).border(1.0, accent).radius(12.0))
+		.style(Style::new().background(Color::hex("#14141A")).border(1.0, accent).radius(RADIUS_MD))
 		.child(
 			Column::new()
 				.padding(8, 8)
 				.gap(3)
 				.style(Style::new().width(250.0))
-				.child(Text::new(title).style(Style::new().color(TEXT_MUTED).font(text(10.0))))
+				.child(Text::new(title).style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 				.children_keyed(
 					move || items.clone(),
 					|(name, _)| name.clone(),
 					move |_cx, item| {
 						let (name, desc) = item.get();
 						let on_pick = on_pick.clone();
-						Button::new(Text::new(desc).elide(Elide::End).style(Style::new().color(TEXT).font(text(11.0))))
-							.style(Style::new().width(234.0).height(28.0).radius(7.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
+						Button::new(Text::new(desc).elide(Elide::End).style(Style::new().color(TEXT).font(type_body_small())))
+							.style(Style::new().width(234.0).height(28.0).radius(RADIUS_SM).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 							.cursor(CursorShape::Pointer)
 							.on_click(move |cx| {
 							on_pick(name.clone());
@@ -75,10 +75,10 @@ fn device_button(
 		row = row.child(Text::new(g).style(Style::new().font(icon(11.0)).color(icon_color)));
 	}
 	let row = row
-		.child(Text::new(label).elide(Elide::End).style(Style::new().color(TEXT).font(text_bold(11.0)).width(width - 46.0)))
+		.child(Text::new(label).elide(Elide::End).style(Style::new().color(TEXT).font(type_label_small()).width(width - 46.0)))
 		.child(Text::new("\u{f078}").style(Style::new().font(icon(9.0)).color(TEXT_MUTED)));
 	Button::new(row)
-		.style(Style::new().height(38.0).padding(0, 10).background(Color::hex("#131317")).border(1.0, Color::hex("#222228")).radius(11.0))
+		.style(Style::new().height(38.0).padding(0, 10).background(Color::hex("#131317")).border(1.0, Color::hex("#222228")).radius(RADIUS_MD))
 		.cursor(CursorShape::Pointer)
 		.on_click(move |cx| on_open(cx))
 }
@@ -100,7 +100,7 @@ fn mute_btn(
 		Text::new(move || if muted_text() { muted_glyph.to_string() } else { unmuted_glyph.to_string() })
 			.style(Style::new().font(icon(10.0)).color(if is_muted { muted_color } else { unmuted_color })),
 	)
-	.style(Style::new().width(24.0).height(24.0).radius(6.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
+	.style(Style::new().width(24.0).height(24.0).radius(RADIUS_XS).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 	.cursor(CursorShape::Pointer)
 	.on_click(move |_| {
 		let m = muted_click();
@@ -228,7 +228,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 			.child(slider_w(out_vol, ACCENT, 170.0))
 			.child(
 				Text::new(move || format!("{}%", out_vol.get().round() as u32))
-					.style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(30.0)),
+					.style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(30.0)),
 			)
 	};
 	let master_in = {
@@ -249,7 +249,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 			.child(slider_w(in_vol, Color::hex("#60A5FA"), 170.0))
 			.child(
 				Text::new(move || format!("{}%", in_vol.get().round() as u32))
-					.style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(30.0)),
+					.style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(30.0)),
 			)
 	};
 
@@ -302,7 +302,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 				.gap(6)
 				.style(Style::new().width(EXPANDED_W - 32.0).background(CARD_BG).border(1.0, CARD_BORDER).radius(16.0))
 				.child(Text::new("\u{f001}").style(Style::new().font(icon(24.0)).color(ACCENT)))
-				.child(Text::new("No applications currently using audio").style(Style::new().color(TEXT_MUTED).font(text(12.0)))),
+				.child(Text::new("No applications currently using audio").style(Style::new().color(TEXT_MUTED).font(type_body_medium()))),
 		);
 
 	let list_col = Column::new()
@@ -367,7 +367,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 					let name = name.clone();
 					let groups = expanded_groups.clone();
 					Button::new(Text::new(move || if is_expanded_btn() { "\u{f078}".to_string() } else { "\u{f054}".to_string() }).style(Style::new().font(icon(10.0)).color(TEXT_MUTED)))
-						.style(Style::new().width(22.0).height(22.0).radius(6.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
+						.style(Style::new().width(22.0).height(22.0).radius(RADIUS_XS).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {
 							groups.update(|m| {
@@ -457,10 +457,10 @@ pub fn audio_tab(cx: &Cx) -> Column {
 							Row::new()
 								.gap(8)
 								.align(Align::Center)
-								.style(Style::new().height(34.0).padding(0, 10).background(Color::hex("#1A1A1F")).border(1.0, Color::hex("#222228")).radius(8.0))
+								.style(Style::new().height(34.0).padding(0, 10).background(Color::hex("#1A1A1F")).border(1.0, Color::hex("#222228")).radius(RADIUS_SM))
 								.child(
 									Column::new()
-										.style(Style::new().width(28.0).height(28.0).radius(8.0).background(Color::hex("#24242C")))
+										.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(Color::hex("#24242C")))
 										.child(Text::glyph("\u{f001}").style(Style::new().font(icon(13.0)).color(ACCENT))),
 								)
 								.child(
@@ -484,7 +484,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											Color::hex("#4A4A55"),
 										))
 										.child(slider_w(stream_vol, ACCENT, 110.0))
-										.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(28.0))),
+										.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(28.0))),
 								)
 								.child(stream_sink_btn)
 								.child(
@@ -503,7 +503,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											Color::hex("#4A4A55"),
 										))
 										.child(slider_w(stream_vol_in, Color::hex("#60A5FA"), 110.0))
-										.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(28.0))),
+										.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(28.0))),
 								)
 								.child(stream_source_btn)
 						},
@@ -581,7 +581,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 								.grow(1.0)
 								.background(CARD_LIFT)
 								.border(1.0, CARD_BORDER)
-								.radius(10.0),
+								.radius(RADIUS_MD),
 						)
 						.padding(0, 10)
 						.gap(8)
@@ -592,7 +592,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 								.style(Style::new().height(46.0))
 								.child(
 									Column::new()
-										.style(Style::new().width(28.0).height(28.0).radius(8.0).background(Color::hex("#24242C")))
+										.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(Color::hex("#24242C")))
 										.child(Text::glyph("\u{f001}").style(Style::new().font(icon(13.0)).color(ACCENT))),
 								)
 								.child(
@@ -602,12 +602,12 @@ pub fn audio_tab(cx: &Cx) -> Column {
 										.style(Style::new().grow(1.0))
 										.child(
 											Text::new(name.clone()).elide(Elide::End).style(
-												Style::new().color(TEXT).font(text_bold(11.0)),
+												Style::new().color(TEXT).font(type_label_small()),
 											),
 										)
 										.child(
 											Text::new(title).elide(Elide::End).style(
-												Style::new().color(TEXT_MUTED).font(text(9.0)),
+												Style::new().color(TEXT_MUTED).font(type_label_small()),
 											),
 										),
 								)
@@ -627,7 +627,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											Color::hex("#4A4A55"),
 										))
 										.child(slider_w(stream_vol, ACCENT, 140.0))
-										.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(28.0))),
+										.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(28.0))),
 								)
 								.child(stream_sink_btn)
 								.child(
@@ -646,7 +646,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											Color::hex("#4A4A55"),
 										))
 										.child(slider_w(stream_vol_in, Color::hex("#60A5FA"), 140.0))
-										.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(28.0))),
+										.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(28.0))),
 								)
 								.child(stream_source_btn)
 						)
@@ -678,7 +678,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 								.grow(1.0)
 								.background(CARD_LIFT)
 								.border(1.0, CARD_BORDER)
-								.radius(10.0),
+								.radius(RADIUS_MD),
 						)
 						.padding(0, 10)
 						.gap(8)
@@ -689,12 +689,12 @@ pub fn audio_tab(cx: &Cx) -> Column {
 								.style(Style::new().height(46.0))
 								.child(
 									Column::new()
-										.style(Style::new().width(28.0).height(28.0).radius(8.0).background(Color::hex("#24242C")))
+										.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(Color::hex("#24242C")))
 										.child(Text::glyph("\u{f001}").style(Style::new().font(icon(13.0)).color(ACCENT))),
 								)
 								.child(
 									Column::new()
-										.style(Style::new().width(22.0).height(22.0).radius(11.0).background(CHIP_ACTIVE_BG))
+										.style(Style::new().width(22.0).height(22.0).radius(RADIUS_MD).background(CHIP_ACTIVE_BG))
 										.child(
 											Text::new(move || count.to_string())
 												.style(Style::new().color(Color::hex("#050505")).font(text_bold(10.0)))
@@ -708,12 +708,12 @@ pub fn audio_tab(cx: &Cx) -> Column {
 										.style(Style::new().grow(1.0))
 										.child(
 											Text::new(name.clone()).elide(Elide::End).style(
-												Style::new().color(TEXT).font(text_bold(11.0)),
+												Style::new().color(TEXT).font(type_label_small()),
 											),
 										)
 										.child(
 											Text::new(move || format!("{} stream{}", count, if count == 1 { "" } else { "s" }))
-												.style(Style::new().color(TEXT_DIM).font(text(9.0))),
+												.style(Style::new().color(TEXT_DIM).font(type_label_small())),
 										),
 								)
 								.child(
@@ -732,7 +732,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											Color::hex("#4A4A55"),
 										))
 										.child(slider_w(out_vol, ACCENT, 95.0))
-										.child(Text::new(move || format!("{}%", out_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(26.0))),
+										.child(Text::new(move || format!("{}%", out_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(26.0))),
 								)
 								.child(device_button(
 									None,
@@ -766,7 +766,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											Color::hex("#4A4A55"),
 										))
 										.child(slider_w(group_in_vol, Color::hex("#60A5FA"), 95.0))
-										.child(Text::new(move || format!("{}%", group_in_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(26.0))),
+										.child(Text::new(move || format!("{}%", group_in_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(26.0))),
 								)
 								.child(device_button(
 									None,
@@ -811,12 +811,12 @@ pub fn audio_tab(cx: &Cx) -> Column {
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(
 					Button::new(Text::new("\u{f021}").style(Style::new().font(icon(13.0)).color(TEXT_MUTED)))
-						.style(Style::new().width(28.0).height(28.0).radius(8.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
+						.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 						.cursor(CursorShape::Pointer),
 				)
 				.child(
 					Button::new(Text::new("\u{f013}").style(Style::new().font(icon(13.0)).color(TEXT_MUTED)))
-						.style(Style::new().width(28.0).height(28.0).radius(8.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
+						.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {
 							let _ = std::process::Command::new("pavucontrol").spawn();

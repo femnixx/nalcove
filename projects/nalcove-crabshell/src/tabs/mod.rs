@@ -112,6 +112,61 @@ pub(crate) fn icon_button(
 	.on_click(move |_| on_click())
 }
 
+/// An inline dropdown panel: a titled list of device entries. `items` is
+/// re-read when its signals change and picking an entry runs `on_pick`.
+/// Rendered inline (like the shelf converter) so clicking the trigger
+/// toggles it instead of only opening a popup.
+pub(crate) fn dropdown_panel(
+	title: &str,
+	items: impl Fn() -> Vec<(String, String)> + Clone + 'static,
+	accent: Color,
+	width: f32,
+	on_pick: impl Fn(String) + Clone + 'static,
+) -> Column {
+	let items = items;
+	let on_pick = on_pick.clone();
+	Column::new()
+		.gap(2)
+		.padding(4, 4)
+		.style(
+			Style::new()
+				.width(width)
+				.background(Color::hex("#14141A"))
+				.border(1.0, accent)
+				.radius(10.0),
+		)
+		.child(Text::new(title).style(Style::new().color(TEXT_MUTED).font(text(10.0))))
+		.children_keyed(
+			move || items(),
+			|(name, _)| name.clone(),
+			move |_cx, item| {
+				let (name, desc) = item.get();
+				let on_pick = on_pick.clone();
+				Button::new(
+					Row::new()
+						.gap(6)
+						.align(Align::Center)
+						.child(
+							Text::new(desc)
+								.elide(Elide::End)
+								.style(Style::new().color(TEXT).font(text(11.0)).width(width - 24.0)),
+						),
+				)
+				.style(
+					Style::new()
+						.width(width - 8.0)
+						.height(26.0)
+						.padding(0, 4)
+						.radius(6.0)
+						.background(Color::rgba(0, 0, 0, 0))
+						.border(0.0, Color::rgba(0, 0, 0, 0)),
+				)
+				.cursor(CursorShape::Pointer)
+				.on_click(move |_| on_pick(name.clone()))
+			},
+		)
+}
+
 /// A lavender slider bound to `signal` (0..100).
 pub(crate) fn slider(signal: Signal<f32>, fill: Color) -> Slider {
 	Slider::new(signal)

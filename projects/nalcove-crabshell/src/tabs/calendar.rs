@@ -179,7 +179,7 @@ fn step_button(
 	max: i32,
 ) -> Button {
 	Button::new(Text::new(glyph).style(Style::new().font(icon(10.0)).color(TEXT_MUTED)))
-		.style(Style::new().width(22.0).height(28.0).radius(6.0).background(Color::hex("#1C1C24")))
+		.style(Style::new().width(22.0).height(28.0).radius(RADIUS_XS).background(Color::hex("#1C1C24")))
 		.cursor(CursorShape::Pointer)
 		.on_click(move |_| {
 			let v = signal.get();
@@ -188,38 +188,39 @@ fn step_button(
 		})
 }
 
-fn time_popup(
+fn time_panel(
 	use24: Signal<bool>,
 	time_selected: Signal<bool>,
 	picked_hour: Signal<i32>,
 	picked_minute: Signal<i32>,
-) -> PopupWindow {
-	PopupWindow::new()
-		.style(Style::new().background(Color::hex("#131318")).border(1.0, ACCENT).radius(14.0))
-		.child(
-			Column::new()
-				.padding(10, 10)
-				.gap(8)
-				.style(Style::new().width(226.0))
+	time_open: Signal<bool>,
+) -> Column {
+	Column::new()
+		.padding(10, 10)
+		.gap(8)
+		.style(Style::new().width(226.0).background(Color::hex("#131318")).border(1.0, ACCENT).radius(RADIUS_LG))
 				.child(
 					Row::new()
 						.gap(4)
 						.align(Align::Center)
 						.child(
 							Button::new(Text::new("24H").style(Style::new().color(if use24.get() { Color::hex("#050505") } else { TEXT_MUTED }).font(text_bold(10.0)).text_align(TextAlign::Center)))
-								.style(Style::new().width(48.0).height(22.0).radius(6.0).background(if use24.get() { ACCENT } else { Color::hex("#1C1C24") }))
+								.style(Style::new().width(48.0).height(22.0).radius(RADIUS_XS).background(if use24.get() { ACCENT } else { Color::hex("#1C1C24") }))
 								.on_click(move |_| use24.set(true)),
 						)
 						.child(
 							Button::new(Text::new("AM/PM").style(Style::new().color(if use24.get() { TEXT_MUTED } else { Color::hex("#050505") }).font(text_bold(10.0)).text_align(TextAlign::Center)))
-								.style(Style::new().width(56.0).height(22.0).radius(6.0).background(if use24.get() { Color::hex("#1C1C24") } else { ACCENT }))
+								.style(Style::new().width(56.0).height(22.0).radius(RADIUS_XS).background(if use24.get() { Color::hex("#1C1C24") } else { ACCENT }))
 								.on_click(move |_| use24.set(false)),
 						)
 						.child(Spacer::new().style(Style::new().grow(1.0)))
 						.child(
 							Button::new(Text::new("Local").style(Style::new().color(Color::hex("#F87171")).font(text_bold(10.0)).text_align(TextAlign::Center)))
 								.style(Style::new().background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
-								.on_click(move |_| time_selected.set(false)),
+								.on_click(move |_| {
+								time_selected.set(false);
+								time_open.set(false);
+							}),
 						),
 				)
 				.child(
@@ -236,23 +237,25 @@ fn time_popup(
 									format!("{}", if h == 0 { 12 } else { h })
 								}
 							})
-							.style(Style::new().color(TEXT).font(text_bold(15.0)).width(34.0).text_align(TextAlign::Center)),
+							.style(Style::new().color(TEXT).font(type_title_medium()).width(34.0).text_align(TextAlign::Center)),
 						)
 						.child(step_button("\u{f067}", picked_hour, 1, 24))
 						.child(Text::new(":").style(Style::new().width(12.0).color(ACCENT).font(text_bold(16.0))))
 						.child(step_button("\u{f06d}", picked_minute, -1, 60))
 						.child(
 							Text::new(move || format!("{:02}", picked_minute.get()))
-								.style(Style::new().color(TEXT).font(text_bold(15.0)).width(34.0).text_align(TextAlign::Center)),
+								.style(Style::new().color(TEXT).font(type_title_medium()).width(34.0).text_align(TextAlign::Center)),
 						)
 						.child(step_button("\u{f067}", picked_minute, 1, 60)),
 				)
 				.child(
-					Button::new(Text::new("Set Time").style(Style::new().color(Color::hex("#050505")).font(text_bold(11.0)).text_align(TextAlign::Center)))
-						.style(Style::new().width(206.0).height(26.0).radius(8.0).background(ACCENT))
-						.on_click(move |_| time_selected.set(true)),
-				),
-		)
+					Button::new(Text::new("Set Time").style(Style::new().color(Color::hex("#050505")).font(type_label_small()).text_align(TextAlign::Center)))
+						.style(Style::new().width(206.0).height(26.0).radius(RADIUS_SM).background(ACCENT))
+						.on_click(move |_| {
+							time_selected.set(true);
+							time_open.set(false);
+						}),
+				)
 }
 
 pub fn calendar_tab(cx: &Cx) -> Stack {
@@ -275,6 +278,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 	let reminders = cx.signal(loaded_reminders);
 	let next_id = cx.signal(max_id + 1);
 	let time_selected = cx.signal(false);
+	let time_open = cx.signal(false);
 	let use24 = cx.signal(true);
 	let picked_hour = cx.signal(11);
 	let picked_minute = cx.signal(52);
@@ -377,7 +381,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 				.radius(18.0)
 				.clip(true),
 		)
-		.child(Text::new(move || today_label.get()).style(Style::new().color(TEXT_MUTED).font(text(10.0))))
+		.child(Text::new(move || today_label.get()).style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 		.child(
 			Row::new()
 				.gap(4)
@@ -385,17 +389,17 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 				.style(Style::new().height(26.0))
 				.child(
 					Button::new(Text::new("\u{f053}").style(Style::new().font(icon(11.0)).color(TEXT_MUTED)))
-						.style(Style::new().width(24.0).height(24.0).radius(7.0).background(Color::hex("#1A1A1F")).border(1.0, CARD_BORDER))
+						.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(Color::hex("#1A1A1F")).border(1.0, CARD_BORDER))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| nav(-1)),
 				)
 				.child(
 					Text::new(move || month_label.get())
-						.style(Style::new().color(TEXT).font(text_bold(14.0)).text_align(TextAlign::Center)),
+						.style(Style::new().color(TEXT).font(type_title_medium()).text_align(TextAlign::Center)),
 				)
 				.child(
 					Button::new(Text::new("\u{f054}").style(Style::new().font(icon(11.0)).color(TEXT_MUTED)))
-						.style(Style::new().width(24.0).height(24.0).radius(7.0).background(Color::hex("#1A1A1F")).border(1.0, CARD_BORDER))
+						.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(Color::hex("#1A1A1F")).border(1.0, CARD_BORDER))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| nav(1)),
 				),
@@ -411,7 +415,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 					|n| n.clone(),
 					move |_cx, name| {
 						let name = name.get();
-						Button::new(Text::new(name).style(Style::new().color(TEXT_MUTED).font(text(10.0)).text_align(TextAlign::Center)))
+						Button::new(Text::new(name).style(Style::new().color(TEXT_MUTED).font(type_label_small()).text_align(TextAlign::Center)))
 							.style(Style::new().width(39.0).height(16.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)).radius(4.0))
 					},
 				),
@@ -438,7 +442,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 								.gap(1)
 								.child(
 									Text::new(cell.day.to_string())
-										.style(move || Style::new().color(if selected.get() == cell_key_text { Color::hex("#050505") } else if in_month { TEXT } else { TEXT_DIM }).font(if selected.get() == cell_key_text || is_today { text_bold(11.0) } else { text(11.0) })),
+										.style(move || Style::new().color(if selected.get() == cell_key_text { Color::hex("#050505") } else if in_month { TEXT } else { TEXT_DIM }).font(if selected.get() == cell_key_text || is_today { type_label_small() } else { type_body_small() })),
 								)
 								.child(
 									Column::new()
@@ -465,7 +469,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 						let is_sel = selected.get() == cell_key;
 						let bg = if is_sel && is_today { ACCENT } else if is_sel { Color::hex("#FFFFFF") } else if is_today { CHIP_ACTIVE_BG } else { Color::rgba(0, 0, 0, 0) };
 						let border = if is_today && !is_sel { ACCENT } else { Color::rgba(0, 0, 0, 0) };
-						Style::new().width(39.0).height(28.0).radius(8.0).background(bg).border(1.0, border)
+						Style::new().width(39.0).height(28.0).radius(RADIUS_SM).background(bg).border(1.0, border)
 					})
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| selected.set(cell.key.clone()))
@@ -506,9 +510,9 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 								.height(38.0)
 								.background(INPUT_BG)
 								.border(1.0, INPUT_BORDER)
-								.radius(10.0)
+								.radius(RADIUS_MD)
 								.color(TEXT)
-								.font(text(12.0)),
+								.font(type_body_medium()),
 						)
 						.on_accept(move |_cx, text| {
 							submit_reminder(
@@ -532,30 +536,34 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 							.align(Align::Center)
 							.justify(Justify::Center)
 							.child(Text::new("\u{f017}").style(Style::new().font(icon(11.0)).color(if time_selected.get() { ACCENT } else { TEXT_MUTED })))
-							.child(Text::new(move || effective_time(|| clock.get(), move || use24.get(), move || time_selected.get(), move || picked_hour.get(), move || picked_minute.get())).style(Style::new().color(if time_selected.get() { ACCENT } else { TEXT_MUTED }).font(text(11.0)))),
+							.child(Text::new(move || effective_time(|| clock.get(), move || use24.get(), move || time_selected.get(), move || picked_hour.get(), move || picked_minute.get())).style(Style::new().color(if time_selected.get() { ACCENT } else { TEXT_MUTED }).font(type_body_small()))),
 				)
 					.style(move || {
 						Style::new()
 							.background(if time_selected.get() { CHIP_ACTIVE_BG } else { INPUT_BG })
 							.border(1.0, if time_selected.get() { ACCENT } else { INPUT_BORDER })
-							.radius(10.0)
+							.radius(RADIUS_MD)
 							.padding(0, 10)
 							.height(38.0)
 					})
 					.cursor(CursorShape::Pointer)
-					.on_click(move |cx| {
-						if !time_selected.get() {
+					.on_click(move |_| {
+						if time_open.get() {
+							time_open.set(false);
+						} else if !time_selected.get() {
 							let z = clock.get();
 							picked_hour.set(z.strftime("%H").to_string().parse::<i32>().unwrap_or(11));
 							picked_minute.set(z.strftime("%M").to_string().parse::<i32>().unwrap_or(0));
 							time_selected.set(true);
+							time_open.set(true);
+						} else {
+							time_selected.set(false);
 						}
-						cx.open_popup(move |_cx| time_popup(use24, time_selected, picked_hour, picked_minute));
 					}),
 				)
 				.child(
 					Button::new(Text::new("\u{f067}").style(Style::new().font(icon(13.0)).color(Color::hex("#050505")).text_align(TextAlign::Center)))
-						.style(Style::new().width(38.0).height(38.0).radius(10.0).background(ACCENT))
+						.style(Style::new().width(38.0).height(38.0).radius(RADIUS_MD).background(ACCENT))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {
 							let text = reminder_input.get();
@@ -574,6 +582,10 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 						}),
 				)
 	)
+		.child_when(
+			move || time_open.get(),
+			move |_cx| time_panel(use24, time_selected, picked_hour, picked_minute, time_open),
+		)
 		.child(
 			Row::new()
 				.gap(8)
@@ -589,7 +601,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 							String::new()
 						}
 					})
-					.style(Style::new().color(TEXT_DIM).font(text(12.0))),
+					.style(Style::new().color(TEXT_DIM).font(type_body_medium())),
 				),
 		)
 		.child(
@@ -607,23 +619,23 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 						Row::new()
 							.gap(10)
 							.align(Align::Center)
-							.style(Style::new().height(44.0).padding(0, 12).background(CARD_LIFT).border(1.0, Color::hex("#22222A")).radius(11.0))
-							.child(Column::new().style(Style::new().width(6.0).height(6.0).radius(3.0).background(ACCENT)))
+							.style(Style::new().height(44.0).padding(0, 12).background(CARD_LIFT).border(1.0, Color::hex("#22222A")).radius(RADIUS_MD))
+							.child(Column::new().style(Style::new().width(6.0).height(6.0).radius(RADIUS_XS).background(ACCENT)))
 							.child(
 								Column::new()
 									.style(Style::new().grow(1.0))
-									.child(Text::new(rem.title.clone()).elide(Elide::End).style(Style::new().color(TEXT).font(text_bold(12.0)))),
+									.child(Text::new(rem.title.clone()).elide(Elide::End).style(Style::new().color(TEXT).font(type_title_small()))),
 							)
 							.child(
 								Row::new()
 									.gap(4)
 									.align(Align::Center)
-									.style(Style::new().height(22.0).padding(0, 7).background(CHIP_ACTIVE_BG).radius(6.0))
+									.style(Style::new().height(22.0).padding(0, 7).background(CHIP_ACTIVE_BG).radius(RADIUS_XS))
 									.child(Text::new(rem.time.clone()).style(Style::new().color(ACCENT).font(text_bold(10.0)))),
 							)
 							.child(
 								Button::new(Text::new("\u{f00d}").style(Style::new().font(icon(11.0)).color(TEXT_DIM).text_align(TextAlign::Center)))
-									.style(Style::new().width(24.0).height(24.0).radius(7.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
+									.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 									.cursor(CursorShape::Pointer)
 					.on_click(move |_| { reminders.update(|v| v.retain(|r| r.id != id)); let sel = selected.get_untracked(); let all = reminders.get(); persist_reminders(&sel, &all); })
 			)

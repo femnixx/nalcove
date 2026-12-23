@@ -117,6 +117,7 @@ pub fn pill(cx: &Cx) -> Stack {
 						Column::new()
 							.align(Align::Center)
 							.justify(Justify::Center)
+							.style(Style::new().width(THUMB).height(THUMB))
 							.child(
 								Text::glyph("\u{f001}")
 									.style(Style::new().font(icon(18.0)).line_height(0.85).color(ACCENT)),

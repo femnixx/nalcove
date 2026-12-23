@@ -1,386 +1,955 @@
-//! Tab 10 — System. CPU, memory, network and storage ported from
-//! `SystemTab.qml`, refreshed every 1.5 s while the shell runs.
+//! Tab 10 — System & Network Monitor. Live CPU / memory / network telemetry
+//! sampled from `/proc` and `/sys`, with sparklines and a static system /
+//! resources breakdown. No external crates: every value is read straight from
+//! the kernel interfaces.
+
+use std::collections::VecDeque;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use crabshell::prelude::*;
 use crate::theme::*;
 
-#[derive(Clone, PartialEq)]
-struct DiskRow {
-	mount: String,
-	used: String,
-	avail: String,
-	size: String,
-	pct: u32,
+const HISTORY_LEN: usize = 60;
+const POLL_INTERVAL: Duration = Duration::from_millis(1000);
+const DISK_INTERVAL: u32 = 30;
+
+const ROW1_H: f32 = 94.0;
+const ROW2_H: f32 = 98.0;
+const CARD_PAD_V: u32 = 10;
+const CARD_PAD_H: u32 = 14;
+const CARD_GAP: f32 = PANE_GAP;
+const OUTER_PAD_LR: f32 = TAB_MARGIN_X;
+
+const CONTENT_W: f32 = EXPANDED_W - 2.0 * OUTER_PAD_LR;
+const SPLIT_W: f32 = (CONTENT_W - CARD_GAP) / 2.0;
+const SPLIT_INNER_W: f32 = SPLIT_W - 2.0 * CARD_PAD_H as f32;
+const FULL_INNER_W: f32 = CONTENT_W - 2.0 * CARD_PAD_H as f32;
+
+const CPU_GAUGE: &str = "\u{f2db}";
+const THERMOMETER: &str = "\u{f2c7}";
+const MEMORY_CHIP: &str = "\u{f538}";
+const NETWORK: &str = "\u{f1eb}";
+const DOWNLOAD: &str = "\u{f063}";
+const UPLOAD: &str = "\u{f062}";
+const CPU_ICON: &str = "\u{f126}";
+const GPU_ICON: &str = "\u{f0b0}";
+const OS_ICON: &str = "\u{f17c}";
+const KERNEL_ICON: &str = "\u{f085}";
+const WM_ICON: &str = "\u{f1ad}";
+const UPTIME_ICON: &str = "\u{f017}";
+const SYSTEM_ICON: &str = "\u{f0a0}";
+const RESOURCES_ICON: &str = "\u{f07a}";
+
+const MINT: Color = Color::hex("#6EE7B7");
+const VIOLET: Color = Color::hex("#A78BFA");
+
+// ---- Static system information (read once, cached for the process lifetime) ----
+
+struct SystemInfo {
+	cpu_model: String,
+	gpu: String,
+	os: String,
+	kernel: String,
+	compositor: String,
 }
 
-fn sparkline(data: Signal<Vec<f32>>, color: Color, width: f32, height: f32, fill: bool) -> Canvas {
-	Canvas::new(move |pen| {
-		let data = data.get();
-		if data.len() < 2 {
-			return;
-		}
-		let step_x = width / (data.len() - 1) as f32;
-		let pad_y = 3.0;
-		let draw_h = (height - pad_y * 2.0).max(1.0);
-		let y_for = |v: f32| height - pad_y - (v.clamp(0.0, 1.0) * draw_h);
-		let mut path = Path::new().move_to(Point::new(0.0, y_for(data[0])));
-		for i in 1..data.len() {
-			let px = (i - 1) as f32 * step_x;
-			let py = y_for(data[i - 1]);
-			let cx = i as f32 * step_x;
-			let cy = y_for(data[i]);
-			let mid_x = (px + cx) / 2.0;
-			path = path.cubic_to(Point::new(mid_x, py), Point::new(mid_x, cy), Point::new(cx, cy));
-		}
-		if fill {
-			let mut area = path.clone();
-			area = area.line_to(Point::new(width, height)).line_to(Point::new(0.0, height)).close();
-			pen.fill(&area, Color::rgba(102, 115, 230, 56));
-		}
-		pen.stroke(&path, &Stroke::new(1.8, color));
+fn system_info() -> &'static SystemInfo {
+	static INFO: OnceLock<SystemInfo> = OnceLock::new();
+	INFO.get_or_init(|| SystemInfo {
+		cpu_model: read_cpu_model(),
+		gpu: read_gpu(),
+		os: read_os_release(),
+		kernel: read_kernel(),
+		compositor: read_compositor(),
 	})
 }
 
-fn read_cpu() -> Option<(u64, u64, u64, u64)> {
-	let text = std::fs::read_to_string("/proc/stat").ok()?;
-	let line = text.lines().find(|l| l.starts_with("cpu "))?;
-	let v: Vec<u64> = line.split_whitespace().skip(1).filter_map(|n| n.parse().ok()).collect();
-	if v.len() < 5 {
-		return None;
-	}
-	let user = v[0].saturating_add(v[1]);
-	let sys = v[2].saturating_add(v[3]);
-	let idle = v[3].saturating_add(v[4]);
-	let total = user.saturating_add(sys).saturating_add(idle);
-	Some((total, idle, user, sys))
+fn read_cpu_model() -> String {
+	std::fs::read_to_string("/proc/cpuinfo")
+		.ok()
+		.and_then(|text| {
+			text.lines().find_map(|line| {
+				let (key, value) = line.split_once(':')?;
+				key.trim()
+					.eq_ignore_ascii_case("model name")
+					.then(|| value.trim().to_string())
+					.filter(|value| !value.is_empty())
+			})
+		})
+		.unwrap_or_else(|| "Unknown CPU".to_string())
 }
 
-fn read_mem() -> Option<(u64, u64, u64, u64)> {
+fn read_gpu() -> String {
+	if let Ok(output) = std::process::Command::new("lspci").arg("-nn").output() {
+		let text = String::from_utf8_lossy(&output.stdout);
+		for line in text.lines() {
+			let is_gpu = line.contains("VGA compatible controller")
+				|| line.contains("3D controller")
+				|| line.contains("Display controller");
+			if !is_gpu {
+				continue;
+			}
+			if let Some((_, name)) = line.split_once(": ") {
+				let name = name.split(" [").next().unwrap_or(name).trim();
+				if !name.is_empty() {
+					return name.to_string();
+				}
+			}
+		}
+	}
+	"Unknown GPU".to_string()
+}
+
+fn read_os_release() -> String {
+	std::fs::read_to_string("/etc/os-release")
+		.ok()
+		.and_then(|text| {
+			text.lines().find_map(|line| {
+				let (key, value) = line.split_once('=')?;
+				if key.trim() != "PRETTY_NAME" {
+					return None;
+				}
+				let value = value.trim().trim_matches('"');
+				if value.is_empty() {
+					None
+				} else {
+					Some(value.to_string())
+				}
+			})
+		})
+		.unwrap_or_else(|| "Unknown OS".to_string())
+}
+
+fn read_kernel() -> String {
+	std::fs::read_to_string("/proc/sys/kernel/osrelease")
+		.ok()
+		.map(|value| value.trim().to_string())
+		.filter(|value| !value.is_empty())
+		.unwrap_or_else(|| "unknown".to_string())
+}
+
+fn read_compositor() -> String {
+	if let Ok(desktop) = std::env::var("XDG_CURRENT_DESKTOP") {
+		let desktop = desktop.trim();
+		if !desktop.is_empty() {
+			return match desktop.to_lowercase().as_str() {
+				_ if desktop.to_lowercase().contains("hyprland") => "Hyprland".to_string(),
+				_ if desktop.to_lowercase().contains("niri") => "niri".to_string(),
+				_ if desktop.to_lowercase().contains("sway") => "Sway".to_string(),
+				_ if desktop.to_lowercase().contains("gnome") => "GNOME".to_string(),
+				_ if desktop.to_lowercase().contains("kde")
+					|| desktop.to_lowercase().contains("plasma") => "KDE Plasma".to_string(),
+				_ if desktop.to_lowercase().contains("cinnamon") => "Cinnamon".to_string(),
+				_ if desktop.to_lowercase().contains("mate") => "MATE".to_string(),
+				_ if desktop.to_lowercase().contains("xfce") => "Xfce".to_string(),
+				_ => desktop.to_string(),
+			};
+		}
+	}
+	if std::env::var_os("HYPRLAND_INSTANCE_SIGNAL").is_some() {
+		return "Hyprland".to_string();
+	}
+	if std::env::var_os("NIRI_SOCKET").is_some() {
+		return "niri".to_string();
+	}
+	if std::env::var_os("SWAYSOCK").is_some() {
+		return "Sway".to_string();
+	}
+	if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+		return "Wayland".to_string();
+	}
+	"Unknown".to_string()
+}
+
+// ---- Kernel telemetry readers ----
+
+#[derive(Clone, Copy)]
+struct CpuTimes {
+	total: u64,
+	idle: u64,
+}
+
+fn read_cpu_times() -> Option<CpuTimes> {
+	let text = std::fs::read_to_string("/proc/stat").ok()?;
+	let line = text.lines().find(|line| line.starts_with("cpu "))?;
+	let values: Vec<u64> = line
+		.split_whitespace()
+		.skip(1)
+		.filter_map(|value| value.parse().ok())
+		.collect();
+	// user, nice, system, idle, iowait, irq, softirq, steal
+	if values.len() < 5 {
+		return None;
+	}
+	let user = values[0];
+	let nice = values.get(1).copied().unwrap_or(0);
+	let system = values[2];
+	let idle = values[3];
+	let iowait = values.get(4).copied().unwrap_or(0);
+	let irq = values.get(5).copied().unwrap_or(0);
+	let softirq = values.get(6).copied().unwrap_or(0);
+	let steal = values.get(7).copied().unwrap_or(0);
+	let total = user
+		.saturating_add(nice)
+		.saturating_add(system)
+		.saturating_add(idle)
+		.saturating_add(iowait)
+		.saturating_add(irq)
+		.saturating_add(softirq)
+		.saturating_add(steal);
+	Some(CpuTimes {
+		total,
+		idle: idle.saturating_add(iowait),
+	})
+}
+
+fn read_cpu_temp_c() -> Option<f32> {
+	let zones = std::fs::read_dir("/sys/class/thermal").ok()?;
+	let mut fallback: Option<f32> = None;
+	for entry in zones.flatten() {
+		let zone = entry.path();
+		let kind = std::fs::read_to_string(zone.join("type"))
+			.ok()
+			.map(|value| value.trim().to_lowercase())
+			.unwrap_or_default();
+		let temp = match std::fs::read_to_string(zone.join("temp"))
+			.ok()
+			.and_then(|value| value.trim().parse::<f32>().ok())
+		{
+			Some(value) => value,
+			None => continue,
+		};
+		if !temp.is_finite() {
+			continue;
+		}
+		let preferred = kind.contains("x86_pkg_temp")
+			|| kind.contains("k10temp")
+			|| kind.contains("coretemp")
+			|| kind.contains("acpitz");
+		if preferred {
+			return Some(temp / 1000.0);
+		}
+		if fallback.is_none() && temp > -5000.0 && temp < 200000.0 {
+			fallback = Some(temp / 1000.0);
+		}
+	}
+	fallback
+}
+
+#[derive(Clone, Copy)]
+struct MemInfo {
+	total: u64,
+	available: u64,
+	swap_total: u64,
+	swap_free: u64,
+}
+
+fn read_mem() -> Option<MemInfo> {
 	let text = std::fs::read_to_string("/proc/meminfo").ok()?;
 	let mut total = 0u64;
 	let mut available = 0u64;
 	let mut swap_total = 0u64;
 	let mut swap_free = 0u64;
 	for line in text.lines() {
-		if let Some(rest) = line.strip_prefix("MemTotal:") {
-			total = rest.split_whitespace().next()?.parse().ok()?;
-		} else if let Some(rest) = line.strip_prefix("MemAvailable:") {
-			available = rest.split_whitespace().next()?.parse().ok()?;
-		} else if let Some(rest) = line.strip_prefix("SwapTotal:") {
-			swap_total = rest.split_whitespace().next()?.parse().ok()?;
-		} else if let Some(rest) = line.strip_prefix("SwapFree:") {
-			swap_free = rest.split_whitespace().next()?.parse().ok()?;
+		let Some((key, value)) = line.split_once(':') else {
+			continue;
+		};
+		let Some(kib) = value.split_whitespace().next().and_then(|value| value.parse().ok()) else {
+			continue;
+		};
+		match key.trim() {
+			"MemTotal" => total = kib,
+			"MemAvailable" => available = kib,
+			"SwapTotal" => swap_total = kib,
+			"SwapFree" => swap_free = kib,
+			_ => {}
 		}
 	}
-	Some((total, available, swap_total, swap_free))
+	Some(MemInfo {
+		total: total.saturating_mul(1024),
+		available: available.saturating_mul(1024),
+		swap_total: swap_total.saturating_mul(1024),
+		swap_free: swap_free.saturating_mul(1024),
+	})
 }
 
-fn read_net() -> Option<(String, u64, u64)> {
+#[derive(Clone, PartialEq, Eq)]
+struct NetTotals {
+	iface: String,
+	rx: u64,
+	tx: u64,
+}
+
+fn is_virtual_iface(iface: &str) -> bool {
+	iface == "lo"
+		|| iface.starts_with("veth")
+		|| iface.starts_with("docker")
+		|| iface.starts_with("br-")
+		|| iface.starts_with("virbr")
+		|| iface.starts_with("tun")
+		|| iface.starts_with("tap")
+		|| iface.starts_with("wg")
+		|| iface == "dummy0"
+}
+
+fn is_wired_or_wireless(iface: &str) -> bool {
+	iface.starts_with("wlan")
+		|| iface.starts_with("wlp")
+		|| iface.starts_with("eno")
+		|| iface.starts_with("ens")
+		|| iface.starts_with("enp")
+		|| iface.starts_with("eth")
+		|| iface.starts_with("en")
+}
+
+fn read_net() -> Option<NetTotals> {
 	let text = std::fs::read_to_string("/proc/net/dev").ok()?;
-	let mut best: Option<(String, u64, u64)> = None;
+	let mut physical: Option<NetTotals> = None;
+	let mut any: Option<NetTotals> = None;
 	for line in text.lines() {
-		let (iface, rest) = line.split_once(':')?;
-		if iface.trim() == "lo" {
+		let Some((iface, rest)) = line.split_once(':') else {
+			continue;
+		};
+		let iface = iface.trim();
+		if iface.is_empty() {
 			continue;
 		}
-		let v: Vec<u64> = rest.split_whitespace().filter_map(|n| n.parse().ok()).collect();
-		if v.len() < 8 {
+		let values: Vec<u64> = rest
+			.split_whitespace()
+			.filter_map(|value| value.parse().ok())
+			.collect();
+		// rx_bytes, rx_packets, ... tx_bytes is the ninth field.
+		if values.len() < 9 {
 			continue;
 		}
-		let rx = v[0];
-		let tx = v[4];
-		let better = best.as_ref().map_or(true, |(_, brx, btx)| rx + tx >= brx + btx);
-		if better {
-			best = Some((iface.trim().to_string(), rx, tx));
+		let candidate = NetTotals {
+			iface: iface.to_string(),
+			rx: values[0],
+			tx: values[8],
+		};
+		if is_virtual_iface(iface) {
+			continue;
+		}
+		let better = |current: &Option<NetTotals>| {
+			current
+				.as_ref()
+				.map_or(true, |old| candidate.rx + candidate.tx > old.rx + old.tx)
+		};
+		if is_wired_or_wireless(iface) && better(&physical) {
+			physical = Some(candidate.clone());
+		}
+		if better(&any) {
+			any = Some(candidate);
 		}
 	}
-	best
+	physical.or(any)
 }
 
-fn read_disks() -> Vec<DiskRow> {
-	let output = match std::process::Command::new("sh")
-		.arg("-c")
-		.arg("df -h --output=target,pcent,used,avail,size -x tmpfs -x devtmpfs -x squashfs -x efivarfs 2>/dev/null | tail -n +2")
+fn read_loadavg() -> (f32, f32, f32) {
+	std::fs::read_to_string("/proc/loadavg")
+		.ok()
+		.and_then(|text| {
+			let mut parts = text.split_whitespace();
+			let one = parts.next()?.parse().ok()?;
+			let five = parts.next()?.parse().ok()?;
+			let fifteen = parts.next()?.parse().ok()?;
+			Some((one, five, fifteen))
+		})
+		.unwrap_or((0.0, 0.0, 0.0))
+}
+
+fn read_uptime_secs() -> f64 {
+	std::fs::read_to_string("/proc/uptime")
+		.ok()
+		.and_then(|text| text.split_whitespace().next()?.parse().ok())
+		.unwrap_or(0.0)
+}
+
+fn parse_df_output(text: &str) -> Option<(f64, f64, f32)> {
+	let line = text.lines().nth(1)?;
+	let mut parts = line.split_whitespace();
+	let total: f64 = parts.next()?.parse().ok()?;
+	let used: f64 = parts.next()?.parse().ok()?;
+	let pct: f32 = parts.next()?.trim_end_matches('%').parse().ok()?;
+	Some((total / 1e9, used / 1e9, pct))
+}
+
+fn read_disk_root() -> Option<(f64, f64, f32)> {
+	// `df -B1 --output=...` is precise and avoids parsing the mount point.
+	if let Ok(output) = std::process::Command::new("df")
+		.args(["-B1", "--output=size,used,pcent", "/"])
 		.output()
 	{
-		Ok(o) => o,
-		Err(_) => return Vec::new(),
-	};
-	let mut out = Vec::new();
-	let text = String::from_utf8_lossy(&output.stdout);
-	for line in text.lines() {
-		let parts: Vec<&str> = line.split_whitespace().collect();
-		if parts.len() < 5 {
-			continue;
+		let text = String::from_utf8_lossy(&output.stdout);
+		if let Some(disk) = parse_df_output(&text) {
+			return Some(disk);
 		}
-		let pct = parts[1].trim_end_matches('%').parse::<u32>().unwrap_or(0);
-		out.push(DiskRow {
-			mount: parts[0].to_string(),
-			used: parts[2].to_string(),
-			avail: parts[3].to_string(),
-			size: parts[4].to_string(),
-			pct,
-		});
 	}
-	out
+	// Fallback for non-coreutils df: parse the data line for `/`.
+	let output = std::process::Command::new("df")
+		.args(["-B1", "/"])
+		.output()
+		.ok()?;
+	let text = String::from_utf8_lossy(&output.stdout);
+	let line = text.lines().find(|line| line.trim_end().ends_with('/'))?;
+	let parts: Vec<&str> = line.split_whitespace().collect();
+	if parts.len() < 6 {
+		return None;
+	}
+	let total = parts[1].parse::<f64>().ok()?;
+	let used = parts[2].parse::<f64>().ok()?;
+	let pct = parts[4].trim_end_matches('%').parse::<f32>().ok()?;
+	Some((total / 1e9, used / 1e9, pct))
 }
 
-fn human_bytes(bytes: f64) -> String {
-	if bytes >= 1024.0 * 1024.0 * 1024.0 {
-		format!("{:.1} GB", bytes / (1024.0 * 1024.0 * 1024.0))
-	} else if bytes >= 1024.0 * 1024.0 {
-		format!("{:.1} MB", bytes / (1024.0 * 1024.0))
-	} else if bytes >= 1024.0 {
-		format!("{:.0} KB", bytes / 1024.0)
+// ---- Formatting ----
+
+fn gib(bytes: u64) -> f64 {
+	bytes as f64 / (1024.0 * 1024.0 * 1024.0)
+}
+
+fn speed(bytes_per_sec: f32) -> String {
+	if bytes_per_sec >= 1024.0 * 1024.0 {
+		format!("{:.1} MB/s", bytes_per_sec / (1024.0 * 1024.0))
+	} else if bytes_per_sec >= 1024.0 {
+		format!("{:.1} kB/s", bytes_per_sec / 1024.0)
 	} else {
-		format!("{:.0} B", bytes)
+		format!("{:.0} B/s", bytes_per_sec)
 	}
 }
 
-fn speed(bps: f32) -> String {
-	if bps >= 1024.0 * 1024.0 {
-		format!("{:.1} MB/s", bps / (1024.0 * 1024.0))
-	} else if bps >= 1024.0 {
-		format!("{:.1} KB/s", bps / 1024.0)
-	} else {
-		format!("{:.0} B/s", bps)
-	}
+fn format_uptime(secs: f64) -> String {
+	let secs = secs.max(0.0) as u64;
+	format!("Up {}h {:02}m", secs / 3600, (secs % 3600) / 60)
 }
 
-pub fn system_tab(cx: &Cx) -> Column {
-	let cpu = cx.signal(0.0f32);
-	let cpu_user = cx.signal(0.0f32);
-	let cpu_sys = cx.signal(0.0f32);
-	let cpu_idle = cx.signal(100.0f32);
+fn format_disk(disk: (f64, f64, f32)) -> String {
+	let (total, used, pct) = disk;
+	if total <= 0.0 {
+		return "-- / -- GB (--%)".to_string();
+	}
+	format!("{:.1} / {:.1} GB ({:.0}%)", used, total, pct)
+}
+
+// ---- Sparklines ----
+
+fn push_history(series: Signal<VecDeque<f32>>, value: f32) {
+	let mut history = series.get();
+	history.push_back(value);
+	while history.len() > HISTORY_LEN {
+		history.pop_front();
+	}
+	series.set(history);
+}
+
+fn sparkline(
+	series: Signal<VecDeque<f32>>,
+	line: Color,
+	fill: Color,
+	width: f32,
+	height: f32,
+	max: f32,
+	threshold: Option<f32>,
+) -> Canvas {
+	Canvas::new(move |pen| {
+		let size = pen.size();
+		let width = size.width;
+		let height = size.height;
+		if width <= 0.0 || height <= 0.0 {
+			return;
+		}
+		let data = series.get();
+		if data.len() < 2 {
+			return;
+		}
+		let step = width / (data.len() - 1) as f32;
+		let pad = 2.0;
+		let draw_h = (height - pad * 2.0).max(1.0);
+		let y = |value: f32| {
+			height - pad - (value / max).clamp(0.0, 1.0) * draw_h
+		};
+		let mut path = Path::new().move_to(Point::new(0.0, y(data[0])));
+		for index in 1..data.len() {
+			let x0 = (index - 1) as f32 * step;
+			let x1 = index as f32 * step;
+			let y0 = y(data[index - 1]);
+			let y1 = y(data[index]);
+			let mid_x = (x0 + x1) / 2.0;
+			path = path.cubic_to(
+				Point::new(mid_x, y0),
+				Point::new(mid_x, y1),
+				Point::new(x1, y1),
+			);
+		}
+		if let Some(threshold) = threshold {
+			let threshold_y = y(threshold);
+			let line =
+				Path::new().move_to(Point::new(0.0, threshold_y)).line_to(Point::new(width, threshold_y));
+			pen.stroke(&line, &Stroke::new(1.0, Color::rgba(255, 255, 255, 18)));
+		}
+		let mut area = path.clone();
+		area = area
+			.line_to(Point::new(width, height))
+			.line_to(Point::new(0.0, height))
+			.close();
+		pen.fill(&area, fill);
+		pen.stroke(&path, &Stroke::new(1.8, line));
+	})
+	.style(Style::new().width(width).height(height))
+}
+
+fn network_sparkline(
+	rx: Signal<VecDeque<f32>>,
+	tx: Signal<VecDeque<f32>>,
+	width: f32,
+	height: f32,
+) -> Canvas {
+	Canvas::new(move |pen| {
+		let size = pen.size();
+		let width = size.width;
+		let height = size.height;
+		if width <= 0.0 || height <= 0.0 {
+			return;
+		}
+		let (rx, tx) = (rx.get(), tx.get());
+		let peak = rx
+			.iter()
+			.chain(tx.iter())
+			.copied()
+			.fold(1.0f32, f32::max);
+		if peak <= 0.0 {
+			return;
+		}
+		let build = |data: &VecDeque<f32>| -> Option<Path> {
+			if data.len() < 2 {
+				return None;
+			}
+			let step = width / (data.len() - 1) as f32;
+			let pad = 2.0;
+			let draw_h = (height - pad * 2.0).max(1.0);
+			let y = |value: f32| {
+				height - pad - (value / peak).clamp(0.0, 1.0) * draw_h
+			};
+			let mut path = Path::new().move_to(Point::new(0.0, y(data[0])));
+			for index in 1..data.len() {
+				let x0 = (index - 1) as f32 * step;
+				let x1 = index as f32 * step;
+				let y0 = y(data[index - 1]);
+				let y1 = y(data[index]);
+				let mid_x = (x0 + x1) / 2.0;
+				path = path.cubic_to(
+					Point::new(mid_x, y0),
+					Point::new(mid_x, y1),
+					Point::new(x1, y1),
+				);
+			}
+			Some(path)
+		};
+		let fill = |path: &Path| {
+			let mut area = path.clone();
+			area = area
+				.line_to(Point::new(width, height))
+				.line_to(Point::new(0.0, height))
+				.close();
+			area
+		};
+		if let Some(tx_path) = build(&tx) {
+			pen.fill(&fill(&tx_path), Color::rgba(167, 139, 250, 30));
+			pen.stroke(&tx_path, &Stroke::new(1.5, VIOLET));
+		}
+		if let Some(rx_path) = build(&rx) {
+			pen.fill(&fill(&rx_path), Color::rgba(110, 231, 183, 26));
+			pen.stroke(&rx_path, &Stroke::new(1.8, MINT));
+		}
+	})
+	.style(Style::new().width(width).height(height))
+}
+
+// ---- Widget builders ----
+
+fn card_style() -> Style {
+	Style::new()
+		.background(Color::hex("#0E0E11"))
+		.border(1.0, Color::hex("#1F1F24"))
+		.radius(RADIUS_LG)
+}
+
+fn title_row(glyph: &str, title: &str) -> Row {
+	Row::new()
+		.gap(6)
+		.align(Align::Center)
+		.style(Style::new().height(14.0))
+		.child(
+			Text::new(glyph).style(Style::new().font(icon(10.0)).color(ACCENT)),
+		)
+		.child(Text::new(title).style(Style::new().color(TEXT).font(type_title_small())))
+}
+
+fn info_row(
+	glyph: &str,
+	label: &str,
+	value: impl Fn() -> String + Copy + 'static,
+) -> Row {
+	Row::new()
+		.gap(6)
+		.align(Align::Center)
+		.style(Style::new().height(9.0))
+		.child(Text::new(glyph).style(Style::new().font(icon(9.0)).color(TEXT_DIM)))
+		.child(
+			Text::new(label)
+				.style(Style::new().font(type_label_small()).color(TEXT_DIM)),
+		)
+		.child(
+			Text::new(value)
+				.elide(Elide::End)
+				.style(Style::new().font(type_body_small()).color(TEXT_MUTED).grow(1.0)),
+		)
+}
+
+fn resource_row(label: &'static str, value: impl Fn() -> String + Copy + 'static) -> Row {
+	Row::new()
+		.justify(Justify::SpaceBetween)
+		.align(Align::Center)
+		.style(Style::new().height(12.0))
+		.child(Text::new(label).style(Style::new().font(type_body_small()).color(TEXT_MUTED)))
+		.child(
+			Text::new(value)
+				.elide(Elide::End)
+				.style(Style::new().font(type_body_small()).color(TEXT)),
+		)
+}
+
+// ---- Tab ----
+
+pub fn system_tab(cx: &Cx) -> Stack {
+	let cpu_pct = cx.signal(0.0f32);
+	let cpu_temp_c = cx.signal(0.0f32);
+	let cpu_history = cx.signal(VecDeque::from(vec![0.0f32; HISTORY_LEN]));
+	let mem_used_gib = cx.signal(0.0f32);
+	let mem_total_gib = cx.signal(0.0f32);
 	let mem_pct = cx.signal(0.0f32);
-	let mem_used = cx.signal(String::new());
-	let mem_total = cx.signal(String::new());
-	let swap_pct = cx.signal(0.0f32);
-	let rx_rate = cx.signal(0.0f32);
-	let tx_rate = cx.signal(0.0f32);
-	let net_iface = cx.signal(String::new());
-	let net_total = cx.signal(0.0f64);
-	let disks = cx.signal(Vec::<DiskRow>::new());
-	let cpu_hist = cx.signal(vec![0.0f32; 30]);
-	let mem_hist = cx.signal(vec![0.0f32; 30]);
-	let rx_hist = cx.signal(vec![0.0f32; 30]);
-	let tx_hist = cx.signal(vec![0.0f32; 30]);
+	let swap_used_gib = cx.signal(0.0f32);
+	let swap_total_gib = cx.signal(0.0f32);
+	let mem_history = cx.signal(VecDeque::from(vec![0.0f32; HISTORY_LEN]));
+	let rx_bytes_per_sec = cx.signal(0.0f32);
+	let tx_bytes_per_sec = cx.signal(0.0f32);
+	let rx_history = cx.signal(VecDeque::from(vec![0.0f32; HISTORY_LEN]));
+	let tx_history = cx.signal(VecDeque::from(vec![0.0f32; HISTORY_LEN]));
+	let active_iface = cx.signal(String::new());
+	let load = cx.signal((0.0f32, 0.0f32, 0.0f32));
+	let uptime_secs = cx.signal(0.0f64);
+	let disk = cx.signal((0.0f64, 0.0f64, 0.0f32));
 
-	let mut prev_cpu: Option<(u64, u64, u64, u64)> = None;
-	let mut prev_net: Option<(String, u64, u64)> = None;
+	let mut previous_cpu: Option<CpuTimes> = None;
+	let mut previous_net: Option<(String, u64, u64, Instant)> = None;
+	let mut tick = 0u32;
 
-	let poll = cx.interval(Duration::from_millis(1500), move || {
-		if let Some(now) = read_cpu() {
-			match prev_cpu {
-				Some(prev) => {
-					let dt = now.0.saturating_sub(prev.0);
-					let di = now.1.saturating_sub(prev.1);
-					let du = now.2.saturating_sub(prev.2);
-					let ds = now.3.saturating_sub(prev.3);
+	let poll = cx.interval(POLL_INTERVAL, move || {
+		tick = tick.wrapping_add(1);
+
+		if let Some(times) = read_cpu_times() {
+			match previous_cpu {
+				Some(previous) => {
+					let dt = times.total.saturating_sub(previous.total);
+					let idle = times.idle.saturating_sub(previous.idle);
 					if dt > 0 {
-						let total = dt as f32;
-						cpu.set((1.0 - di as f32 / total) * 100.0);
-						cpu_user.set(du as f32 / total * 100.0);
-						cpu_sys.set(ds as f32 / total * 100.0);
-						cpu_idle.set(di as f32 / total * 100.0);
-						let mut h = cpu_hist.get();
-						h.push((1.0 - di as f32 / total) * 100.0);
-						h.drain(0..1);
-						cpu_hist.set(h);
+						let busy = dt.saturating_sub(idle);
+						let pct = (busy as f32 / dt as f32 * 100.0).clamp(0.0, 100.0);
+						cpu_pct.set(pct);
+						push_history(cpu_history, pct);
 					}
 				}
-				None => {
-					cpu_hist.set(vec![0.0f32; 30]);
-				}
+				None => push_history(cpu_history, 0.0),
 			}
-			prev_cpu = Some(now);
+			previous_cpu = Some(times);
 		}
 
-		if let Some((total, available, swap_total, swap_free)) = read_mem() {
-			if total > 0 {
-				let used = total.saturating_sub(available);
-				let pct = used as f32 / total as f32 * 100.0;
+		if let Some(temp) = read_cpu_temp_c() {
+			cpu_temp_c.set(temp);
+		}
+
+		if let Some(mem) = read_mem() {
+			if mem.total > 0 {
+				let used = mem.total.saturating_sub(mem.available);
+				let pct = used as f32 / mem.total as f32 * 100.0;
+				mem_used_gib.set(gib(used) as f32);
+				mem_total_gib.set(gib(mem.total) as f32);
 				mem_pct.set(pct);
-				mem_used.set(human_bytes(used as f64));
-				mem_total.set(human_bytes(total as f64));
-				let sp = if swap_total > 0 { (swap_total - swap_free) as f32 / swap_total as f32 * 100.0 } else { 0.0 };
-				swap_pct.set(sp);
-				let mut h = mem_hist.get();
-				h.push(pct);
-				h.drain(0..1);
-				mem_hist.set(h);
+				let swap_used = if mem.swap_total > 0 {
+					mem.swap_total.saturating_sub(mem.swap_free)
+				} else {
+					0
+				};
+				swap_used_gib.set(gib(swap_used) as f32);
+				swap_total_gib.set(gib(mem.swap_total) as f32);
+				push_history(mem_history, pct);
 			}
 		}
 
-		if let Some((iface, rx, tx)) = read_net() {
-			let rate = match &prev_net {
-				Some((piface, prx, ptx)) if piface == &iface => {
-					let dt = 1.5f32;
-					((rx.saturating_sub(*prx) as f32) / dt, (tx.saturating_sub(*ptx) as f32) / dt)
+		if let Some(net) = read_net() {
+			let now = Instant::now();
+			let (rx, tx) = match &previous_net {
+				Some((iface, previous_rx, previous_tx, previous_at))
+					if iface == &net.iface =>
+				{
+					let elapsed = now.duration_since(*previous_at).as_secs_f32();
+					if elapsed > 0.0 {
+						(
+							net.rx.saturating_sub(*previous_rx) as f32 / elapsed,
+							net.tx.saturating_sub(*previous_tx) as f32 / elapsed,
+						)
+					} else {
+						(0.0, 0.0)
+					}
 				}
 				_ => (0.0, 0.0),
 			};
-			rx_rate.set(rate.0);
-			tx_rate.set(rate.1);
-			net_iface.set(iface.clone());
-			net_total.set(rx as f64 + tx as f64);
-			let mut rh = rx_hist.get();
-			rh.push(rate.0);
-			rh.drain(0..1);
-			rx_hist.set(rh);
-			let mut th = tx_hist.get();
-			th.push(rate.1);
-			th.drain(0..1);
-			tx_hist.set(th);
-			prev_net = Some((iface, rx, tx));
+			rx_bytes_per_sec.set(rx);
+			tx_bytes_per_sec.set(tx);
+			active_iface.set(net.iface.clone());
+			push_history(rx_history, rx);
+			push_history(tx_history, tx);
+			previous_net = Some((net.iface, net.rx, net.tx, now));
 		}
 
-		disks.set(read_disks());
+		let (one, five, fifteen) = read_loadavg();
+		load.set((one, five, fifteen));
+		uptime_secs.set(read_uptime_secs());
+
+		if tick % DISK_INTERVAL == 0 {
+			if let Some(root) = read_disk_root() {
+				disk.set(root);
+			}
+		}
 	});
 	let _ = poll;
 
+	let info = system_info();
+	if let Some(root) = read_disk_root() {
+		disk.set(root);
+	}
+
 	let cpu_card = Column::new()
-		.style(Style::new().grow(1.0).background(CARD_BG).border(1.0, CARD_BORDER).radius(16.0))
-		.padding(10, 12)
-		.gap(6)
-		.child(
-			Row::new()
-				.align(Align::Center)
-				.child(Text::new("\u{f2db}").style(Style::new().font(icon(11.0)).color(ACCENT)))
-				.child(Text::new("CPU").style(Style::new().color(TEXT_MUTED).font(text_bold(10.0))))
-				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(Text::new(move || format!("{}%", cpu.get().round() as u32)).style(Style::new().color(TEXT).font(text_bold(14.0)))),
+		.gap(2)
+		.style(
+			card_style()
+				.grow(1.0)
+				.width(SPLIT_W)
+				.padding(CARD_PAD_V, CARD_PAD_H),
 		)
-		.child(Column::new().style(Style::new().height(70.0).radius(7.0).background(Color::hex("#0E0E12")).border(1.0, Color::hex("#1C1C23"))).child(sparkline(cpu_hist, if cpu.get() >= 80.0 { Color::hex("#F87171") } else if cpu.get() >= 50.0 { Color::hex("#FBBF24") } else { ACCENT }, 1000.0, 70.0, true)))
+		.child(title_row(CPU_ICON, "CPU"))
+		.child(sparkline(
+			cpu_history,
+			ACCENT,
+			Color::rgba(167, 139, 250, 34),
+			SPLIT_INNER_W,
+			42.0,
+			100.0,
+			Some(50.0),
+		))
 		.child(
 			Row::new()
-				.gap(8)
-				.child(Text::new(move || format!("USER {}%", cpu_user.get().round() as u32)).style(Style::new().color(TEXT_DIM).font(text(8.0))))
-				.child(Text::new(move || format!("SYS {}%", cpu_sys.get().round() as u32)).style(Style::new().color(TEXT_DIM).font(text(8.0))))
-				.child(Text::new(move || format!("IDLE {}%", cpu_idle.get().round() as u32)).style(Style::new().color(TEXT_DIM).font(text(8.0)))),
-		);
-
-	let mem_card = Column::new()
-		.style(Style::new().grow(1.0).background(CARD_BG).border(1.0, CARD_BORDER).radius(16.0))
-		.padding(10, 12)
-		.gap(6)
-		.child(
-			Row::new()
+				.gap(10)
+				.justify(Justify::Center)
 				.align(Align::Center)
-				.child(Text::new("\u{f538}").style(Style::new().font(icon(11.0)).color(Color::hex("#60A5FA"))))
-				.child(Text::new("MEMORY").style(Style::new().color(TEXT_MUTED).font(text_bold(10.0))))
-				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(Text::new(move || format!("{}%", mem_pct.get().round() as u32)).style(Style::new().color(TEXT).font(text_bold(14.0)))),
-		)
-		.child(Column::new().style(Style::new().height(70.0).radius(7.0).background(Color::hex("#0E0E12")).border(1.0, Color::hex("#1C1C23"))).child(sparkline(mem_hist, if mem_pct.get() >= 85.0 { Color::hex("#F87171") } else if mem_pct.get() >= 60.0 { Color::hex("#FBBF24") } else { Color::hex("#60A5FA") }, 1000.0, 70.0, true)))
-		.child(
-			Row::new()
-				.align(Align::Center)
-				.child(Text::new(move || format!("{} / {}", mem_used.get(), mem_total.get())).style(Style::new().color(TEXT_MUTED).font(text(9.0))))
-				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(Row::new().gap(4).align(Align::Center).child(Text::new("SWAP").style(Style::new().color(TEXT_DIM).font(text(8.0)))).child(Text::new(move || format!("{}%", swap_pct.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(text(9.0))))),
-		);
-
-	let net_card = Column::new()
-		.style(Style::new().background(CARD_BG).border(1.0, CARD_BORDER).radius(16.0))
-		.padding(10, 12)
-		.gap(8)
-		.child(
-			Row::new()
-				.align(Align::Center)
-				.child(Text::new("\u{f1eb}").style(Style::new().font(icon(11.0)).color(ACCENT)))
+				.style(Style::new().height(14.0))
+				.child(Text::new(CPU_GAUGE).style(Style::new().font(icon(10.0)).color(ACCENT)))
 				.child(
-					Column::new()
-						.gap(1)
-						.child(Text::new("NETWORK").style(Style::new().color(TEXT_DIM).font(text_bold(8.0))))
-						.child(Text::new(move || if net_iface.get().is_empty() { "Offline".to_string() } else { net_iface.get() }).style(Style::new().color(TEXT).font(text_bold(11.0)))),
+					Text::new(move || format!("{}%", cpu_pct.get().round()))
+						.style(Style::new().font(text_bold(11.0)).color(TEXT)),
 				)
-				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(Column::new().style(Style::new().width(1000.0).height(34.0).radius(7.0).background(Color::hex("#0E0E12")).border(1.0, Color::hex("#1C1C23")))
-					.child(Column::new().style(Style::new().width(1000.0).height(34.0)).child(
-						Row::new()
-							.gap(6)
-							.align(Align::Center)
-							.child(Text::new("\u{f063}").style(Style::new().font(icon(10.0)).color(Color::hex("#34D399"))))
-							.child(Column::new().child(Text::new("DOWN").style(Style::new().color(TEXT_DIM).font(text(8.0)))).child(Text::new(move || speed(rx_rate.get())).style(Style::new().color(TEXT).font(text_bold(11.0)))))
-							.child(Spacer::new().style(Style::new().grow(1.0)))
-							.child(Text::new("\u{f062}").style(Style::new().font(icon(10.0)).color(Color::hex("#FBBF24"))))
-							.child(Column::new().child(Text::new("UP").style(Style::new().color(TEXT_DIM).font(text(8.0)))).child(Text::new(move || speed(tx_rate.get())).style(Style::new().color(TEXT).font(text_bold(11.0))))),
-					)))
+				.child(Text::new(THERMOMETER).style(Style::new().font(icon(10.0)).color(TEXT_MUTED)))
 				.child(
-					Column::new()
-						.gap(1)
-						.child(Text::new("SESSION").style(Style::new().color(TEXT_DIM).font(text(8.0))))
-						.child(Text::new(move || human_bytes(net_total.get())).style(Style::new().color(TEXT_MUTED).font(text(10.0)))),
+					Text::new(move || {
+						if cpu_temp_c.get() > 0.0 {
+							format!("{:.0}°C", cpu_temp_c.get())
+						} else {
+							"--°C".to_string()
+						}
+					})
+					.style(Style::new().font(text_bold(11.0)).color(TEXT)),
+				),
+		);
+
+	let memory_card = Column::new()
+		.gap(2)
+		.style(
+			card_style()
+				.grow(1.0)
+				.width(SPLIT_W)
+				.padding(CARD_PAD_V, CARD_PAD_H),
+		)
+		.child(title_row(MEMORY_CHIP, "Memory"))
+		.child(sparkline(
+			mem_history,
+			ACCENT,
+			Color::rgba(167, 139, 250, 34),
+			SPLIT_INNER_W,
+			42.0,
+			100.0,
+			None,
+		))
+		.child(
+			Row::new()
+				.gap(6)
+				.justify(Justify::Center)
+				.align(Align::Center)
+				.style(Style::new().height(14.0))
+				.child(Text::new(MEMORY_CHIP).style(Style::new().font(icon(10.0)).color(Color::hex("#60A5FA"))))
+				.child(
+					Text::new(move || {
+						format!("{:.1} GiB · {}%", mem_used_gib.get(), mem_pct.get().round())
+					})
+					.style(Style::new().font(text_bold(11.0)).color(TEXT)),
+				),
+		);
+
+	let network_card = Column::new()
+		.gap(2)
+		.style(
+			card_style()
+				.width(CONTENT_W)
+				.padding(CARD_PAD_V, CARD_PAD_H),
+		)
+		.child(
+			Row::new()
+				.gap(6)
+				.align(Align::Center)
+				.style(Style::new().height(14.0))
+				.child(Text::new(NETWORK).style(Style::new().font(icon(10.0)).color(ACCENT)))
+				.child(Text::new("Network").style(Style::new().color(TEXT).font(type_title_small())))
+				.child(Spacer::new().style(Style::new().grow(1.0)))
+				.child(
+					Row::new()
+						.gap(4)
+						.align(Align::Center)
+						.style(
+							Style::new()
+								.padding(2, 6)
+								.radius(9.0)
+								.background(Color::hex("#15151A"))
+								.border(1.0, Color::hex("#26262C")),
+						)
+						.child(
+							Text::new(move || {
+								if active_iface.get().is_empty() {
+									"--".to_string()
+								} else {
+									active_iface.get()
+								}
+							})
+							.style(Style::new().font(type_body_small()).color(TEXT_MUTED)),
+						),
 				),
 		)
+		.child(network_sparkline(
+			rx_history,
+			tx_history,
+			FULL_INNER_W,
+			46.0,
+		))
+		.child(
+			Row::new()
+				.gap(14)
+				.justify(Justify::Center)
+				.align(Align::Center)
+				.style(Style::new().height(14.0))
+				.child(
+					Row::new()
+						.gap(4)
+						.align(Align::Center)
+						.child(Text::new(DOWNLOAD).style(Style::new().font(icon(10.0)).color(MINT)))
+						.child(
+							Text::new(move || speed(rx_bytes_per_sec.get()))
+								.style(Style::new().font(text_bold(11.0)).color(MINT)),
+						),
+				)
+				.child(
+					Row::new()
+						.gap(4)
+						.align(Align::Center)
+						.child(Text::new(UPLOAD).style(Style::new().font(icon(10.0)).color(VIOLET)))
+						.child(
+							Text::new(move || speed(tx_bytes_per_sec.get()))
+								.style(Style::new().font(text_bold(11.0)).color(VIOLET)),
+						),
+				),
+		);
+
+	let system_card = Column::new()
+		.gap(2)
+		.style(
+			card_style()
+				.grow(1.0)
+				.width(SPLIT_W)
+				.padding(CARD_PAD_V, CARD_PAD_H),
+		)
+		.child(title_row(SYSTEM_ICON, "System"))
 		.child(
 			Column::new()
-				.style(Style::new().height(40.0).radius(7.0).background(Color::hex("#0E0E12")).border(1.0, Color::hex("#1C1C23")))
-				.child(
-					Row::new()
-						.gap(6)
-						.align(Align::Center)
-						.child(Text::new("\u{f063}").style(Style::new().font(icon(10.0)).color(Color::hex("#34D399"))))
-						.child(sparkline(rx_hist, Color::hex("#34D399"), 1000.0, 40.0, false))
-						.child(Spacer::new().style(Style::new().grow(1.0)))
-						.child(Text::new("\u{f062}").style(Style::new().font(icon(10.0)).color(Color::hex("#FBBF24"))))
-						.child(sparkline(tx_hist, Color::hex("#FBBF24"), 1000.0, 40.0, false)),
-				),
+				.gap(4)
+				.child(info_row(CPU_ICON, "CPU", move || info.cpu_model.clone()))
+				.child(info_row(GPU_ICON, "GPU", move || info.gpu.clone()))
+				.child(info_row(OS_ICON, "OS", move || info.os.clone()))
+				.child(info_row(KERNEL_ICON, "Kernel", move || info.kernel.clone()))
+				.child(info_row(WM_ICON, "WM", move || info.compositor.clone()))
+				.child(info_row(
+					UPTIME_ICON,
+					"Up",
+					move || format_uptime(uptime_secs.get()),
+				)),
 		);
 
-	let disk_rows = {
-		let disks_memo = cx.memo(move || disks.get());
+	let resources_card = Column::new()
+		.gap(5)
+		.style(
+			card_style()
+				.grow(1.0)
+				.width(SPLIT_W)
+				.padding(CARD_PAD_V, CARD_PAD_H),
+		)
+		.child(title_row(RESOURCES_ICON, "Resources"))
+		.child(
+			Column::new()
+				.gap(5)
+				.child(resource_row("CPU Load", move || {
+					let (one, five, fifteen) = load.get();
+					format!("{one:.2} / {five:.2} / {fifteen:.2}")
+				}))
+				.child(resource_row("RAM", move || {
+					format!("{:.1} / {:.1} GiB", mem_used_gib.get(), mem_total_gib.get())
+				}))
+				.child(resource_row("Swap", move || {
+					format!("{:.1} / {:.1} GiB", swap_used_gib.get(), swap_total_gib.get())
+				}))
+				.child(resource_row("/", move || format_disk(disk.get()))),
+		);
+
+	let top_row = Row::new()
+		.gap(10)
+		.style(Style::new().width(CONTENT_W).height(ROW1_H))
+		.child(cpu_card)
+		.child(memory_card);
+
+	let network_row = Row::new()
+		.style(Style::new().width(CONTENT_W).height(ROW2_H))
+		.child(network_card);
+
+	let bottom_row = Row::new()
+		.gap(10)
+		.style(Style::new().width(CONTENT_W).grow(1.0))
+		.child(system_card)
+		.child(resources_card);
+
+	Stack::new().style(Style::new().width(EXPANDED_W).height(EXPANDED_H)).child(
 		Column::new()
-			.gap(5)
-			.style(Style::new().grow(1.0))
-			.children_keyed(
-				move || disks_memo.get(),
-				|d| d.mount.clone(),
-				move |_cx, d| {
-					let d = d.get();
-					let pct = d.pct as f32 / 100.0;
-					let color = if d.pct >= 90 { Color::hex("#F87171") } else if d.pct >= 70 { Color::hex("#FBBF24") } else { ACCENT };
-					Row::new()
-						.gap(10)
-						.align(Align::Center)
-						.style(Style::new().height(28.0).padding(0, 10).background(Color::hex("#18181E")).border(1.0, Color::hex("#24242C")).radius(8.0))
-						.child(Text::new(d.mount.clone()).elide(Elide::End).style(Style::new().color(TEXT).font(text_bold(10.0))).style(Style::new().width(80.0)))
-						.child(
-							Column::new()
-								.style(Style::new().width(1000.0).height(5.0).radius(3.0).background(Color::hex("#25252E")))
-								.child(Column::new().style(Style::new().width((pct * 100.0).min(100.0)).height(5.0).radius(3.0).background(color))),
-						)
-						.child(Text::new(move || format!("{} / {} ({}%)^", d.used.clone(), d.size.clone(), d.pct)).style(Style::new().color(TEXT_MUTED).font(text(9.0))).style(Style::new().width(150.0).text_align(TextAlign::End)))
-				},
-			)
-	};
-
-	let storage_card = Column::new()
-		.style(Style::new().background(CARD_BG).border(1.0, CARD_BORDER).radius(16.0))
-		.padding(10, 12)
-		.gap(6)
-		.child(
-			Row::new()
-				.align(Align::Center)
-				.child(Text::new("\u{f0a0}").style(Style::new().font(icon(10.0)).color(TEXT_MUTED)))
-				.child(Text::new("STORAGE").style(Style::new().color(TEXT_MUTED).font(text_bold(9.0))))
-				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(Text::new(move || format!("{} mounts", disks.get().len())).style(Style::new().color(TEXT_DIM).font(text(9.0)))),
-		)
-		.child(disk_rows);
-
-	Column::new()
-		.padding(16, 20)
-		.gap(8)
-		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
-		.child(
-			Row::new()
-				.gap(8)
-				.style(Style::new().height(170.0))
-				.child(cpu_card)
-				.child(mem_card),
-		)
-		.child(net_card)
-		.child(storage_card)
+			.gap(8)
+			.padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
+			.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
+			.child(top_row)
+			.child(network_row)
+			.child(bottom_row)
+			.child(Spacer::new().style(Style::new().height(6.0))),
+	)
 }
