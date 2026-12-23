@@ -51,18 +51,48 @@ pub const RADIUS_COLLAPSED: f32 = 16.0;
 pub const RADIUS_BODY: f32 = 18.0;
 pub const FLARE: f32 = 12.0;
 
-// State 2 (expanded hub) geometry. The hub matches the QML notch container:
-// 1040 wide x 295 body-tall (below the 90px expanded header), centered at top.
-// Tightened from QML's 295 to 267 so the card row fills the body with no dead
-// space at the bottom of the cards.
+// State 2 (expanded hub) geometry. The hub is 1040 wide; the body is tall
+// enough for the five-card System & Network monitor (94 + 98 + 110 row
+// heights, gaps, and padding) without clipping the bottom split.
 pub const HUB_W: f32 = 1040.0;
-pub const HUB_BODY_H: f32 = 267.0;
+pub const HUB_BODY_H: f32 = 346.0;
 pub const HEADER_H: f32 = 90.0;
 pub const HEADER_H_COLLAPSED: f32 = 44.0;
 pub const HUB_H: f32 = HEADER_H + HUB_BODY_H;
 pub const STATE2_H: f32 = HUB_H;
 // Outer padding inside the tab body, applied to every tab card.
 pub const OUTER_PADDING: f32 = 12.0;
+
+// ---- M3 spacing scale (4dp/8dp grid) ----
+pub const SPACE_XS: f32 = 4.0;
+pub const SPACE_SM: f32 = 8.0;
+pub const SPACE_MD: f32 = 12.0;
+pub const SPACE_LG: f32 = 16.0;
+pub const SPACE_XL: f32 = 24.0;
+pub const SPACE_XXL: f32 = 32.0;
+
+// ---- M3 viewport & card geometry ----
+pub const TAB_MARGIN_X: f32 = 24.0;
+pub const TAB_MARGIN_TOP: f32 = 8.0;
+pub const TAB_MARGIN_BOTTOM: f32 = 16.0;
+pub const TAB_CONTENT_W: f32 = EXPANDED_W - (TAB_MARGIN_X * 2.0);
+pub const TAB_CONTENT_H: f32 = EXPANDED_H - TAB_MARGIN_TOP - TAB_MARGIN_BOTTOM;
+pub const PANE_GAP: f32 = SPACE_MD;
+pub const CARD_PADDING: f32 = SPACE_LG;
+pub const CARD_PADDING_COMPACT: f32 = SPACE_MD;
+
+// ---- M3 shape scale ----
+pub const RADIUS_XS: f32 = 4.0;
+pub const RADIUS_SM: f32 = 8.0;
+pub const RADIUS_MD: f32 = 12.0;
+pub const RADIUS_LG: f32 = 16.0;
+pub const RADIUS_PILL: f32 = 999.0;
+
+// ---- M3 component sizing ----
+pub const PILL_BTN_H: f32 = 32.0;
+pub const INPUT_H: f32 = 36.0;
+pub const LIST_ROW_H: f32 = 46.0;
+pub const ICON_BTN_SIZE: f32 = 28.0;
 
 // Backward-compatible aliases used by the header and tab modules.
 pub const EXPANDED_W: f32 = HUB_W;
@@ -150,3 +180,14 @@ pub fn text_bold(size: f32) -> Font {
 pub fn icon(size: f32) -> Font {
 	Font::new(ICON_FONT, size)
 }
+
+// ---- M3 type scale helpers ----
+pub fn type_display_small() -> Font { text_bold(32.0) }
+pub fn type_headline_small() -> Font { text_bold(20.0) }
+pub fn type_title_medium() -> Font { text_bold(14.0) }
+pub fn type_title_small() -> Font { text_bold(12.0) }
+pub fn type_body_medium() -> Font { text(12.0) }
+pub fn type_body_small() -> Font { text(11.0) }
+pub fn type_label_large() -> Font { text_bold(12.0) }
+pub fn type_label_medium() -> Font { text_bold(11.0) }
+pub fn type_label_small() -> Font { text_bold(10.0) }
