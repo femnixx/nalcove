@@ -112,59 +112,47 @@ pub(crate) fn icon_button(
 	.on_click(move |_| on_click())
 }
 
-/// An inline dropdown panel: a titled list of device entries. `items` is
-/// re-read when its signals change and picking an entry runs `on_pick`.
-/// Rendered inline (like the shelf converter) so clicking the trigger
-/// toggles it instead of only opening a popup.
-pub(crate) fn dropdown_panel(
+/// A popup-styled device selector. The popup is anchored to its opener and
+/// does not participate in panel layout, so it never pushes the notch taller.
+pub(crate) fn dropdown_popup(
 	title: &str,
-	items: impl Fn() -> Vec<(String, String)> + Clone + 'static,
+	items: Vec<(String, String)>,
 	accent: Color,
 	width: f32,
 	on_pick: impl Fn(String) + Clone + 'static,
-) -> Column {
-	let items = items;
-	let on_pick = on_pick.clone();
-	Column::new()
-		.gap(2)
-		.padding(SPACE_XS as u32, SPACE_XS as u32)
-		.style(
-			Style::new()
-				.width(width)
-				.background(Color::hex("#14141A"))
-				.border(1.0, accent)
-				.radius(RADIUS_SM),
-		)
-		.child(Text::new(title).style(Style::new().color(TEXT_MUTED).font(type_label_small())))
-		.children_keyed(
-			move || items(),
-			|(name, _)| name.clone(),
-			move |_cx, item| {
-				let (name, desc) = item.get();
-				let on_pick = on_pick.clone();
-				Button::new(
-					Row::new()
-						.gap(8)
-						.align(Align::Center)
-						.child(
-							Text::new(desc)
-								.elide(Elide::End)
-								.style(Style::new().color(TEXT).font(type_body_small()).width(width - 24.0)),
-						),
-				)
+) -> PopupWindow {
+	let mut list = Column::new()
+		.padding(SPACE_SM as u32, SPACE_SM as u32)
+		.gap(SPACE_XS as u32)
+		.style(Style::new().width(width))
+		.child(Text::new(title).style(Style::new().color(TEXT_MUTED).font(type_label_small())));
+	for (name, desc) in items {
+		let on_pick = on_pick.clone();
+		list = list.child(
+			Button::new(Text::new(desc).elide(Elide::End).style(Style::new().color(TEXT).font(type_body_small())))
 				.style(
 					Style::new()
-						.width(width - 8.0)
-						.height(26.0)
-						.padding(0, 4)
-						.radius(RADIUS_XS)
+						.width(width - 16.0)
+						.height(28.0)
+						.radius(RADIUS_SM)
 						.background(Color::rgba(0, 0, 0, 0))
 						.border(0.0, Color::rgba(0, 0, 0, 0)),
 				)
 				.cursor(CursorShape::Pointer)
-				.on_click(move |_| on_pick(name.clone()))
-			},
+				.on_click(move |cx| {
+					on_pick(name.clone());
+					cx.close_popup();
+				}),
+		);
+	}
+	PopupWindow::new()
+		.style(
+			Style::new()
+				.background(Color::hex("#14141A"))
+				.border(1.0, accent)
+				.radius(RADIUS_MD),
 		)
+		.child(list)
 }
 
 /// A lavender slider bound to `signal` (0..100).

@@ -68,7 +68,8 @@ fn device_button(
 	icon_color: Color,
 	label: impl Fn() -> String + 'static,
 	width: f32,
-	on_open: impl Fn(&Cx) + 'static,
+	on_open: impl Fn(&Cx, Signal<bool>) + 'static,
+	open: Signal<bool>,
 ) -> Button {
 	let mut row = Row::new().gap(8).align(Align::Center);
 	if let Some(g) = glyph {
@@ -80,7 +81,14 @@ fn device_button(
 	Button::new(row)
 		.style(Style::new().height(INPUT_H).padding(0, CARD_PADDING_COMPACT as u32).background(Color::hex("#131317")).border(1.0, Color::hex("#222228")).radius(RADIUS_MD))
 		.cursor(CursorShape::Pointer)
-		.on_click(move |cx| on_open(cx))
+		.on_click(move |cx| {
+			if open.get() {
+				cx.close_popup();
+			} else {
+				open.set(true);
+				on_open(cx, open.clone());
+			}
+		})
 }
 
 fn mute_btn(
@@ -256,15 +264,16 @@ pub fn audio_tab(cx: &Cx) -> Column {
 	let sink_pill = {
 		let audio = audio.clone();
 		let streams = audio.streams();
+		let sink_open = cx.signal(false);
 		device_button(
 			None,
 			ACCENT,
 			sink_label,
 			210.0,
-			move |cx| {
+			move |cx, open| {
 				let audio = audio.clone();
 				let streams = streams.clone();
-				cx.open_popup(move |_cx| {
+				cx.open_popup(move |_| {
 					let items = sink_items_fn();
 					device_popup("Output device", &items, ACCENT, move |n| {
 						audio.set_default_sink(&n);
@@ -272,24 +281,29 @@ pub fn audio_tab(cx: &Cx) -> Column {
 							audio.move_stream(stream.index, &n);
 						}
 					})
+					.on_close(move || open.set(false))
 				});
 			},
+			sink_open,
 		)
 	};
 	let source_pill = {
 		let audio = audio.clone();
+		let source_open = cx.signal(false);
 		device_button(
 			None,
 			Color::hex("#60A5FA"),
 			source_label,
 			190.0,
-			move |cx| {
+			move |cx, open| {
 				let audio = audio.clone();
-				cx.open_popup(move |_cx| {
+				cx.open_popup(move |_| {
 					let items = source_items_fn();
 					device_popup("Input device", &items, Color::hex("#60A5FA"), move |n| audio.set_default_source(&n))
+						.on_close(move || open.set(false))
 				});
 			},
+			source_open,
 		)
 	};
 
@@ -426,32 +440,36 @@ pub fn audio_tab(cx: &Cx) -> Column {
 								}
 							});
 
+							let sink_open = _row_cx.signal(false);
 							let stream_sink_btn = device_button(
 								None,
 								TEXT_MUTED,
 								move || sinks.with(|list| list.iter().find(|sink| sink.name == stream_sink).map(|sink| sink.description.clone())).unwrap_or_else(|| stream_sink.clone()),
 								150.0,
-								move |cx| {
+								move |cx, open| {
 									let audio = cx.audio();
 									let items = sink_items_inner.clone();
-									cx.open_popup(move |_cx| device_popup("Route output to", &items, ACCENT, move |n| {
+									cx.open_popup(move |_| device_popup("Route output to", &items, ACCENT, move |n| {
 										audio.move_stream(index, &n);
-									}));
+									}).on_close(move || open.set(false)));
 								},
+								sink_open,
 							);
 
+							let source_open = _row_cx.signal(false);
 							let stream_source_btn = device_button(
 								None,
 								Color::hex("#60A5FA"),
 								move || default_source.with(|d| d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())),
 								150.0,
-								move |cx| {
+								move |cx, open| {
 									let audio = cx.audio();
 									let items = source_items_inner.clone();
-									cx.open_popup(move |_cx| device_popup("Route input to", &items, Color::hex("#60A5FA"), move |n| {
+									cx.open_popup(move |_| device_popup("Route input to", &items, Color::hex("#60A5FA"), move |n| {
 										audio.set_default_source(&n);
-									}));
+									}).on_close(move || open.set(false)));
 								},
+								source_open,
 							);
 
 							Row::new()
@@ -547,32 +565,36 @@ pub fn audio_tab(cx: &Cx) -> Column {
 						}
 					});
 
+					let sink_open = row_cx.signal(false);
 					let stream_sink_btn = device_button(
 						None,
 						TEXT_MUTED,
 						move || sinks.with(|list| list.iter().find(|sink| sink.name == stream_sink).map(|sink| sink.description.clone())).unwrap_or_else(|| stream_sink.clone()),
 						150.0,
-						move |cx| {
+						move |cx, open| {
 							let audio = cx.audio();
 							let items = sink_items_inner.clone();
-							cx.open_popup(move |_cx| device_popup("Route output to", &items, ACCENT, move |n| {
+							cx.open_popup(move |_| device_popup("Route output to", &items, ACCENT, move |n| {
 								audio.move_stream(index, &n);
-							}));
+							}).on_close(move || open.set(false)));
 						},
+						sink_open,
 					);
 
+					let source_open = row_cx.signal(false);
 					let stream_source_btn = device_button(
 						None,
 						Color::hex("#60A5FA"),
 						move || default_source.with(|d| d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())),
 						150.0,
-						move |cx| {
+						move |cx, open| {
 							let audio = cx.audio();
 							let items = source_items_inner.clone();
-							cx.open_popup(move |_cx| device_popup("Route input to", &items, Color::hex("#60A5FA"), move |n| {
+							cx.open_popup(move |_| device_popup("Route input to", &items, Color::hex("#60A5FA"), move |n| {
 								audio.set_default_source(&n);
-							}));
+							}).on_close(move || open.set(false)));
 						},
+						source_open,
 					);
 
 					Column::new()
@@ -672,6 +694,8 @@ pub fn audio_tab(cx: &Cx) -> Column {
 					});
 
 					// Multi-instance app: group header + expandable per-stream rows.
+					let sink_open = row_cx.signal(false);
+					let source_open = row_cx.signal(false);
 					Column::new()
 						.style(
 							Style::new()
@@ -734,21 +758,22 @@ pub fn audio_tab(cx: &Cx) -> Column {
 										.child(slider_w(out_vol, ACCENT, 95.0))
 										.child(Text::new(move || format!("{}%", out_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(26.0))),
 								)
-								.child(device_button(
+										.child(device_button(
 									None,
 									TEXT_MUTED,
 									move || sinks.with(|list| list.iter().find(|s| s.name == sink).map(|s| s.description.clone())).unwrap_or_else(|| sink.clone()),
 									100.0,
-									move |cx| {
+									move |cx, open| {
 										let audio = cx.audio();
 										let items = _sink_items.clone();
 										let streams_inner = streams_vol_button.clone();
-										cx.open_popup(move |_cx| device_popup("Route output to", &items, ACCENT, move |n| {
+										cx.open_popup(move |_| device_popup("Route output to", &items, ACCENT, move |n| {
 											for stream in &streams_inner {
 												audio.move_stream(stream.index, &n);
 											}
-										}));
+										}).on_close(move || open.set(false)));
 									},
+									sink_open,
 								))
 								.child(
 									Row::new()
@@ -768,18 +793,19 @@ pub fn audio_tab(cx: &Cx) -> Column {
 										.child(slider_w(group_in_vol, Color::hex("#60A5FA"), 95.0))
 										.child(Text::new(move || format!("{}%", group_in_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(26.0))),
 								)
-								.child(device_button(
+										.child(device_button(
 									None,
 									Color::hex("#60A5FA"),
 									move || default_source.with(|d| d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())),
 									100.0,
-									move |cx| {
+									move |cx, open| {
 										let audio = cx.audio();
 										let items = source_items_vec.clone();
-										cx.open_popup(move |_cx| device_popup("Route input to", &items, Color::hex("#60A5FA"), move |n| {
+										cx.open_popup(move |_| device_popup("Route input to", &items, Color::hex("#60A5FA"), move |n| {
 											audio.set_default_source(&n);
-										}));
+										}).on_close(move || open.set(false)));
 									},
+									source_open,
 								))
 								.child(toggle_btn)
 						)

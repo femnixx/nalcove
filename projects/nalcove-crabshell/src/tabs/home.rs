@@ -6,7 +6,7 @@
 
 use crabshell::prelude::*;
 use crate::tabs::{
-	notes_path, run, slider_w, small_icon_button, dropdown_panel, watch_change,
+	notes_path, run, slider_w, small_icon_button, watch_change, dropdown_popup,
 };
 use crate::theme::*;
 
@@ -265,7 +265,7 @@ pub fn home_tab(
 		.justify(Justify::Center)
 		.style(
 			Style::new()
-				.width(220.0)
+				.width(215.0)
 				.background(CARD_BG)
 				.height(TAB_CONTENT_H)
 				.border(1.0, CARD_BORDER)
@@ -290,25 +290,22 @@ pub fn home_tab(
 			)
 			.style(Style::new().width(200.0).height(28.0).radius(RADIUS_SM).background(SURFACE_ELEVATED).border(1.0, RIM_LIGHT))
 			.cursor(CursorShape::Pointer)
-			.on_click(move |_| {
+			.on_click(move |cx| {
 				if out_open.get() {
-					out_open.set(false);
-				} else {
-					in_open.set(false);
-					out_open.set(true);
+					cx.close_popup();
+					return;
 				}
-			}),
-		)
-		.child_when(
-			move || out_open.get(),
-			move |_cx| {
+				out_open.set(true);
 				let sink_pick = sink_pick.clone();
 				let sink_items = sink_items.clone();
-				dropdown_panel("Output device", sink_items, ACCENT, 200.0, move |n| {
+				let close_out = out_open.clone();
+				let popup = dropdown_popup("Output device", sink_items(), ACCENT, 240.0, move |n| {
 					sink_pick(n);
-					out_open.set(false);
+					close_out.set(false);
 				})
-			},
+				.on_close(move || close_out.set(false));
+				cx.open_popup(move |_| popup);
+			}),
 		)
 		.child(mic_row)
 		.child(
@@ -329,25 +326,22 @@ pub fn home_tab(
 			)
 			.style(Style::new().width(200.0).height(28.0).radius(RADIUS_SM).background(SURFACE_ELEVATED).border(1.0, RIM_LIGHT))
 			.cursor(CursorShape::Pointer)
-			.on_click(move |_| {
+			.on_click(move |cx| {
 				if in_open.get() {
-					in_open.set(false);
-				} else {
-					out_open.set(false);
-					in_open.set(true);
+					cx.close_popup();
+					return;
 				}
-			}),
-		)
-		.child_when(
-			move || in_open.get(),
-			move |_cx| {
+				in_open.set(true);
 				let source_pick = source_pick.clone();
 				let source_items = source_items.clone();
-				dropdown_panel("Input device", source_items, Color::hex("#60A5FA"), 200.0, move |n| {
+				let close_in = in_open.clone();
+				let popup = dropdown_popup("Input device", source_items(), Color::hex("#60A5FA"), 240.0, move |n| {
 					source_pick(n);
-					in_open.set(false);
+					close_in.set(false);
 				})
-			},
+				.on_close(move || close_in.set(false));
+				cx.open_popup(move |_| popup);
+			}),
 		)
 		.child(brightness_row);
 
@@ -372,7 +366,7 @@ pub fn home_tab(
 		.gap(PANE_GAP as u32)
 		.style(
 			Style::new()
-				.width(205.0)
+				.width(200.0)
 				.background(CARD_BG)
 				.height(TAB_CONTENT_H)
 				.border(1.0, CARD_BORDER)
@@ -525,7 +519,7 @@ pub fn home_tab(
 	let workspace_grid = Grid::new()
 		.columns(5)
 		.gap(4)
-		.style(Style::new().width(169.0).height(92.0))
+		.style(Style::new().width(184.0).height(92.0))
 		.children_keyed(
 			move || (1..=10u32).collect::<Vec<_>>(),
 			|id| *id,
@@ -561,7 +555,7 @@ pub fn home_tab(
 		.gap(8)
 		.style(
 			Style::new()
-				.width(185.0)
+				.width(200.0)
 				.height(112.0)
 				.background(CARD_BG)
 				.border(1.0, CARD_BORDER)
@@ -597,7 +591,7 @@ pub fn home_tab(
 	let quick_grid = Grid::new()
 		.columns(3)
 		.gap(8)
-		.style(Style::new().width(169.0))
+		.style(Style::new().width(184.0))
 		.children_keyed(
 			move || (0..=5u32).collect::<Vec<_>>(),
 			|i| *i,
@@ -672,7 +666,7 @@ pub fn home_tab(
 		.gap(8)
 		.style(
 			Style::new()
-				.width(185.0)
+				.width(200.0)
 				.background(CARD_BG)
 				.border(1.0, CARD_BORDER)
 				.radius(CARD_RADIUS),
@@ -680,9 +674,9 @@ pub fn home_tab(
 		.child(quick_grid);
 
 let right_column = Column::new()
-		.gap(10)
+		.gap(2)
 		.justify(Justify::SpaceBetween)
-		.style(Style::new().width(185.0).height(TAB_CONTENT_H))
+		.style(Style::new().width(200.0).height(TAB_CONTENT_H))
 		.child(workspace_card)
 		.child(quick_card);
 
