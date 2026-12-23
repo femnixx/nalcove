@@ -196,7 +196,7 @@ fn time_panel(
 	time_open: Signal<bool>,
 ) -> Column {
 	Column::new()
-		.padding(10, 10)
+		.padding(SPACE_SM as u32, SPACE_SM as u32)
 		.gap(8)
 		.style(Style::new().width(226.0).background(Color::hex("#131318")).border(1.0, ACCENT).radius(RADIUS_LG))
 				.child(
@@ -370,15 +370,15 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 	};
 
 	let left = Column::new()
-		.padding(12, 12)
-		.gap(6)
+		.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
+		.gap(8)
 		.style(
 			Style::new()
 				.width(330.0)
 				.height(EXPANDED_H - 22.0)
 				.background(CARD_BG)
 				.border(1.0, CARD_BORDER)
-				.radius(18.0)
+				.radius(RADIUS_LG)
 				.clip(true),
 		)
 		.child(Text::new(move || today_label.get()).style(Style::new().color(TEXT_MUTED).font(type_label_small())))
@@ -408,7 +408,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 			Grid::new()
 				.columns(7)
 				.column_gap(4)
-				.row_gap(3)
+				.row_gap(SPACE_XS as u32)
 				.style(Style::new().height(16.0))
 				.children_keyed(
 					move || WEEKDAYS.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
@@ -416,7 +416,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 					move |_cx, name| {
 						let name = name.get();
 						Button::new(Text::new(name).style(Style::new().color(TEXT_MUTED).font(type_label_small()).text_align(TextAlign::Center)))
-							.style(Style::new().width(39.0).height(16.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)).radius(4.0))
+							.style(Style::new().width(39.0).height(16.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)).radius(RADIUS_XS))
 					},
 				),
 		)
@@ -424,7 +424,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 			Grid::new()
 				.columns(7)
 				.column_gap(4)
-				.row_gap(3)
+				.row_gap(SPACE_XS as u32)
 				.style(Style::new().height(255.0))
 				.children_keyed(
 					move || cells.get(),
@@ -478,15 +478,15 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 		);
 
 	let right = Column::new()
-		.padding(16, 16)
-		.gap(12)
+		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
+		.gap(PANE_GAP as u32)
 		.style(
 			Style::new()
 				.width(EXPANDED_W - 330.0 - 12.0 - 32.0)
 				.height(EXPANDED_H - 22.0)
 				.background(CARD_BG)
 				.border(1.0, CARD_BORDER)
-				.radius(18.0)
+				.radius(RADIUS_LG)
 				.clip(true),
 		)
 		.child(
@@ -500,14 +500,14 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
-				.style(Style::new().height(38.0))
+				.style(Style::new().height(INPUT_H))
 				.child(
 					TextInput::new(reminder_input.clone())
 						.placeholder("Add a reminder and press Enter...")
 						.style(
 							Style::new()
 								.grow(1.0)
-								.height(38.0)
+								.height(INPUT_H)
 								.background(INPUT_BG)
 								.border(1.0, INPUT_BORDER)
 								.radius(RADIUS_MD)
@@ -544,7 +544,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 							.border(1.0, if time_selected.get() { ACCENT } else { INPUT_BORDER })
 							.radius(RADIUS_MD)
 							.padding(0, 10)
-							.height(38.0)
+							.height(INPUT_H)
 					})
 					.cursor(CursorShape::Pointer)
 					.on_click(move |_| {
@@ -563,7 +563,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 				)
 				.child(
 					Button::new(Text::new("\u{f067}").style(Style::new().font(icon(13.0)).color(Color::hex("#050505")).text_align(TextAlign::Center)))
-						.style(Style::new().width(38.0).height(38.0).radius(RADIUS_MD).background(ACCENT))
+						.style(Style::new().width(38.0).height(INPUT_H).radius(RADIUS_MD).background(ACCENT))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {
 							let text = reminder_input.get();
@@ -650,9 +650,9 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 		.child(
 			Row::new()
-				.gap(12)
+				.gap(PANE_GAP as u32)
 				.align(Align::Start)
-				.style(Style::new().height(EXPANDED_H).padding(8, 16))
+				.style(Style::new().height(EXPANDED_H).padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32))
 				.child(left)
 				.child(right),
 		)

@@ -152,7 +152,7 @@ pub fn home_tab(
 							Style::new()
 								.height(20.0)
 								.padding(0, 8)
-								.radius(10.0)
+								.radius(RADIUS_SM)
 								.background(CARD_LIFT)
 								.border(1.0, CARD_BORDER),
 						)
@@ -176,7 +176,7 @@ pub fn home_tab(
 
 	// Audio card: output/input sliders + device dropdowns + brightness.
 	let output_row = Row::new()
-		.gap(6)
+		.gap(8)
 		.align(Align::Center)
 		.style(Style::new().width(200.0).height(20.0))
 	.child(
@@ -195,7 +195,7 @@ pub fn home_tab(
 		);
 
 	let mic_row = Row::new()
-		.gap(6)
+		.gap(8)
 		.align(Align::Center)
 		.style(Style::new().width(200.0).height(20.0))
 	.child(
@@ -214,7 +214,7 @@ pub fn home_tab(
 		);
 
 	let brightness_row = Row::new()
-		.gap(6)
+		.gap(8)
 		.align(Align::Center)
 		.style(Style::new().width(200.0).height(20.0))
 		.child(
@@ -275,7 +275,7 @@ pub fn home_tab(
 		.child(
 			Button::new(
 				Row::new()
-					.gap(6)
+					.gap(8)
 					.align(Align::Center)
 					.style(Style::new().height(28.0))
 					.child(
@@ -288,7 +288,7 @@ pub fn home_tab(
 							.style(Style::new().font(icon(9.0)).color(TEXT_MUTED)),
 					),
 			)
-			.style(Style::new().width(200.0).height(28.0).radius(9.0).background(SURFACE_ELEVATED).border(1.0, RIM_LIGHT))
+			.style(Style::new().width(200.0).height(28.0).radius(RADIUS_SM).background(SURFACE_ELEVATED).border(1.0, RIM_LIGHT))
 			.cursor(CursorShape::Pointer)
 			.on_click(move |_| {
 				if out_open.get() {
@@ -314,7 +314,7 @@ pub fn home_tab(
 		.child(
 			Button::new(
 				Row::new()
-					.gap(6)
+					.gap(8)
 					.align(Align::Center)
 					.style(Style::new().height(28.0))
 					.child(
@@ -327,7 +327,7 @@ pub fn home_tab(
 							.style(Style::new().font(icon(9.0)).color(TEXT_MUTED)),
 					),
 			)
-			.style(Style::new().width(200.0).height(28.0).radius(9.0).background(SURFACE_ELEVATED).border(1.0, RIM_LIGHT))
+			.style(Style::new().width(200.0).height(28.0).radius(RADIUS_SM).background(SURFACE_ELEVATED).border(1.0, RIM_LIGHT))
 			.cursor(CursorShape::Pointer)
 			.on_click(move |_| {
 				if in_open.get() {
@@ -380,7 +380,7 @@ pub fn home_tab(
 		)
 		.child(
 			Row::new()
-				.gap(6)
+				.gap(8)
 				.align(Align::Center)
 				.style(Style::new().height(24.0))
 				.child(
@@ -466,9 +466,9 @@ pub fn home_tab(
 						let bluetooth = bluetooth.clone();
 						Button::new(
 							Row::new()
-								.gap(6)
+								.gap(8)
 								.align(Align::Center)
-								.style(Style::new().height(34.0).padding(6, 6))
+								.style(Style::new().height(34.0).padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32))
 								.child(
 									Text::new("\u{f294}")
 										.style(Style::new().font(icon(11.0)).color(if device.connected { ACCENT } else { TEXT_MUTED })),
@@ -501,7 +501,7 @@ pub fn home_tab(
 								.height(34.0)
 								.background(if device.connected { CHIP_ACTIVE_BG } else { CARD_LIFT })
 								.border(1.0, if device.connected { ACCENT } else { CARD_BORDER })
-								.radius(7.0)
+								.radius(RADIUS_SM)
 						})
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {
@@ -541,7 +541,7 @@ pub fn home_tab(
 					Style::new()
 						.width(31.0)
 						.height(30.0)
-						.radius(10.0)
+						.radius(RADIUS_SM)
 						.background(if active { ACCENT } else { CARD_LIFT })
 						.border(1.0, if active { ACCENT } else { CARD_BORDER })
 						.color(if active { Color::hex("#050505") } else { TEXT_MUTED })
@@ -558,7 +558,7 @@ pub fn home_tab(
 	let niri_next = niri.clone();
 	let workspace_card = Column::new()
 		.padding(CARD_PADDING as u32, 8)
-		.gap(6)
+		.gap(8)
 		.style(
 			Style::new()
 				.width(185.0)
@@ -652,7 +652,7 @@ pub fn home_tab(
 					Style::new()
 						.width(53.0)
 						.height(44.0)
-						.radius(11.0)
+						.radius(RADIUS_MD)
 						.background(bg)
 						.border(1.0, border)
 						.color(color)
@@ -669,7 +669,7 @@ pub fn home_tab(
 
 	let quick_card = Column::new()
 		.padding(CARD_PADDING as u32, 8)
-		.gap(6)
+		.gap(8)
 		.style(
 			Style::new()
 				.width(185.0)
@@ -681,6 +681,7 @@ pub fn home_tab(
 
 let right_column = Column::new()
 		.gap(10)
+		.justify(Justify::SpaceBetween)
 		.style(Style::new().width(185.0).height(TAB_CONTENT_H))
 		.child(workspace_card)
 		.child(quick_card);
@@ -688,7 +689,7 @@ let right_column = Column::new()
 	let grid_row = Row::new()
 		.gap(GAP)
 		.justify(Justify::Center)
-		.style(Style::new().width(TAB_CONTENT_W))
+		.style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H))
 		.child(clock_card)
 		.child(audio_card)
 		.child(notes_card)

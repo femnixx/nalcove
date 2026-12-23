@@ -214,7 +214,7 @@ pub fn peek(
 				.child(
 					// Top Header Row: Nook/Tray pills left; pin + expand right.
 					Row::new()
-						.gap(14)
+						.gap(SPACE_LG as u32)
 						.align(Align::Start)
 						.style(
 							Style::new()
@@ -231,7 +231,7 @@ pub fn peek(
 					// Nook body: media + calendar side by side
 					Row::new()
 						.visible(move || peek_mode.get() == "Nook")
-						.gap(24)
+						.gap(SPACE_XXL as u32)
 						.justify(Justify::Center)
 						.align(Align::Start)
 						.style(
@@ -273,7 +273,7 @@ fn mode_pill(
 	let on_activate = on_activate.map(|r| r.clone());
 	Button::new(
 		Row::new()
-			.gap(5)
+			.gap(8)
 			.align(Align::Center)
 			.justify(Justify::Center)
 			.style(Style::new().height(24.0))
@@ -438,7 +438,7 @@ fn media_column(
 	.on_click(move |cx| play_pause(cx));
 
 	let controls = Row::new()
-		.gap(22)
+		.gap(SPACE_LG as u32)
 		.align(Align::Center)
 		.justify(Justify::Center)
 		.style(Style::new().height(24.0))
@@ -449,11 +449,11 @@ fn media_column(
 
 	Column::new()
 		.align(Align::Start)
-		.gap(2)
+		.gap(SPACE_XS as u32)
 		.style(Style::new().width(PEEK_MEDIA_W).height(86.0))
 		.child(
 			Row::new()
-				.gap(12)
+				.gap(PANE_GAP as u32)
 				.justify(Justify::Start)
 				.align(Align::Start)
 				.style(Style::new().height(82.0))
@@ -461,7 +461,7 @@ fn media_column(
 				.child(
 					Column::new()
 						.align(Align::Start)
-						.gap(2)
+						.gap(SPACE_XS as u32)
 						.style(Style::new().height(82.0).width(PEEK_MEDIA_TEXT_W))
 						.child(
 							Text::new(move || title.get())
@@ -562,7 +562,7 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>, active_path: Signal<Option<St
 
 					let chip = Column::new()
 						.align(Align::Center)
-						.gap(5)
+						.gap(8)
 						.child(thumb)
 						.child(
 							Text::new(item.name.clone())
@@ -636,7 +636,7 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>, active_path: Signal<Option<St
 						Row::new()
 							.align(Align::Center)
 							.justify(Justify::Center)
-							.gap(10)
+							.gap(PANE_GAP as u32)
 							.child(
 								Text::glyph("\u{f07b}")
 									.style(Style::new().font(icon(16.0)).color(Color::hex("#A78BFA"))),
@@ -668,7 +668,7 @@ fn calendar_column(
 
 		Column::new()
 			.align(Align::Start)
-			.gap(14)
+			.gap(SPACE_LG as u32)
 			.style(Style::new().width(202.0).height(106.0).padding_top(0))
 		.child(
 			Row::new()
@@ -790,12 +790,12 @@ fn today_weekday_index(today: &str) -> usize {
 /// highlighted in accent blue. Only the active day shows its weekday name
 /// above the number; inactive days show only the number.
 fn week_strip(week: Vec<(String, String, bool)>) -> Row {
-	let mut row = Row::new().gap(3).align(Align::Start).justify(Justify::Start);
+	let mut row = Row::new().gap(SPACE_XS as u32).align(Align::Start).justify(Justify::Start);
 	for (name, num, active) in week {
 		row = row.child(
 			Column::new()
 				.align(Align::Center)
-				.gap(2)
+				.gap(SPACE_XS as u32)
 				.style(Style::new().width(28.0).height(30.0))
 				.child(
 					// Weekday name only for the active day.
@@ -804,7 +804,7 @@ fn week_strip(week: Vec<(String, String, bool)>) -> Row {
 							.color(Color::hex("#050505"))
 							.font(type_label_small())
 							.line_height(0.85)
-							.padding(2, 4),
+							.padding(SPACE_XS as u32, 8),
 					),
 				)
 				.child(

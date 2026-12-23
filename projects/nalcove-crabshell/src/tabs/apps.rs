@@ -184,14 +184,14 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 		}
 	};
 
-	let mut mode_row = Row::new().gap(4).align(Align::Center);
+	let mut mode_row = Row::new().gap(SPACE_XS as u32).align(Align::Center);
 	for (label, glyph) in [("Recent", "\u{f017}"), ("All", "\u{f00a}"), ("Categories", "\u{f02c}")] {
 		let active = mode.get() == label;
 		let label = label.to_string();
 		mode_row = mode_row.child(
 			Button::new(
 				Row::new()
-					.gap(6)
+					.gap(8)
 					.align(Align::Center)
 					.child(Text::new(glyph).style(Style::new().font(icon(10.0)).color(if active { Color::hex("#111114") } else { TEXT_MUTED })))
 					.child(Text::new(label.clone()).style(Style::new().color(if active { Color::hex("#111114") } else { TEXT_MUTED }).font(type_label_small()))),
@@ -202,13 +202,13 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 		);
 	}
 
-	let mut category_row = Row::new().gap(4).align(Align::Center);
+	let mut category_row = Row::new().gap(SPACE_XS as u32).align(Align::Center);
 	for cat in ["All", "Network", "AudioVideo", "Development", "System", "Utility"] {
 		let active = category.get() == cat;
 		let cat = cat.to_string();
 		category_row = category_row.child(
 			Button::new(Text::new(cat.clone()).style(Style::new().color(if active { TEXT } else { TEXT_MUTED }).font(type_label_small())))
-				.style(Style::new().height(PILL_BTN_H).padding(0, 8).radius(7.0).background(if active { Color::hex("#131317") } else { Color::hex("#18181E") }).border(1.0, if active { Color::hex("#2C2C33") } else { Color::rgba(0, 0, 0, 0) }))
+				.style(Style::new().height(PILL_BTN_H).padding(0, 8).radius(RADIUS_SM).background(if active { Color::hex("#131317") } else { Color::hex("#18181E") }).border(1.0, if active { Color::hex("#2C2C33") } else { Color::rgba(0, 0, 0, 0) }))
 				.cursor(CursorShape::Pointer)
 				.on_click(move |_| category.set(cat.clone())),
 		);
@@ -231,7 +231,7 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 			let launch_click = launch.clone();
 			Button::new(
 				Row::new()
-					.gap(10)
+					.gap(8)
 					.align(Align::Center)
 					.style(Style::new()
 						.height(LIST_ROW_H)
@@ -271,7 +271,7 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 	};
 
 	let list_view = Column::new()
-		.gap(6)
+		.gap(8)
 		.style(Style::new().grow(1.0).width(list_w))
 		.children_keyed(
 			move || filtered.get(),
@@ -289,7 +289,7 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 				let app = app.get();
 				Column::new()
 					.align(Align::Center)
-					.gap(4)
+					.gap(SPACE_XS as u32)
 					.style(Style::new().width(96.0))
 					.child(app_icon_widget(cx, &app.icon, 32))
 					.child(Text::new(app.name.clone()).elide(Elide::End).style(Style::new().color(TEXT).font(type_body_small())))
@@ -299,14 +299,14 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 	let empty = Column::new()
 		.align(Align::Center)
 		.justify(Justify::Center)
-		.gap(6)
+		.gap(8)
 		.style(Style::new().grow(1.0).background(CARD_BG).border(1.0, CARD_BORDER).radius(RADIUS_LG))
 		.child(Text::new("\u{f00a}").style(Style::new().font(icon(24.0)).color(ACCENT)))
 		.child(Text::new("No applications match this filter").style(Style::new().color(TEXT_MUTED).font(text(12.0))));
 
 	let view_btn = Button::new(
 		Row::new()
-			.gap(4)
+			.gap(SPACE_XS as u32)
 			.align(Align::Center)
 			.child(Text::new(if view.get() == "list" { "\u{f03a}" } else { "\u{f072}" }).style(Style::new().font(icon(11.0)).color(TEXT_MUTED)))
 			.child(Text::new(if view.get() == "list" { "List" } else { "Grid" }).style(Style::new().color(TEXT_MUTED).font(type_label_small()))),
@@ -316,7 +316,7 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 	.on_click(move |_| view.update(|v| *v = if *v == "list" { "grid".to_string() } else { "list".to_string() }));
 
 	let content = Column::new()
-		.gap(10)
+		.gap(8)
 		.style(Style::new().grow(1.0).width(list_w))
 		.child(if view.get() == "list" { list_view } else { grid_view });
 
@@ -325,10 +325,10 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 		.child(
 			Column::new()
 				.style(Style::new().padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32).padding_bottom(TAB_MARGIN_BOTTOM as u32).width(EXPANDED_W).height(EXPANDED_H))
-				.gap(10)
+				.gap(8)
 				.child(
 					Row::new()
-						.gap(6)
+						.gap(8)
 						.align(Align::Center)
 						.style(Style::new()
 							.height(INPUT_H)
@@ -353,9 +353,9 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 				)
 				.child(
 					Row::new()
-						.gap(6)
+						.gap(8)
 						.align(Align::Center)
-						.style(Style::new().height(38.0).width(list_w))
+						.style(Style::new().height(INPUT_H).width(list_w))
 						.child(mode_row)
 						.child(if mode.get() == "Categories" { Column::new().child(category_row) } else { Column::new() })
 						.child(Spacer::new().style(Style::new().grow(1.0)))

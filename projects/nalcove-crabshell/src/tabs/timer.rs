@@ -299,24 +299,24 @@ pub fn timer_tab(cx: &Cx) -> Column {
 	// ---- Left column: transport controls ----
 
 	let transport = Row::new()
-		.gap(26)
+		.gap(SPACE_XXL as u32)
 		.align(Align::Center)
-		.style(Style::new().height(32.0))
+		.style(Style::new().height(PILL_BTN_H))
 		.child(
 			Button::new(Text::new("\u{f0e2}").style(Style::new().font(icon(13.0)).color(TEXT_MUTED)))
-				.style(Style::new().width(32.0).height(32.0).radius(16.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
+				.style(Style::new().width(32.0).height(PILL_BTN_H).radius(RADIUS_PILL).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 				.cursor(CursorShape::Pointer)
 				.on_click(move |_| reset()),
 		)
 		.child(
 			Button::new(Text::new(if running.get() { "\u{f04c}" } else { "\u{f04b}" }).style(Style::new().font(icon(16.0)).color(if running.get() { Color::hex("#050505") } else { TEXT })))
-				.style(Style::new().width(34.0).height(34.0).radius(17.0).background(if running.get() { ACCENT } else { Color::hex("#1C1C22") }).border(1.0, Color::hex("#2E2E38")))
+				.style(Style::new().width(34.0).height(34.0).radius(RADIUS_PILL).background(if running.get() { ACCENT } else { Color::hex("#1C1C22") }).border(1.0, Color::hex("#2E2E38")))
 				.cursor(CursorShape::Pointer)
 				.on_click(move |_| running.update(|v| *v = !*v)),
 		)
 		.child(
 			Button::new(Text::new("\u{f051}").style(Style::new().font(icon(13.0)).color(TEXT_MUTED)))
-				.style(Style::new().width(32.0).height(32.0).radius(16.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
+				.style(Style::new().width(32.0).height(PILL_BTN_H).radius(RADIUS_PILL).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 				.cursor(CursorShape::Pointer)
 				.on_click(move |_| complete()),
 		);
@@ -331,7 +331,7 @@ pub fn timer_tab(cx: &Cx) -> Column {
 
 	// ---- Right column: 7-day stats card ----
 
-	let mut chart = Row::new().gap(10).justify(Justify::SpaceBetween);
+	let mut chart = Row::new().gap(PANE_GAP as u32).justify(Justify::SpaceBetween);
 	for (label, _mins, _is_today) in &days {
 		let label = label.clone();
 		let mins = *_mins;
@@ -339,16 +339,16 @@ pub fn timer_tab(cx: &Cx) -> Column {
 		chart = chart.child(
 			Column::new()
 				.align(Align::Center)
-				.gap(6)
+				.gap(8)
 				.child(
 					Stack::new()
 						.child(
 							Column::new()
-								.style(Style::new().width(14.0).height(88.0).radius(7.0).background(Color::hex("#24242C"))),
+								.style(Style::new().width(14.0).height(88.0).radius(RADIUS_SM).background(Color::hex("#24242C"))),
 						)
 						.child(
 							Column::new()
-								.style(Style::new().width(14.0).height(fill_h).radius(7.0).background(ACCENT).align_self(Align::End).justify_self(Align::Center)),
+								.style(Style::new().width(14.0).height(fill_h).radius(RADIUS_SM).background(ACCENT).align_self(Align::End).justify_self(Align::Center)),
 						),
 				)
 				.child(Text::new(label).style(Style::new().color(TEXT_MUTED).font(type_label_small()))),
@@ -370,8 +370,8 @@ pub fn timer_tab(cx: &Cx) -> Column {
 				.align(Align::Center)
 				.child(
 					Column::new()
-						.style(Style::new().width(180.0).height(4.0).radius(2.0).background(Color::hex("#24242C")))
-						.child(Column::new().style(Style::new().width(goal_pct / 100.0 * 180.0).height(4.0).radius(2.0).background(ACCENT))),
+						.style(Style::new().width(180.0).height(4.0).radius(RADIUS_XS).background(Color::hex("#24242C")))
+						.child(Column::new().style(Style::new().width(goal_pct / 100.0 * 180.0).height(4.0).radius(RADIUS_XS).background(ACCENT))),
 				),
 		)
 		.child(
@@ -385,7 +385,7 @@ pub fn timer_tab(cx: &Cx) -> Column {
 		);
 
 	let right = Column::new()
-		.style(Style::new().width(320.0).height(TAB_CONTENT_H).grow(1.0).background(Color::hex("#0E0E11")).border(1.0, Color::hex("#1F1F24")).radius(16.0))
+		.style(Style::new().width(320.0).height(TAB_CONTENT_H).grow(1.0).background(Color::hex("#0E0E11")).border(1.0, Color::hex("#1F1F24")).radius(RADIUS_PILL))
 		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
 		.justify(Justify::SpaceBetween)
 		.child(

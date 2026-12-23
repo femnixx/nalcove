@@ -204,7 +204,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 								.style(
 									Style::new()
 										.height(40.0)
-										.padding(0, 10)
+										.padding(0, CARD_PADDING_COMPACT as u32)
 										.background(CARD_LIFT)
 										.border(1.0, CARD_BORDER)
 										.radius(RADIUS_MD)
@@ -249,7 +249,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 								.child(Spacer::new().style(Style::new().grow(1.0)))
 								.child(
 									Row::new()
-										.gap(6)
+										.gap(8)
 										.align(Align::Center)
 										.child(small_icon_button("\u{f0c5}", copy))
 										.child(small_icon_button("\u{f1f8}", trash))
@@ -266,7 +266,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 							let img = expanded_image_path.clone();
 							let txt = expanded_text.clone();
 							Column::new()
-								.padding(8, 10)
+								.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING as u32)
 								.style(
 									Style::new()
 										.background(CARD_LIFT)
@@ -278,7 +278,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 									move |_cx| {
 										Image::new(std::path::PathBuf::from(&img))
 											.fit(Fit::Contain)
-											.style(Style::new().width(EXPANDED_W - 52.0).height(120.0).radius(RADIUS_SM))
+											.style(Style::new().width(TAB_CONTENT_W - 2.0 * SPACE_XL).height(120.0).radius(RADIUS_SM))
 									},
 								)
 								.child_when(
@@ -297,7 +297,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 		.align(Align::Start)
 		.justify(Justify::Start)
 		.gap(8)
-		.padding(6, 16)
+		.padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
 		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H).grow(1.0))
 		.child(
 			Row::new()
@@ -324,7 +324,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 						.placeholder("Jot something down and press Enter...")
 						.style(
 							Style::new()
-								.height(38.0)
+								.height(INPUT_H)
 								.padding_left(12)
 								.background(INPUT_BG)
 								.border(1.0, INPUT_BORDER)
@@ -352,7 +352,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 				)
 				.child(
 					Button::new(Text::new("\u{f03e}").style(Style::new().font(icon(12.0)).color(TEXT)))
-						.style(Style::new().width(38.0).height(38.0).radius(RADIUS_MD).background(INPUT_BG).border(1.0, INPUT_BORDER))
+						.style(Style::new().width(38.0).height(INPUT_H).radius(RADIUS_MD).background(INPUT_BG).border(1.0, INPUT_BORDER))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |cx| {
 							if picking.get() {
@@ -398,7 +398,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 						.style(move || {
 							Style::new()
 								.width(if confirm_clear.get() { 70.0 } else { 38.0 })
-								.height(38.0)
+								.height(INPUT_H)
 								.radius(RADIUS_MD)
 								.background(if confirm_clear.get() { Color::hex("#2E151B") } else { INPUT_BG })
 								.border(1.0, if confirm_clear.get() { Color::hex("#F87171") } else { INPUT_BORDER })

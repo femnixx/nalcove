@@ -251,7 +251,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 	let content_w = EXPANDED_W - EXPANDED_H - 300.0 - 40.0;
 
 	let scrub_row = Row::new()
-		.gap(10)
+		.gap(PANE_GAP as u32)
 		.align(Align::Center)
 		.style(Style::new().width(content_w).height(20.0))
 		.child(
@@ -296,7 +296,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 		);
 
 	let transport = Row::new()
-		.gap(18)
+		.gap(SPACE_XL as u32)
 		.align(Align::Center)
 		.justify(Justify::Center)
 		.style(Style::new().height(40.0))
@@ -362,7 +362,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 		);
 
 	let volume_row = Row::new()
-		.gap(10)
+		.gap(PANE_GAP as u32)
 		.align(Align::Center)
 		.style(Style::new().width(content_w).height(28.0))
 		.child(Text::glyph("\u{f028}").style(Style::new().font(icon(12.0)).color(TEXT_MUTED)))
@@ -395,9 +395,9 @@ pub fn media_tab(cx: &Cx) -> Column {
 		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 		.child(
 			Row::new()
-				.gap(20)
+				.gap(SPACE_XL as u32)
 				.align(Align::Start)
-				.style(Style::new().width(EXPANDED_W).height(EXPANDED_H).padding(16, 16))
+				.style(Style::new().width(EXPANDED_W).height(EXPANDED_H).padding(CARD_PADDING as u32, CARD_PADDING as u32))
 				.child(
 					// Left section: square album-art thumbnail filled by the artwork.
 					Column::new()
@@ -434,12 +434,12 @@ pub fn media_tab(cx: &Cx) -> Column {
 					// Middle section: title, album, app, sliders, transport, volume.
 					Column::new()
 						.align(Align::Center)
-						.gap(10)
+						.gap(PANE_GAP as u32)
 						.style(
 							Style::new()
 								.grow(1.0)
 								.height(EXPANDED_H - 32.0)
-								.padding(8, 0),
+								.padding(SPACE_SM as u32, 0),
 						)
 					.child(
 						Text::new(move || title.get())
@@ -485,7 +485,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 								.background(CARD_BG)
 								.border(1.0, CARD_BORDER)
 								.radius(RADIUS_LG)
-								.padding(14, 14),
+								.padding(CARD_PADDING as u32, CARD_PADDING as u32),
 						)
 						.child(
 							Text::new(move || lyrics_status.get())

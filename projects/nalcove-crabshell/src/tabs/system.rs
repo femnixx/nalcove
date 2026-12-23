@@ -577,7 +577,7 @@ fn card_style() -> Style {
 
 fn title_row(glyph: &str, title: &str) -> Row {
 	Row::new()
-		.gap(6)
+		.gap(8)
 		.align(Align::Center)
 		.style(Style::new().height(14.0))
 		.child(
@@ -592,7 +592,7 @@ fn info_row(
 	value: impl Fn() -> String + Copy + 'static,
 ) -> Row {
 	Row::new()
-		.gap(6)
+		.gap(8)
 		.align(Align::Center)
 		.style(Style::new().height(9.0))
 		.child(Text::new(glyph).style(Style::new().font(icon(9.0)).color(TEXT_DIM)))
@@ -750,7 +750,7 @@ pub fn system_tab(cx: &Cx) -> Stack {
 		))
 		.child(
 			Row::new()
-				.gap(10)
+				.gap(PANE_GAP as u32)
 				.justify(Justify::Center)
 				.align(Align::Center)
 				.style(Style::new().height(14.0))
@@ -792,7 +792,7 @@ pub fn system_tab(cx: &Cx) -> Stack {
 		))
 		.child(
 			Row::new()
-				.gap(6)
+				.gap(8)
 				.justify(Justify::Center)
 				.align(Align::Center)
 				.style(Style::new().height(14.0))
@@ -814,7 +814,7 @@ pub fn system_tab(cx: &Cx) -> Stack {
 		)
 		.child(
 			Row::new()
-				.gap(6)
+				.gap(8)
 				.align(Align::Center)
 				.style(Style::new().height(14.0))
 				.child(Text::new(NETWORK).style(Style::new().font(icon(10.0)).color(ACCENT)))
@@ -826,8 +826,8 @@ pub fn system_tab(cx: &Cx) -> Stack {
 						.align(Align::Center)
 						.style(
 							Style::new()
-								.padding(2, 6)
-								.radius(9.0)
+								.padding(SPACE_XS as u32, 8)
+								.radius(RADIUS_SM)
 								.background(Color::hex("#15151A"))
 								.border(1.0, Color::hex("#26262C")),
 						)
@@ -851,7 +851,7 @@ pub fn system_tab(cx: &Cx) -> Stack {
 		))
 		.child(
 			Row::new()
-				.gap(14)
+				.gap(SPACE_LG as u32)
 				.justify(Justify::Center)
 				.align(Align::Center)
 				.style(Style::new().height(14.0))
@@ -902,7 +902,7 @@ pub fn system_tab(cx: &Cx) -> Stack {
 		);
 
 	let resources_card = Column::new()
-		.gap(5)
+		.gap(8)
 		.style(
 			card_style()
 				.grow(1.0)
@@ -912,7 +912,7 @@ pub fn system_tab(cx: &Cx) -> Stack {
 		.child(title_row(RESOURCES_ICON, "Resources"))
 		.child(
 			Column::new()
-				.gap(5)
+				.gap(8)
 				.child(resource_row("CPU Load", move || {
 					let (one, five, fifteen) = load.get();
 					format!("{one:.2} / {five:.2} / {fifteen:.2}")
@@ -927,7 +927,7 @@ pub fn system_tab(cx: &Cx) -> Stack {
 		);
 
 	let top_row = Row::new()
-		.gap(10)
+		.gap(PANE_GAP as u32)
 		.style(Style::new().width(CONTENT_W).height(ROW1_H))
 		.child(cpu_card)
 		.child(memory_card);
@@ -937,7 +937,7 @@ pub fn system_tab(cx: &Cx) -> Stack {
 		.child(network_card);
 
 	let bottom_row = Row::new()
-		.gap(10)
+		.gap(PANE_GAP as u32)
 		.style(Style::new().width(CONTENT_W).grow(1.0))
 		.child(system_card)
 		.child(resources_card);

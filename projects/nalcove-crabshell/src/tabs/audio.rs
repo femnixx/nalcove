@@ -41,8 +41,8 @@ fn device_popup(
 		.style(Style::new().background(Color::hex("#14141A")).border(1.0, accent).radius(RADIUS_MD))
 		.child(
 			Column::new()
-				.padding(8, 8)
-				.gap(3)
+				.padding(SPACE_SM as u32, SPACE_SM as u32)
+				.gap(SPACE_XS as u32)
 				.style(Style::new().width(250.0))
 				.child(Text::new(title).style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 				.children_keyed(
@@ -70,7 +70,7 @@ fn device_button(
 	width: f32,
 	on_open: impl Fn(&Cx) + 'static,
 ) -> Button {
-	let mut row = Row::new().gap(6).align(Align::Center);
+	let mut row = Row::new().gap(8).align(Align::Center);
 	if let Some(g) = glyph {
 		row = row.child(Text::new(g).style(Style::new().font(icon(11.0)).color(icon_color)));
 	}
@@ -78,7 +78,7 @@ fn device_button(
 		.child(Text::new(label).elide(Elide::End).style(Style::new().color(TEXT).font(type_label_small()).width(width - 46.0)))
 		.child(Text::new("\u{f078}").style(Style::new().font(icon(9.0)).color(TEXT_MUTED)));
 	Button::new(row)
-		.style(Style::new().height(38.0).padding(0, 10).background(Color::hex("#131317")).border(1.0, Color::hex("#222228")).radius(RADIUS_MD))
+		.style(Style::new().height(INPUT_H).padding(0, CARD_PADDING_COMPACT as u32).background(Color::hex("#131317")).border(1.0, Color::hex("#222228")).radius(RADIUS_MD))
 		.cursor(CursorShape::Pointer)
 		.on_click(move |cx| on_open(cx))
 }
@@ -212,7 +212,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 
 	let master_out = {
 		Row::new()
-			.gap(6)
+			.gap(8)
 			.align(Align::Center)
 			.style(Style::new().height(20.0))
 			.child(mute_btn(
@@ -233,7 +233,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 	};
 	let master_in = {
 		Row::new()
-			.gap(6)
+			.gap(8)
 			.align(Align::Center)
 			.style(Style::new().height(20.0))
 			.child(mute_btn(
@@ -299,8 +299,8 @@ pub fn audio_tab(cx: &Cx) -> Column {
 			Column::new()
 				.align(Align::Center)
 				.justify(Justify::Center)
-				.gap(6)
-				.style(Style::new().width(EXPANDED_W - 32.0).background(CARD_BG).border(1.0, CARD_BORDER).radius(16.0))
+				.gap(8)
+				.style(Style::new().width(TAB_CONTENT_W).background(CARD_BG).border(1.0, CARD_BORDER).radius(RADIUS_LG))
 				.child(Text::new("\u{f001}").style(Style::new().font(icon(24.0)).color(ACCENT)))
 				.child(Text::new("No applications currently using audio").style(Style::new().color(TEXT_MUTED).font(type_body_medium()))),
 		);
@@ -383,8 +383,8 @@ pub fn audio_tab(cx: &Cx) -> Column {
 				// Per-stream rows, shown when the group is expanded (or directly for single-instance apps).
 				let source_items_list = source_items_vec.clone();
 				let stream_list = Column::new()
-					.gap(6)
-					.style(Style::new().padding(0, 10))
+					.gap(8)
+					.style(Style::new().padding(0, CARD_PADDING_COMPACT as u32))
 					.visible(move || count > 1 && is_expanded_visible())
 					.children_keyed(
 						move || streams.clone(),
@@ -457,7 +457,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 							Row::new()
 								.gap(8)
 								.align(Align::Center)
-								.style(Style::new().height(34.0).padding(0, 10).background(Color::hex("#1A1A1F")).border(1.0, Color::hex("#222228")).radius(RADIUS_SM))
+								.style(Style::new().height(34.0).padding(0, CARD_PADDING_COMPACT as u32).background(Color::hex("#1A1A1F")).border(1.0, Color::hex("#222228")).radius(RADIUS_SM))
 								.child(
 									Column::new()
 										.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(Color::hex("#24242C")))
@@ -470,7 +470,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 								)
 								.child(
 									Row::new()
-										.gap(6)
+										.gap(8)
 										.align(Align::Center)
 										.style(Style::new().height(20.0))
 										.child(mute_btn(
@@ -489,7 +489,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 								.child(stream_sink_btn)
 								.child(
 									Row::new()
-										.gap(6)
+										.gap(8)
 										.align(Align::Center)
 										.style(Style::new().height(20.0))
 										.child(mute_btn(
@@ -583,13 +583,13 @@ pub fn audio_tab(cx: &Cx) -> Column {
 								.border(1.0, CARD_BORDER)
 								.radius(RADIUS_MD),
 						)
-						.padding(0, 10)
+						.padding(0, CARD_PADDING_COMPACT as u32)
 						.gap(8)
 						.child(
 							Row::new()
 								.gap(8)
 								.align(Align::Center)
-								.style(Style::new().height(46.0))
+								.style(Style::new().height(LIST_ROW_H))
 								.child(
 									Column::new()
 										.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(Color::hex("#24242C")))
@@ -613,7 +613,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 								)
 								.child(
 									Row::new()
-										.gap(6)
+										.gap(8)
 										.align(Align::Center)
 										.style(Style::new().height(20.0))
 										.child(mute_btn(
@@ -632,7 +632,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 								.child(stream_sink_btn)
 								.child(
 									Row::new()
-										.gap(6)
+										.gap(8)
 										.align(Align::Center)
 										.style(Style::new().height(20.0))
 										.child(mute_btn(
@@ -680,13 +680,13 @@ pub fn audio_tab(cx: &Cx) -> Column {
 								.border(1.0, CARD_BORDER)
 								.radius(RADIUS_MD),
 						)
-						.padding(0, 10)
+						.padding(0, CARD_PADDING_COMPACT as u32)
 						.gap(8)
 						.child(
 							Row::new()
 								.gap(8)
 								.align(Align::Center)
-								.style(Style::new().height(46.0))
+								.style(Style::new().height(LIST_ROW_H))
 								.child(
 									Column::new()
 										.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(Color::hex("#24242C")))
@@ -718,7 +718,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 								)
 								.child(
 									Row::new()
-										.gap(6)
+										.gap(8)
 										.align(Align::Center)
 										.style(Style::new().height(20.0))
 										.child(mute_btn(
@@ -752,7 +752,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 								))
 								.child(
 									Row::new()
-										.gap(6)
+										.gap(8)
 										.align(Align::Center)
 										.style(Style::new().height(20.0))
 										.child(mute_btn(
@@ -791,19 +791,19 @@ pub fn audio_tab(cx: &Cx) -> Column {
 	let show_empty = groups.with(|g| g.is_empty());
 
 	Column::new()
-		.padding(16, 20)
-		.gap(12)
+		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
+		.gap(PANE_GAP as u32)
 		.style(Style::new().width(EXPANDED_W))
 		.child(
 			Row::new()
-				.gap(12)
+				.gap(PANE_GAP as u32)
 				.align(Align::Center)
-				.style(Style::new().height(46.0))
+				.style(Style::new().height(LIST_ROW_H))
 				.child(sink_pill)
 				.child(source_pill)
 				.child(
 					Column::new()
-						.gap(6)
+						.gap(8)
 						.style(Style::new().width(260.0))
 						.child(master_out)
 						.child(master_in),
