@@ -67,9 +67,9 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 						.gap(5)
 						.align(Align::Center)
 						.child(Text::new("●").style(Style::new().font(icon(9.0)).color(if selected_here { ACCENT } else { TEXT_MUTED })))
-						.child(Text::new(format!("{}. {}", idx + 1, name)).style(Style::new().color(if selected_here { ACCENT } else { TEXT_MUTED }).font(text_bold(10.0)))),
+						.child(Text::new(format!("{}. {}", idx + 1, name)).style(Style::new().color(if selected_here { ACCENT } else { TEXT_MUTED }).font(type_label_small()))),
 				)
-				.style(Style::new().height(28.0).padding(0, 10).radius(9.0).background(if selected_here { CHIP_ACTIVE_BG } else { Color::hex("#151519") }).border(1.0, if selected_here { ACCENT } else { Color::hex("#26262C") }))
+				.style(Style::new().height(28.0).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_SM).background(if selected_here { CHIP_ACTIVE_BG } else { Color::hex("#151519") }).border(1.0, if selected_here { ACCENT } else { Color::hex("#26262C") }))
 				.cursor(CursorShape::Pointer)
 				.on_click(move |_| selected.set(idx)),
 			);
@@ -78,94 +78,94 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 	};
 
 	let picker = |title: &'static str, current: Signal<String>, options: &'static [&'static str]| -> Column {
-		let mut row = Row::new().gap(6).align(Align::Center);
+		let mut row = Row::new().gap(8).align(Align::Center);
 		for opt in options {
 			let o = *opt;
 			let active = current.get() == o;
 			row = row.child(
-				Button::new(Text::new(o).style(Style::new().color(if active { ACCENT } else { TEXT_MUTED }).font(text_bold(10.0))))
-					.style(Style::new().height(26.0).padding(0, 9).radius(8.0).background(if active { CHIP_ACTIVE_BG } else { Color::hex("#18181E") }).border(1.0, if active { ACCENT } else { Color::hex("#2C2C33") }))
+				Button::new(Text::new(o).style(Style::new().color(if active { ACCENT } else { TEXT_MUTED }).font(type_label_small())))
+					.style(Style::new().height(26.0).padding(0, 9).radius(RADIUS_SM).background(if active { CHIP_ACTIVE_BG } else { Color::hex("#18181E") }).border(1.0, if active { ACCENT } else { Color::hex("#2C2C33") }))
 					.cursor(CursorShape::Pointer)
 					.on_click(move |_| current.set(o.to_string())),
 			);
 		}
 		Column::new()
 			.gap(4)
-			.child(Text::new(title).style(Style::new().color(TEXT_DIM).font(text(9.0))))
+			.child(Text::new(title).style(Style::new().color(TEXT_DIM).font(type_label_small())))
 			.child(row)
 	};
 
 	let left = Column::new()
-		.gap(10)
-		.style(Style::new().width(EXPANDED_W - 32.0 - 12.0 - 470.0).height(EXPANDED_H).background(CARD_BG).border(1.0, CARD_BORDER).radius(16.0).padding(14, 14))
+		.gap(PANE_GAP as u32)
+		.style(Style::new().width(EXPANDED_W - 32.0 - 12.0 - 470.0).height(EXPANDED_H).background(CARD_BG).border(1.0, CARD_BORDER).radius(RADIUS_LG).padding(CARD_PADDING as u32, CARD_PADDING as u32))
 		.child(
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
 				.style(Style::new().height(24.0))
-				.child(Text::new("DISPLAYS").style(Style::new().color(TEXT_MUTED).font(text_bold(11.0))))
+				.child(Text::new("DISPLAYS").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(Text::new(format!("{} · {}", monitor_name(), monitor_desc())).style(Style::new().color(TEXT_DIM).font(text(10.0)))),
+				.child(Text::new(format!("{} · {}", monitor_name(), monitor_desc())).style(Style::new().color(TEXT_DIM).font(type_label_small()))),
 		)
 		.child(Column::new().align(Align::Center).child(canvas))
 		.child(
 			Column::new()
-				.gap(6)
+				.gap(8)
 				.child(pills_row)
 				.child(
 					Row::new()
-						.gap(6)
+						.gap(8)
 						.align(Align::Center)
-						.child(Text::new("Active").style(Style::new().color(TEXT_MUTED).font(text(10.0))))
+						.child(Text::new("Active").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 						.child(
 							Text::new(if MONITORS[selected.get()].2 { "Active" } else { "Disconnected" })
-								.style(Style::new().color(if MONITORS[selected.get()].2 { Color::hex("#34D399") } else { Color::hex("#F87171") }).font(text_bold(10.0))),
+								.style(Style::new().color(if MONITORS[selected.get()].2 { Color::hex("#34D399") } else { Color::hex("#F87171") }).font(type_label_small())),
 						),
 				),
 		);
 
 	let right = Column::new()
-		.gap(10)
-		.style(Style::new().width(470.0).height(EXPANDED_H).background(CARD_BG).border(1.0, CARD_BORDER).radius(16.0).padding(14, 14))
+		.gap(PANE_GAP as u32)
+		.style(Style::new().width(470.0).height(EXPANDED_H).background(CARD_BG).border(1.0, CARD_BORDER).radius(RADIUS_LG).padding(CARD_PADDING as u32, CARD_PADDING as u32))
 		.child(
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
 				.style(Style::new().height(28.0))
-				.child(Text::new("Inspector").style(Style::new().color(TEXT_MUTED).font(text_bold(11.0))))
+				.child(Text::new("Inspector").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(
 					Row::new()
 						.gap(4)
 						.align(Align::Center)
-						.style(Style::new().height(20.0).padding(0, 8).radius(10.0).background(Color::hex("#13241C")))
+						.style(Style::new().height(20.0).padding(0, 8).radius(RADIUS_SM).background(Color::hex("#13241C")))
 						.child(Text::new("●").style(Style::new().font(icon(9.0)).color(Color::hex("#34D399"))))
-						.child(Text::new("Active").style(Style::new().color(Color::hex("#34D399")).font(text_bold(10.0)))),
+						.child(Text::new("Active").style(Style::new().color(Color::hex("#34D399")).font(type_label_small()))),
 				),
 		)
 		.child(
 			Column::new()
 				.gap(4)
 				.style(Style::new().height(24.0))
-				.child(Text::new(move || monitor_name()).style(Style::new().color(TEXT).font(text_bold(14.0))))
-				.child(Text::new(move || monitor_desc()).style(Style::new().color(TEXT_MUTED).font(text(10.0)))),
+				.child(Text::new(move || monitor_name()).style(Style::new().color(TEXT).font(type_title_medium())))
+				.child(Text::new(move || monitor_desc()).style(Style::new().color(TEXT_MUTED).font(type_label_small()))),
 		)
 		.child(
 			Column::new()
 				.gap(4)
 				.style(Style::new().height(24.0))
-				.child(Text::new("Brightness").style(Style::new().color(TEXT_MUTED).font(text_bold(10.0))))
+				.child(Text::new("Brightness").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 				.child(
 					Row::new()
-						.gap(6)
+						.gap(8)
 						.align(Align::Center)
 						.child(slider_w(brightness, ACCENT, 400.0))
-						.child(Text::new(move || format!("{}%", brightness.get().round() as u32)).style(Style::new().color(TEXT).font(text(10.0)).width(34.0))),
+						.child(Text::new(move || format!("{}%", brightness.get().round() as u32)).style(Style::new().color(TEXT).font(type_label_small()).width(34.0))),
 				),
 		)
 		.child(
 			Column::new()
-				.gap(6)
+				.gap(8)
 				.child(picker("Resolution", resolution.clone(), &["1920x1080", "2560x1440", "3840x2160"]))
 				.child(picker("Refresh", refresh.clone(), &["60 Hz", "120 Hz", "144 Hz"]))
 				.child(picker("Orientation", orientation.clone(), &["Normal", "Flipped", "90", "270"]))
@@ -178,30 +178,30 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 				.style(Style::new().height(36.0))
 				.child(
 					Column::new().gap(2).style(Style::new().width(160.0))
-						.child(Text::new("POSITION X").style(Style::new().color(TEXT_DIM).font(text(9.0))))
-						.child(TextInput::new(x.clone()).style(Style::new().height(28.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(8.0).color(TEXT).font(text(11.0)).padding(0, 8))),
+						.child(Text::new("POSITION X").style(Style::new().color(TEXT_DIM).font(type_label_small())))
+						.child(TextInput::new(x.clone()).style(Style::new().height(28.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM).color(TEXT).font(type_body_small()).padding(0, 8))),
 				)
 				.child(
 					Column::new().gap(2).style(Style::new().width(160.0))
-						.child(Text::new("POSITION Y").style(Style::new().color(TEXT_DIM).font(text(9.0))))
-						.child(TextInput::new(y.clone()).style(Style::new().height(28.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(8.0).color(TEXT).font(text(11.0)).padding(0, 8))),
+						.child(Text::new("POSITION Y").style(Style::new().color(TEXT_DIM).font(type_label_small())))
+						.child(TextInput::new(y.clone()).style(Style::new().height(28.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM).color(TEXT).font(type_body_small()).padding(0, 8))),
 				)
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(
-					Button::new(Text::new("Apply").style(Style::new().color(Color::hex("#050505")).font(text_bold(11.0))))
-						.style(Style::new().height(32.0).padding(0, 16).radius(9.0).background(ACCENT))
+					Button::new(Text::new("Apply").style(Style::new().color(Color::hex("#050505")).font(type_label_small())))
+						.style(Style::new().height(32.0).padding(0, 16).radius(RADIUS_SM).background(ACCENT))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| apply()),
 				),
 		);
 
 	Column::new()
-		.padding(16, 20)
-		.gap(12)
+		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
+		.gap(PANE_GAP as u32)
 		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 		.child(
 			Row::new()
-				.gap(12)
+				.gap(PANE_GAP as u32)
 				.align(Align::Stretch)
 				.child(left)
 				.child(right),

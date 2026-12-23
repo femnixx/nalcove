@@ -101,34 +101,34 @@ pub fn power_tab(cx: &Cx) -> Column {
 	};
 
 	let battery_card = Column::new()
-		.padding(16, 16)
-		.gap(10)
+		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
+		.gap(PANE_GAP as u32)
 		.style(
 			Style::new()
 				.width(280.0)
 				.background(CARD_BG)
 				.border(1.0, CARD_BORDER)
-				.radius(18.0),
+				.radius(RADIUS_LG),
 		)
 		.child(
 			Row::new()
 				.align(Align::Center)
 				.justify(Justify::SpaceBetween)
 				.style(Style::new().height(20.0))
-				.child(Text::new("BATTERY").style(Style::new().color(TEXT_MUTED).font(Font::new(UI_FONT, 10.0).weight(700))))
+				.child(Text::new("BATTERY").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 				.child(
 					Column::new()
 						.align(Align::Center)
 						.justify(Justify::Center)
-						.style(Style::new().height(22.0).radius(11.0).background(if is_charging.get() { CHIP_ACTIVE_BG } else { if is_discharging.get() { Color::hex("#13241C") } else { CARD_LIFT } }).border(1.0, if is_charging.get() { ACCENT } else { if is_discharging.get() { Color::hex("#34D399") } else { CARD_BORDER } }))
-						.child(Text::new(move || state_text.get()).style(Style::new().color(if is_charging.get() { ACCENT } else { if is_discharging.get() { Color::hex("#34D399") } else { TEXT_MUTED } }).font(Font::new(UI_FONT, 10.0).weight(700)))),
+						.style(Style::new().height(22.0).radius(RADIUS_MD).background(if is_charging.get() { CHIP_ACTIVE_BG } else { if is_discharging.get() { Color::hex("#13241C") } else { CARD_LIFT } }).border(1.0, if is_charging.get() { ACCENT } else { if is_discharging.get() { Color::hex("#34D399") } else { CARD_BORDER } }))
+						.child(Text::new(move || state_text.get()).style(Style::new().color(if is_charging.get() { ACCENT } else { if is_discharging.get() { Color::hex("#34D399") } else { TEXT_MUTED } }).font(type_label_small()))),
 				),
 		)
 		.child_when(
 			move || has_battery.get(),
 			move |_cx| {
 				Column::new()
-					.gap(6)
+					.gap(8)
 					.child(
 						Row::new()
 							.gap(8)
@@ -136,7 +136,7 @@ pub fn power_tab(cx: &Cx) -> Column {
 							.style(Style::new().height(40.0))
 							.child(
 								Text::new(move || format!("{}%", bat_pct.get()))
-									.style(Style::new().color(if bat_pct.get() <= 20 && is_discharging.get() { Color::hex("#F87171") } else { TEXT }).font(text_bold(36.0))),
+									.style(Style::new().color(if bat_pct.get() <= 20 && is_discharging.get() { Color::hex("#F87171") } else { TEXT }).font(type_display_small())),
 							)
 							.child_when(
 								move || is_charging.get(),
@@ -152,7 +152,7 @@ pub fn power_tab(cx: &Cx) -> Column {
 							.style(Style::new().height(8.0))
 							.child(
 								Column::new()
-									.style(Style::new().grow(1.0).background(TRACK).radius(4.0))
+									.style(Style::new().grow(1.0).background(TRACK).radius(RADIUS_XS))
 									.child_when(
 										move || bat_pct.get() > 0,
 										move |_cx| {
@@ -161,7 +161,7 @@ pub fn power_tab(cx: &Cx) -> Column {
 													Style::new()
 														.width(bat_pct.get() as f32 * 2.56)
 														.background(if bat_pct.get() <= 20 && is_discharging.get() { Color::hex("#F87171") } else { ACCENT })
-														.radius(4.0)
+														.radius(RADIUS_XS)
 												})
 										},
 					)
@@ -176,50 +176,50 @@ pub fn power_tab(cx: &Cx) -> Column {
 					.align(Align::Center)
 					.justify(Justify::Center)
 					.style(Style::new().grow(1.0))
-					.child(Text::new("No battery").style(Style::new().color(TEXT_MUTED).font(text(12.0))))
+					.child(Text::new("No battery").style(Style::new().color(TEXT_MUTED).font(type_body_medium())))
 			},
 		)
 		.child(
 			Row::new()
-				.gap(16)
+				.gap(SPACE_LG as u32)
 				.align(Align::Center)
 				.style(Style::new().height(62.0))
 				.child(
 					Column::new()
 						.gap(0)
-						.child(Text::new("RATE").style(Style::new().color(TEXT_DIM).font(Font::new(UI_FONT, 9.0).weight(700))))
-						.child(Text::new(move || format!("{} W", energy_rate.get() as u32)).style(Style::new().color(TEXT).font(text_bold(12.0)))),
+						.child(Text::new("RATE").style(Style::new().color(TEXT_DIM).font(type_label_small())))
+						.child(Text::new(move || format!("{} W", energy_rate.get() as u32)).style(Style::new().color(TEXT).font(type_title_small()))),
 				)
 				.child(
 					Column::new()
 						.gap(0)
-						.child(Text::new(if is_charging.get() { "TO FULL" } else { "REMAINING" }).style(Style::new().color(TEXT_DIM).font(Font::new(UI_FONT, 9.0).weight(700))))
+						.child(Text::new(if is_charging.get() { "TO FULL" } else { "REMAINING" }).style(Style::new().color(TEXT_DIM).font(type_label_small())))
 						.child(Text::new(move || {
 							time_remaining.with(|t| {
 								t.as_ref().map_or_else(|| "--".to_string(), |d| fmt_duration(d.as_secs()))
 							})
-						}).style(Style::new().color(TEXT).font(text_bold(12.0))))
+						}).style(Style::new().color(TEXT).font(type_title_small())))
 				)
 				.child(
 					Column::new()
 						.gap(0)
-						.child(Text::new("HEALTH").style(Style::new().color(TEXT_DIM).font(Font::new(UI_FONT, 9.0).weight(700))))
-						.child(Text::new("Good").style(Style::new().color(ACCENT).font(text_bold(12.0)))),
+						.child(Text::new("HEALTH").style(Style::new().color(TEXT_DIM).font(type_label_small())))
+						.child(Text::new("Good").style(Style::new().color(ACCENT).font(type_title_small()))),
 				),
 		);
 
 	let profile_card = Column::new()
-		.padding(16, 16)
-		.gap(12)
+		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
+		.gap(PANE_GAP as u32)
 		.style(
 			Style::new()
 				.width(350.0)
 				.background(CARD_BG)
 				.border(1.0, CARD_BORDER)
-				.radius(18.0),
+				.radius(RADIUS_LG),
 		)
 		.child(
-			Text::new("PERFORMANCE PROFILE").style(Style::new().color(TEXT_MUTED).font(Font::new(UI_FONT, 10.0).weight(700))),
+			Text::new("PERFORMANCE PROFILE").style(Style::new().color(TEXT_MUTED).font(type_label_small())),
 		)
 		.child(
 			Row::new()
@@ -244,13 +244,13 @@ pub fn power_tab(cx: &Cx) -> Column {
 								.justify(Justify::Center)
 								.gap(5)
 								.child(Text::new(glyph).style(Style::new().font(icon(16.0)).color(if active { ACCENT } else { TEXT_MUTED })))
-								.child(Text::new(label).style(Style::new().color(if active { TEXT } else { TEXT_MUTED }).font(Font::new(UI_FONT, 11.0).weight(if active { 700 } else { 400 })))),
+								.child(Text::new(label).style(Style::new().color(if active { TEXT } else { TEXT_MUTED }).font(type_body_medium()))),
 						)
 						.style(move || {
 							Style::new()
 								.width(86.0)
 								.height(64.0)
-								.radius(13.0)
+								.radius(RADIUS_MD)
 								.background(if active { CHIP_ACTIVE_BG } else { CARD_LIFT })
 								.border(1.0, if active { ACCENT } else { CARD_BORDER })
 								.color(if active { TEXT } else { TEXT_MUTED })
@@ -268,16 +268,16 @@ pub fn power_tab(cx: &Cx) -> Column {
 						.height(82.0)
 						.background(CARD_LIFT)
 						.border(1.0, CARD_BORDER)
-						.radius(13.0),
+						.radius(RADIUS_MD),
 				)
-				.padding(12, 12)
+				.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
 				.gap(8)
 				.child(
 					Row::new()
 						.gap(4)
 						.align(Align::Center)
 						.style(Style::new().height(20.0))
-						.child(Text::new("MAX CHARGE LIMIT").style(Style::new().color(TEXT).font(text_bold(11.0))))
+						.child(Text::new("MAX CHARGE LIMIT").style(Style::new().color(TEXT).font(type_label_small())))
 						.child(Spacer::new().style(Style::new().grow(1.0)))
 						.child(
 							Text::new(move || {
@@ -287,7 +287,7 @@ pub fn power_tab(cx: &Cx) -> Column {
 									"Sysfs charge threshold not exposed by kernel".to_string()
 								}
 							})
-							.style(Style::new().color(TEXT_DIM).font(text(10.0))),
+							.style(Style::new().color(TEXT_DIM).font(type_label_small())),
 						),
 				)
 				.child(
@@ -296,12 +296,12 @@ pub fn power_tab(cx: &Cx) -> Column {
 						.align(Align::Center)
 						.style(Style::new().height(28.0).opacity(if has_threshold.get() { 1.0 } else { 0.45 }))
 						.child(
-							Button::new(Text::new("80% Conservation").style(Style::new().color(if charge_limit_80.get() { Color::hex("#050505") } else { TEXT }).font(text_bold(11.0))))
+							Button::new(Text::new("80% Conservation").style(Style::new().color(if charge_limit_80.get() { Color::hex("#050505") } else { TEXT }).font(type_label_small())))
 								.style(move || {
 									Style::new()
 										.grow(1.0)
 										.height(28.0)
-										.radius(8.0)
+										.radius(RADIUS_SM)
 										.background(if charge_limit_80.get() { ACCENT } else { CARD_LIFT })
 										.border(1.0, if charge_limit_80.get() { ACCENT } else { RIM_LIGHT })
 								})
@@ -309,12 +309,12 @@ pub fn power_tab(cx: &Cx) -> Column {
 								.on_click(move |_| set_charge_limit(true)),
 						)
 						.child(
-							Button::new(Text::new("100% Full Charge").style(Style::new().color(if !charge_limit_80.get() { Color::hex("#050505") } else { TEXT }).font(text_bold(11.0))))
+							Button::new(Text::new("100% Full Charge").style(Style::new().color(if !charge_limit_80.get() { Color::hex("#050505") } else { TEXT }).font(type_label_small())))
 								.style(move || {
 									Style::new()
 										.grow(1.0)
 										.height(28.0)
-										.radius(8.0)
+										.radius(RADIUS_SM)
 										.background(if !charge_limit_80.get() { ACCENT } else { CARD_LIFT })
 										.border(1.0, if !charge_limit_80.get() { ACCENT } else { RIM_LIGHT })
 								})
@@ -332,15 +332,15 @@ pub fn power_tab(cx: &Cx) -> Column {
 	];
 
 	let actions_card = Column::new()
-		.padding(16, 16)
-		.gap(10)
+		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
+		.gap(PANE_GAP as u32)
 		.style(
 			Style::new()
 				.background(CARD_BG)
 				.border(1.0, CARD_BORDER)
-				.radius(18.0),
+				.radius(RADIUS_LG),
 		)
-		.child(Text::new("SESSION").style(Style::new().color(TEXT_MUTED).font(Font::new(UI_FONT, 10.0).weight(700))))
+		.child(Text::new("SESSION").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 		.child(
 			Grid::new()
 				.columns(2)
@@ -357,11 +357,11 @@ pub fn power_tab(cx: &Cx) -> Column {
 							Column::new()
 								.align(Align::Center)
 								.justify(Justify::Center)
-								.gap(6)
+								.gap(8)
 								.child(Text::new(glyph).style(Style::new().font(icon(16.0)).color(color)))
-								.child(Text::new(label).style(Style::new().color(TEXT).font(Font::new(UI_FONT, 11.0).weight(700)))),
+								.child(Text::new(label).style(Style::new().color(TEXT).font(type_title_small()))),
 						)
-						.style(Style::new().height(80.0).radius(13.0).background(CARD_LIFT).border(1.0, CARD_BORDER))
+						.style(Style::new().height(80.0).radius(RADIUS_MD).background(CARD_LIFT).border(1.0, CARD_BORDER))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| run(&cmd, &args))
 					},
@@ -369,12 +369,12 @@ pub fn power_tab(cx: &Cx) -> Column {
 		);
 
 	Column::new()
-		.padding(16, 20)
-		.gap(12)
+		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
+		.gap(PANE_GAP as u32)
 		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 		.child(
 			Row::new()
-				.gap(12)
+				.gap(PANE_GAP as u32)
 				.align(Align::Start)
 				.style(Style::new().grow(1.0))
 				.child(battery_card)

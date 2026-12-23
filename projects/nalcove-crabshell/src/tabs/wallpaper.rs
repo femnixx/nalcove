@@ -114,16 +114,16 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 				.align(Align::Center)
 				.justify(Justify::Center)
 				.gap(2)
-				.style(Style::new().width(140.0).height(100.0).background(Color::hex("#1A1A22")).border(1.0, Color::hex("#2C2C36")).radius(10.0))
+				.style(Style::new().width(140.0).height(100.0).background(Color::hex("#1A1A22")).border(1.0, Color::hex("#2C2C36")).radius(RADIUS_SM))
 				.child(Text::new("\u{f07b}").style(Style::new().font(icon(28.0)).color(TEXT_MUTED)))
-				.child(Text::new(name).elide(Elide::End).style(Style::new().color(TEXT_MUTED).font(text(10.0))))
+				.child(Text::new(name).elide(Elide::End).style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 		} else {
 			Column::new()
 				.align(Align::Center)
 				.gap(2)
 				.style(Style::new().width(140.0))
-				.child(Image::new(PathBuf::from(&path)).style(Style::new().width(140.0).height(100.0).radius(10.0)))
-				.child(Text::new(name).elide(Elide::End).style(Style::new().color(if selected_here { TEXT } else { TEXT_MUTED }).font(text(10.0))))
+				.child(Image::new(PathBuf::from(&path)).style(Style::new().width(140.0).height(100.0).radius(RADIUS_SM)))
+				.child(Text::new(name).elide(Elide::End).style(Style::new().color(if selected_here { TEXT } else { TEXT_MUTED }).font(type_label_small())))
 		};
 		let path = entry.path.clone();
 		Button::new(content)
@@ -134,12 +134,12 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 	};
 
 	let grid = Column::new()
-		.gap(8)
+		.gap(PANE_GAP as u32)
 		.style(Style::new().grow(1.0))
 		.child(
 			Grid::new()
 				.columns(6)
-				.gap(8)
+				.gap(PANE_GAP as u32)
 				.style(Style::new().grow(1.0))
 				.children_keyed(
 					move || filtered.get(),
@@ -151,22 +151,22 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 	let empty = Column::new()
 		.align(Align::Center)
 		.justify(Justify::Center)
-		.gap(6)
-		.style(Style::new().grow(1.0).background(CARD_BG).border(1.0, CARD_BORDER).radius(16.0))
-		.child(Text::new("No images here").style(Style::new().color(TEXT_MUTED).font(text(12.0))));
+		.gap(PANE_GAP as u32)
+		.style(Style::new().grow(1.0).background(CARD_BG).border(1.0, CARD_BORDER).radius(RADIUS_LG))
+		.child(Text::new("No images here").style(Style::new().color(TEXT_MUTED).font(type_body_medium())));
 
 	Column::new()
-		.padding(16, 20)
-		.gap(10)
+		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
+		.gap(PANE_GAP as u32)
 		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 		.child(
 			Row::new()
-				.gap(8)
+				.gap(PANE_GAP as u32)
 				.align(Align::Center)
 				.style(Style::new().height(34.0))
 				.child(
 					Button::new(Text::new("\u{f062}").style(Style::new().font(icon(12.0)).color(TEXT)))
-						.style(Style::new().width(30.0).height(30.0).radius(8.0).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")))
+						.style(Style::new().width(30.0).height(30.0).radius(RADIUS_SM).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {
 							let current = current_dir.get();
@@ -178,29 +178,29 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 				.child(
 					TextInput::new(filter.clone())
 						.placeholder("Filter images...")
-						.style(Style::new().width(200.0).height(30.0).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")).radius(8.0).color(TEXT).font(text(11.0)).padding(0, 10)),
+						.style(Style::new().width(200.0).height(30.0).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")).radius(RADIUS_SM).color(TEXT).font(type_body_small()).padding(0, CARD_PADDING_COMPACT as u32)),
 				)
 				.child(
-					Button::new(Text::new("Pictures").style(Style::new().color(TEXT_MUTED).font(text_bold(10.0))))
-						.style(Style::new().height(28.0).padding(0, 10).radius(8.0).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")))
+					Button::new(Text::new("Pictures").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
+						.style(Style::new().height(28.0).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_SM).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| navigate(format!("{}/Pictures", home()))),
 				)
 				.child(
-					Button::new(Text::new("Downloads").style(Style::new().color(Color::hex("#050505")).font(text_bold(10.0))))
-						.style(Style::new().height(28.0).padding(0, 10).radius(8.0).background(ACCENT).border(1.0, ACCENT))
+					Button::new(Text::new("Downloads").style(Style::new().color(Color::hex("#050505")).font(type_label_small())))
+						.style(Style::new().height(28.0).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_SM).background(ACCENT).border(1.0, ACCENT))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| navigate(format!("{}/Downloads", home()))),
 				)
 				.child(
-					Button::new(Text::new("Home").style(Style::new().color(TEXT_MUTED).font(text_bold(10.0))))
-						.style(Style::new().height(28.0).padding(0, 10).radius(8.0).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")))
+					Button::new(Text::new("Home").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
+						.style(Style::new().height(28.0).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_SM).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| navigate(home())),
 				)
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(
-					Text::new("Double-click image to apply").style(Style::new().color(TEXT_MUTED).font(text(10.0))),
+					Text::new("Double-click image to apply").style(Style::new().color(TEXT_MUTED).font(type_label_small())),
 				),
 		)
 		.child(ScrollView::new(if filtered.with(|f| f.is_empty()) { empty } else { grid }))

@@ -458,14 +458,14 @@ pub fn network_tab(cx: &Cx) -> Column {
 			.width(EXPANDED_W / 2.0 - 24.0)
 			.background(CARD_BG)
 			.border(1.0, CARD_BORDER)
-			.radius(16.0)
+			.radius(RADIUS_LG)
 	};
 
 	let style_pill = move |active: bool| {
 		Style::new()
 			.background(if active { ACCENT } else { CARD_LIFT })
 			.border(1.0, if active { ACCENT } else { CARD_BORDER })
-			.radius(10.0)
+			.radius(RADIUS_SM)
 			.color(if active { Color::hex("#050505") } else { TEXT })
 	};
 
@@ -473,7 +473,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 	let wifi_header = {
 		let on = wifi_enabled.clone();
 		Row::new()
-			.gap(10)
+			.gap(PANE_GAP as u32)
 			.align(Align::Center)
 			.style(Style::new().height(24.0))
 			.child(
@@ -499,7 +499,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 									"Wi-Fi Off".to_string()
 								}
 							})
-							.style(Style::new().color(TEXT).font(text_bold(12.0))),
+							.style(Style::new().color(TEXT).font(type_title_small())),
 						),
 				)
 				.style(move || style_pill(on.get()))
@@ -524,7 +524,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 		let wifi_enabled = wifi_enabled.clone();
 
 		Column::new()
-			.gap(10)
+			.gap(PANE_GAP as u32)
 			.child(
 				Row::new()
 					.gap(8)
@@ -534,7 +534,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 						Column::new()
 							.align(Align::Center)
 							.justify(Justify::Center)
-							.style(Style::new().width(28.0).height(28.0).radius(8.0).background(CARD_LIFT).border(1.0, CARD_BORDER))
+							.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
 							.child(
 								Text::glyph(move || {
 									if is_connected.get() {
@@ -557,7 +557,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 										.clone()
 										.unwrap_or_else(|| "Not connected".to_string())
 								})
-								.style(Style::new().color(TEXT).font(text_bold(13.0)))
+								.style(Style::new().color(TEXT).font(type_title_medium()))
 								.elide(Elide::End),
 							)
 							.child(
@@ -579,7 +579,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 										})
 									}
 								})
-								.style(Style::new().color(TEXT_MUTED).font(text(10.0))),
+								.style(Style::new().color(TEXT_MUTED).font(type_label_small())),
 							),
 					)
 					.child(Spacer::new().style(Style::new().grow(1.0)))
@@ -594,7 +594,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 							})
 							.style(Style::new().font(icon(14.0)).color(ACCENT)),
 						)
-						.style(Style::new().width(28.0).height(26.0).radius(8.0).background(CARD_LIFT).border(1.0, CARD_BORDER))
+						.style(Style::new().width(28.0).height(26.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_cx| {
 							if is_connected.get() {
@@ -623,10 +623,10 @@ pub fn network_tab(cx: &Cx) -> Column {
 					Row::new()
 						.gap(8)
 						.align(Align::Center)
-						.style(Style::new().height(34.0).radius(12.0).background(Color::hex("#151519")).border(1.0, Color::hex("#2C2C33")))
+						.style(Style::new().height(34.0).radius(RADIUS_MD).background(Color::hex("#151519")).border(1.0, Color::hex("#2C2C33")))
 						.child(
 							Button::new(Text::glyph("\u{f127}").style(Style::new().font(icon(11.0)).color(Color::hex("#FCA5A5"))))
-								.style(Style::new().width(28.0).height(26.0).radius(8.0).background(Color::hex("#4A252B")).border(1.0, Color::hex("#F87171")))
+								.style(Style::new().width(28.0).height(26.0).radius(RADIUS_SM).background(Color::hex("#4A252B")).border(1.0, Color::hex("#F87171")))
 								.cursor(CursorShape::Pointer)
 								.on_click(move |_cx| {
 									let dev = device_path.get();
@@ -641,7 +641,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 								}),
 						)
 						.child(
-							Text::new("Disconnect").style(Style::new().color(TEXT_MUTED).font(text(10.0))),
+							Text::new("Disconnect").style(Style::new().color(TEXT_MUTED).font(type_label_small())),
 						)
 				},
 			)
@@ -656,7 +656,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 			.style(Style::new().width(EXPANDED_W / 2.0 - 24.0).height(220.0))
 			.child(
 				Text::new("Select a network to connect or edit its profile")
-					.style(Style::new().color(TEXT_MUTED).font(text(12.0))),
+					.style(Style::new().color(TEXT_MUTED).font(type_body_medium())),
 			)
 	};
 
@@ -675,7 +675,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 		move |_cx: &Cx| {
 			// Password field with visibility toggle.
 			let password_row = Row::new()
-				.gap(6)
+				.gap(8)
 				.align(Align::Center)
 				.style(Style::new().height(34.0))
 				.child(
@@ -683,11 +683,11 @@ pub fn network_tab(cx: &Cx) -> Column {
 						.placeholder("Password…")
 						.password(move || !show_password.get())
 						.on_accept(submit_password.clone())
-						.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(9.0)),
+						.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM)),
 				)
 				.child(
 					Button::new(Text::glyph(if show_password.get() { "\u{f070}" } else { "\u{f06e}" }))
-						.style(Style::new().width(34.0).height(34.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(9.0))
+						.style(Style::new().width(34.0).height(34.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_cx| {
 							let show_password = show_password.clone();
@@ -695,11 +695,11 @@ pub fn network_tab(cx: &Cx) -> Column {
 						}),
 				);
 			// Scrollable editor body.
-			let body = Column::new().gap(10)
+			let body = Column::new().gap(PANE_GAP as u32)
 				.child(password_row)
 				.child(
 					Row::new()
-						.gap(6)
+						.gap(8)
 						.align(Align::Center)
 						.style(Style::new().height(24.0))
 						.child(
@@ -710,18 +710,18 @@ pub fn network_tab(cx: &Cx) -> Column {
 									None => "Connect to network".to_string(),
 								}
 							})
-							.style(Style::new().color(TEXT).font(text_bold(12.0)))
+							.style(Style::new().color(TEXT).font(type_title_small()))
 							.style(Style::new().grow(1.0)),
 					),
 				)
 				.child(
 					Text::new(move || security_label.get())
-						.style(Style::new().color(ACCENT).font(text_bold(10.0))),
+						.style(Style::new().color(ACCENT).font(type_label_small())),
 				)
 				.child_when(
 					move || !selected_ssid.get().is_empty() && is_saved.get(),
 					move |_cx| {
-						Text::new("Saved network").style(Style::new().color(TEXT_MUTED).font(text(10.0)))
+						Text::new("Saved network").style(Style::new().color(TEXT_MUTED).font(type_label_small()))
 					},
 				)
 		// Enterprise (802.1X) fields.
@@ -732,20 +732,20 @@ pub fn network_tab(cx: &Cx) -> Column {
 				let phase2 = phase2.clone();
 				let eap_password = eap_password.clone();
 				let show_eap_password = show_eap_password.clone();
-				Column::new().gap(10)
+				Column::new().gap(PANE_GAP as u32)
 					.child(
 						Row::new()
-							.gap(6)
+							.gap(8)
 							.align(Align::Center)
 							.style(Style::new().height(34.0))
 							.child(
 								Text::new("EAP method")
-									.style(Style::new().color(TEXT_MUTED).font(text(10.0)))
+									.style(Style::new().color(TEXT_MUTED).font(type_label_small()))
 									.style(Style::new().width(86.0)),
 							)
 							.child(
 								Button::new(Text::new(eap_method.get()))
-									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(9.0))
+									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM))
 									.cursor(CursorShape::Pointer)
 									.on_click(move |_cx| {
 										let eap_method = eap_method.clone();
@@ -761,17 +761,17 @@ pub fn network_tab(cx: &Cx) -> Column {
 					)
 					.child(
 						Row::new()
-							.gap(6)
+							.gap(8)
 							.align(Align::Center)
 							.style(Style::new().height(34.0))
 							.child(
 								Text::new("Phase 2")
-									.style(Style::new().color(TEXT_MUTED).font(text(10.0)))
+									.style(Style::new().color(TEXT_MUTED).font(type_label_small()))
 									.style(Style::new().width(86.0)),
 							)
 							.child(
 								Button::new(Text::new(phase2.get()))
-									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(9.0))
+									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM))
 									.cursor(CursorShape::Pointer)
 									.on_click(move |_cx| {
 										let phase2 = phase2.clone();
@@ -788,46 +788,46 @@ pub fn network_tab(cx: &Cx) -> Column {
 					)
 					.child(
 						Row::new()
-							.gap(6)
+							.gap(8)
 							.align(Align::Center)
 							.style(Style::new().height(34.0))
 							.child(
 								Text::new("Identity")
-									.style(Style::new().color(TEXT_MUTED).font(text(10.0)))
+									.style(Style::new().color(TEXT_MUTED).font(type_label_small()))
 									.style(Style::new().width(86.0)),
 							)
 							.child(
 								TextInput::new(identity.clone())
 									.placeholder("user@domain")
 									
-									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(9.0)),
+									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM)),
 							),
 					)
 					.child(
 						Row::new()
-							.gap(6)
+							.gap(8)
 							.align(Align::Center)
 							.style(Style::new().height(34.0))
 							.child(
 								Text::new("Anonymous identity")
-									.style(Style::new().color(TEXT_MUTED).font(text(10.0)))
+									.style(Style::new().color(TEXT_MUTED).font(type_label_small()))
 									.style(Style::new().width(86.0)),
 							)
 							.child(
 								TextInput::new(anonymous_identity.clone())
 									.placeholder("anonymous@domain")
 									
-									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(9.0)),
+									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM)),
 							),
 					)
 					.child(
 						Row::new()
-							.gap(6)
+							.gap(8)
 							.align(Align::Center)
 							.style(Style::new().height(34.0))
 							.child(
 								Text::new("EAP password")
-									.style(Style::new().color(TEXT_MUTED).font(text(10.0)))
+									.style(Style::new().color(TEXT_MUTED).font(type_label_small()))
 									.style(Style::new().width(86.0)),
 							)
 							.child(
@@ -835,22 +835,22 @@ pub fn network_tab(cx: &Cx) -> Column {
 									.placeholder("EAP password…")
 									.password(move || !show_eap_password.get())
 									
-									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(9.0)),
+									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM)),
 							),
 					)
 					.child(
 						Row::new()
-							.gap(6)
+							.gap(8)
 							.align(Align::Center)
 							.style(Style::new().height(34.0))
 							.child(
 								Text::new("CA certificate")
-									.style(Style::new().color(TEXT_MUTED).font(text(10.0)))
+									.style(Style::new().color(TEXT_MUTED).font(type_label_small()))
 									.style(Style::new().width(86.0)),
 							)
 							.child(
 								Button::new(Text::new(if no_ca_cert.get() { "No CA" } else { "Browse" }))
-									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(9.0))
+									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM))
 									.cursor(CursorShape::Pointer)
 									.on_click(move |_cx| {
 										let no_ca_cert = no_ca_cert.clone();
@@ -860,19 +860,19 @@ pub fn network_tab(cx: &Cx) -> Column {
 					)
 					.child(
 						Row::new()
-							.gap(6)
+							.gap(8)
 							.align(Align::Center)
 							.style(Style::new().height(34.0))
 							.child(
 								Text::new("Domain suffix")
-									.style(Style::new().color(TEXT_MUTED).font(text(10.0)))
+									.style(Style::new().color(TEXT_MUTED).font(type_label_small()))
 									.style(Style::new().width(86.0)),
 							)
 							.child(
 								TextInput::new(domain_suffix.clone())
 									.placeholder("example.edu")
 									
-									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(9.0)),
+									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM)),
 							),
 					)
 					// Bottom padding so the last field is never clipped behind the action bar.
@@ -913,9 +913,9 @@ pub fn network_tab(cx: &Cx) -> Column {
 												"Connect".to_string()
 											}
 										})
-										.style(Style::new().color(Color::hex("#050505")).font(text_bold(11.0))),
+										.style(Style::new().color(Color::hex("#050505")).font(type_label_small())),
 									)
-									.style(Style::new().grow(1.0).height(30.0).radius(9.0).background(ACCENT))
+									.style(Style::new().grow(1.0).height(30.0).radius(RADIUS_SM).background(ACCENT))
 									.cursor(CursorShape::Pointer)
 									.enabled(move || {
 										!is_connecting.get()
@@ -936,14 +936,14 @@ pub fn network_tab(cx: &Cx) -> Column {
 										let forget = forget.clone();
 										Column::new().gap(8)
 											.child(
-												Button::new(Text::new("Edit Password").style(Style::new().color(TEXT).font(text_bold(11.0))))
-													.style(Style::new().width(110.0).height(30.0).radius(9.0).background(CARD_LIFT).border(1.0, CARD_BORDER))
+												Button::new(Text::new("Edit Password").style(Style::new().color(TEXT).font(type_label_small())))
+													.style(Style::new().width(110.0).height(30.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
 													.cursor(CursorShape::Pointer)
 													.on_click(move |_cx| {}),
 											)
 											.child(
-												Button::new(Text::new("Forget").style(Style::new().color(Color::hex("#F87171")).font(text_bold(11.0))))
-													.style(Style::new().width(90.0).height(30.0).radius(9.0).background(Color::hex("#2A161B")).border(1.0, Color::hex("#F87171")))
+												Button::new(Text::new("Forget").style(Style::new().color(Color::hex("#F87171")).font(type_label_small())))
+													.style(Style::new().width(90.0).height(30.0).radius(RADIUS_SM).background(Color::hex("#2A161B")).border(1.0, Color::hex("#F87171")))
 													.cursor(CursorShape::Pointer)
 													.on_click(forget.clone()),
 											)
@@ -958,14 +958,14 @@ pub fn network_tab(cx: &Cx) -> Column {
 							let forget_connected = forget_connected.clone();
 							Column::new().gap(8)
 								.child(
-									Button::new(Text::new("Disconnect").style(Style::new().color(Color::hex("#FCA5A5")).font(text_bold(11.0))))
-										.style(Style::new().grow(1.0).height(30.0).radius(9.0).background(Color::hex("#4A252B")).border(1.0, Color::hex("#F87171")))
+									Button::new(Text::new("Disconnect").style(Style::new().color(Color::hex("#FCA5A5")).font(type_label_small())))
+										.style(Style::new().grow(1.0).height(30.0).radius(RADIUS_SM).background(Color::hex("#4A252B")).border(1.0, Color::hex("#F87171")))
 										.cursor(CursorShape::Pointer)
 										.on_click(disconnect.clone()),
 								)
 								.child(
-									Button::new(Text::new("Forget").style(Style::new().color(Color::hex("#F87171")).font(text_bold(11.0))))
-										.style(Style::new().width(90.0).height(30.0).radius(9.0).background(Color::hex("#2A161B")).border(1.0, Color::hex("#F87171")))
+									Button::new(Text::new("Forget").style(Style::new().color(Color::hex("#F87171")).font(type_label_small())))
+										.style(Style::new().width(90.0).height(30.0).radius(RADIUS_SM).background(Color::hex("#2A161B")).border(1.0, Color::hex("#F87171")))
 										.cursor(CursorShape::Pointer)
 										.on_click(forget_connected.clone()),
 								)
@@ -974,7 +974,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 			};
 
 			Column::new()
-				.gap(10)
+				.gap(PANE_GAP as u32)
 				.child(body)
 				.child(action_bar)
 		}
@@ -985,7 +985,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 		let saved_connections = saved_connections.clone();
 		move |_cx: &Cx| {
 			Column::new()
-				.gap(6)
+				.gap(8)
 				.style(Style::new().grow(1.0))
 				.children_keyed(
 					move || wifi_networks.get(),
@@ -1012,9 +1012,9 @@ pub fn network_tab(cx: &Cx) -> Column {
 
 						Button::new(
 							Row::new()
-								.gap(10)
+								.gap(PANE_GAP as u32)
 								.align(Align::Center)
-								.style(Style::new().height(40.0).padding(0, 12))
+								.style(Style::new().height(40.0).padding(0, CARD_PADDING_COMPACT as u32))
 								// Left group: signal icon + SSID (+ badge).
 								.child(
 									Row::new().gap(8).align(Align::Center)
@@ -1023,15 +1023,15 @@ pub fn network_tab(cx: &Cx) -> Column {
 												.style(Style::new().font(icon(12.0)).color(if in_use { ACCENT } else { TEXT })),
 										)
 										.child(
-											Text::new(ssid.clone()).elide(Elide::End).style(Style::new().color(TEXT).font(text_bold(12.0))).style(Style::new().grow(1.0)),
+											Text::new(ssid.clone()).elide(Elide::End).style(Style::new().color(TEXT).font(type_title_small())).style(Style::new().grow(1.0)),
 										)
 										.child_when(
 											move || badge.is_some(),
 											move |_cx| {
 												let (label, color) = badge.unwrap();
 												Text::new(label)
-													.style(Style::new().color(color).font(text_bold(9.0)))
-													.style(Style::new().padding(1, 6).background(Color::hex("#1D1D24")).border(1.0, color).radius(6.0))
+													.style(Style::new().color(color).font(type_label_small()))
+													.style(Style::new().padding(1, 6).background(Color::hex("#1D1D24")).border(1.0, color).radius(RADIUS_XS))
 											},
 										),
 								)
@@ -1045,7 +1045,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 									},
 								)
 								.child(
-									Text::new(format!("{signal}%")).style(Style::new().color(TEXT_DIM).font(text(11.0))).style(Style::new().width(32.0)),
+									Text::new(format!("{signal}%")).style(Style::new().color(TEXT_DIM).font(type_body_small())).style(Style::new().width(32.0)),
 								)
 								.child(
 									Text::new("\u{f061}").style(Style::new().font(icon(10.0)).color(TEXT_MUTED)),
@@ -1060,7 +1060,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 								"#141418".to_string()
 							};
 							let border = if in_use || chosen { ACCENT } else { Color::hex("#222228") };
-							Style::new().background(Color::hex(&bg)).border(1.0, border).radius(11.0)
+							Style::new().background(Color::hex(&bg)).border(1.0, border).radius(RADIUS_MD)
 						})
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {
@@ -1077,27 +1077,27 @@ pub fn network_tab(cx: &Cx) -> Column {
 		let wifi_enabled = wifi_enabled.clone();
 		let rescan = rescan.clone();
 		Row::new()
-			.gap(10)
+			.gap(PANE_GAP as u32)
 			.align(Align::Center)
 			.style(Style::new().height(24.0))
 			.child(
-				Text::new("Wi-Fi Networks").style(Style::new().color(TEXT).font(text_bold(13.0))),
+				Text::new("Wi-Fi Networks").style(Style::new().color(TEXT).font(type_title_medium())),
 			)
 			.child_when(
 				move || wifi_enabled.get(),
 				move |_cx| {
 					Column::new().gap(2)
 						.child(
-							Row::new().gap(6).align(Align::Center)
+							Row::new().gap(8).align(Align::Center)
 								.child_when(
 									move || scanning.get(),
 									move |_cx| {
-										Text::new("Scanning…").style(Style::new().color(ACCENT).font(text(9.0)))
+										Text::new("Scanning…").style(Style::new().color(ACCENT).font(type_label_small()))
 									},
 								)
 								.child(
 									Button::new(Text::glyph("\u{f002}").style(Style::new().font(icon(11.0)).color(ACCENT)))
-										.style(Style::new().width(22.0).height(22.0).radius(6.0).background(CARD_LIFT).border(1.0, CARD_BORDER))
+										.style(Style::new().width(22.0).height(22.0).radius(RADIUS_XS).background(CARD_LIFT).border(1.0, CARD_BORDER))
 										.cursor(CursorShape::Pointer)
 										.on_click(rescan.clone()),
 								)
@@ -1130,10 +1130,10 @@ pub fn network_tab(cx: &Cx) -> Column {
 			.child(
 				Column::new().align(Align::Center).gap(8)
 					.child(Text::glyph("\u{f00d}").style(Style::new().font(icon(32.0)).color(TEXT_DIM)))
-					.child(Text::new("Wi-Fi is turned off").style(Style::new().color(TEXT).font(text_bold(13.0))))
+					.child(Text::new("Wi-Fi is turned off").style(Style::new().color(TEXT).font(type_title_medium())))
 					.child(
-						Button::new(Text::new("Enable Wi-Fi").style(Style::new().color(Color::hex("#050505")).font(text_bold(11.0))))
-							.style(Style::new().width(110.0).height(30.0).radius(9.0).background(ACCENT))
+						Button::new(Text::new("Enable Wi-Fi").style(Style::new().color(Color::hex("#050505")).font(type_label_small())))
+							.style(Style::new().width(110.0).height(30.0).radius(RADIUS_SM).background(ACCENT))
 							.cursor(CursorShape::Pointer)
 							.on_click(toggle_wifi.clone()),
 					),
@@ -1143,20 +1143,20 @@ pub fn network_tab(cx: &Cx) -> Column {
 	// --- Layout -----------------------------------------------------------
 	let left_column = Column::new()
 		.style(style_card())
-		.padding(12, 12)
-		.gap(12)
+		.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
+		.gap(PANE_GAP as u32)
 		.child(status_card)
 		.child_when(move || selected_ssid.get().is_empty(), build_editor_empty)
 		.child_when(move || !selected_ssid.get().is_empty(), build_editor_content);
 
 	let right_column = Column::new()
 		.style(style_card())
-		.padding(12, 12)
+		.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
 		.gap(8)
 		.child(right_header)
 		.child(
 			Text::new(move || subtitle.get())
-				.style(Style::new().color(TEXT_MUTED).font(text_bold(11.0))),
+				.style(Style::new().color(TEXT_MUTED).font(type_label_small())),
 		)
 		.child_when(move || !wifi_enabled.get(), build_empty_state)
 		.child_when(move || wifi_enabled.get(), move |_cx| {
@@ -1164,13 +1164,13 @@ pub fn network_tab(cx: &Cx) -> Column {
 		});
 
 		Column::new()
-			.padding(16, 20)
-			.gap(10)
+			.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
+			.gap(PANE_GAP as u32)
 			.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 			.child(wifi_header)
 			.child(
 				Row::new()
-					.gap(12)
+					.gap(PANE_GAP as u32)
 					.align(Align::Start)
 					.style(Style::new().grow(1.0))
 					.child(left_column)

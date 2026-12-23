@@ -129,14 +129,14 @@ pub fn clipboard_tab(cx: &Cx) -> Column {
 				Column::new()
 					.align(Align::Center)
 					.justify(Justify::Center)
-					.style(Style::new().width(36.0).height(36.0).radius(9.0).background(Color::hex("#101014")).border(1.0, RIM_LIGHT).clip(true))
+					.style(Style::new().width(36.0).height(36.0).radius(RADIUS_SM).background(Color::hex("#101014")).border(1.0, RIM_LIGHT).clip(true))
 					.child(Image::new(path.clone()).fit(Fit::Cover).style(Style::new().width(36.0).height(36.0)))
 			}
 			None => {
 				Column::new()
 					.align(Align::Center)
 					.justify(Justify::Center)
-					.style(Style::new().width(28.0).height(28.0).radius(8.0).background(icon_bg))
+					.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(icon_bg))
 					.child(Text::glyph(icon_glyph(is_image)).style(
 						Style::new().font(icon(14.0)).color(icon_color),
 					))
@@ -149,19 +149,19 @@ pub fn clipboard_tab(cx: &Cx) -> Column {
 			.style(Style::new().grow(1.0))
 			.child(
 				Text::new(preview).elide(Elide::End).style(
-					Style::new().color(TEXT).font(text_bold(12.0)),
+					Style::new().color(TEXT).font(type_title_small()),
 				),
 			)
 			.child(
 				Text::new(if is_image { "Image" } else { "Text" }).style(
-					Style::new().color(TEXT_DIM).font(text(10.0)),
+					Style::new().color(TEXT_DIM).font(type_label_small()),
 				),
 			);
 
 		let copy_btn = Button::new(Text::glyph("\u{f0c5}").style(
 			Style::new().font(icon(12.0)).color(TEXT_MUTED),
 		))
-		.style(Style::new().width(24.0).height(24.0).radius(12.0).background(Color::hex("#00000000")))
+		.style(Style::new().width(24.0).height(24.0).radius(RADIUS_MD).background(Color::hex("#00000000")))
 		.hover_style(Style::new().background(Color::hex("#1A1A20")).color(ACCENT))
 		.cursor(CursorShape::Pointer)
 		.on_click(move |_| copy_clip(id_copy));
@@ -169,13 +169,13 @@ pub fn clipboard_tab(cx: &Cx) -> Column {
 		let del_btn = Button::new(Text::glyph("\u{f1f8}").style(
 			Style::new().font(icon(12.0)).color(TEXT_MUTED),
 		))
-		.style(Style::new().width(24.0).height(24.0).radius(12.0).background(Color::hex("#00000000")))
+		.style(Style::new().width(24.0).height(24.0).radius(RADIUS_MD).background(Color::hex("#00000000")))
 		.hover_style(Style::new().background(Color::hex("#2E151B")).color(Color::hex("#F87171")))
 		.cursor(CursorShape::Pointer)
 		.on_click(move |_| delete_clip(id_del));
 
 		let row = Row::new()
-			.gap(10)
+			.gap(PANE_GAP as u32)
 			.align(Align::Center)
 			.style(Style::new().height(34.0))
 			.child(icon_col)
@@ -189,10 +189,10 @@ pub fn clipboard_tab(cx: &Cx) -> Column {
 					.width(EXPANDED_W - 32.0)
 					.background(CARD_LIFT)
 					.border(1.0, CARD_BORDER)
-					.radius(12.0),
+					.radius(RADIUS_MD),
 			)
-			.padding(10, 10)
-			.gap(6)
+			.padding(SPACE_SM as u32, SPACE_SM as u32)
+			.gap(8)
 			.child(row)
 	};
 
@@ -209,21 +209,21 @@ pub fn clipboard_tab(cx: &Cx) -> Column {
 		)
 		.child(
 			Text::new("Clipboard history is empty — copy text or an image to test")
-				.style(Style::new().color(TEXT_MUTED).font(text(12.0)))
+				.style(Style::new().color(TEXT_MUTED).font(type_body_medium()))
 				.visible(move || history.get().is_empty()),
 		);
 
 	let clear_btn = Button::new(Text::new("Clear").style(
-		Style::new().color(Color::hex("#F87171")).font(text_bold(12.0)),
+		Style::new().color(Color::hex("#F87171")).font(type_title_small()),
 	))
-	.style(Style::new().grow(1.0).height(40.0).radius(10.0).background(CARD_LIFT).border(1.0, CARD_BORDER))
+	.style(Style::new().grow(1.0).height(40.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
 	.cursor(CursorShape::Pointer)
 	.on_click(move |_| wipe_all());
 
 	let search_row = Row::new()
 		.gap(8)
 		.align(Align::Center)
-		.style(Style::new().height(40.0).radius(12.0).background(Color::hex("#151519")).border(1.0, Color::hex("#2C2C33")).padding(0, 12))
+		.style(Style::new().height(40.0).radius(RADIUS_MD).background(Color::hex("#151519")).border(1.0, Color::hex("#2C2C33")).padding(0, CARD_PADDING_COMPACT as u32))
 		.child(Text::glyph("\u{f002}").style(Style::new().font(icon(12.0)).color(TEXT_MUTED)))
 		.child(
 			TextInput::new(search.clone())
@@ -232,15 +232,15 @@ pub fn clipboard_tab(cx: &Cx) -> Column {
 					Style::new()
 						.grow(1.0)
 						.color(TEXT)
-						.font(text(12.0))
+						.font(type_body_medium())
 						.background(Color::hex("#00000000"))
 						.border(1.0, Color::hex("#00000000")),
 				),
 		);
 
 	Column::new()
-		.padding(16, 20)
-		.gap(10)
+		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
+		.gap(PANE_GAP as u32)
 		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 		.child(search_row)
 		.child(

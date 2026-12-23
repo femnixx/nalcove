@@ -110,15 +110,15 @@ pub fn settings_tab(cx: &Cx) -> Column {
 	};
 
 	Column::new()
-		.padding(18, 20)
-		.gap(12)
+		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
+		.gap(PANE_GAP as u32)
 		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 		.child(
 			Row::new()
-				.gap(12)
+				.gap(PANE_GAP as u32)
 				.align(Align::Start)
 				.style(Style::new().height(34.0))
-				.child(Text::new("Settings").style(Style::new().color(TEXT).font(text_bold(18.0))))
+				.child(Text::new("Settings").style(Style::new().color(TEXT).font(type_display_small())))
 				.child(Spacer::new().style(Style::new().grow(1.0))),
 		)
 		.child(
@@ -128,10 +128,10 @@ pub fn settings_tab(cx: &Cx) -> Column {
 						.grow(1.0)
 						.background(CARD_BG)
 						.border(1.0, CARD_BORDER)
-						.radius(20.0),
+						.radius(RADIUS_PILL),
 				)
-				.padding(16, 16)
-				.gap(10)
+				.padding(CARD_PADDING as u32, CARD_PADDING as u32)
+				.gap(PANE_GAP as u32)
 				.children_keyed(
 					move || SETTINGS.to_vec(),
 					|s| s.key.to_string(),
@@ -146,13 +146,13 @@ pub fn settings_tab(cx: &Cx) -> Column {
 									.grow(1.0)
 									.background(CARD_LIFT)
 									.border(1.0, CARD_BORDER)
-									.radius(12.0),
+									.radius(RADIUS_MD),
 							)
-							.padding(12, 12)
-							.gap(6)
+							.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
+							.gap(8)
 							.child(
 								Row::new()
-									.gap(10)
+									.gap(PANE_GAP as u32)
 									.align(Align::Start)
 									.style(Style::new().height(36.0))
 									.child(Text::new(s.glyph).style(Style::new().font(icon(14.0)).color(ACCENT)))
@@ -160,8 +160,8 @@ pub fn settings_tab(cx: &Cx) -> Column {
 										Column::new()
 											.gap(1)
 											.style(Style::new().grow(1.0))
-											.child(Text::new(s.label).style(Style::new().color(TEXT).font(text_bold(13.0))))
-											.child(Text::new(desc).style(Style::new().color(TEXT_DIM).font(text(9.0)))),
+											.child(Text::new(s.label).style(Style::new().color(TEXT).font(type_title_medium())))
+											.child(Text::new(desc).style(Style::new().color(TEXT_DIM).font(type_label_small()))),
 									)
 									.child(
 										Button::new(Text::glyph(if toggled() { "\u{f00c}" } else { "\u{f00d}" }).style(Style::new().font(icon(11.0)).color(if toggled() { Color::hex("#050505") } else { TEXT_MUTED })))
@@ -169,7 +169,7 @@ pub fn settings_tab(cx: &Cx) -> Column {
 												Style::new()
 													.width(30.0)
 													.height(30.0)
-													.radius(8.0)
+													.radius(RADIUS_SM)
 													.background(if toggled() { ACCENT } else { CARD_BG })
 													.border(1.0, if toggled() { ACCENT } else { CARD_BORDER })
 											})
@@ -189,11 +189,11 @@ pub fn settings_tab(cx: &Cx) -> Column {
 						.grow(1.0)
 						.background(CARD_BG)
 						.border(1.0, CARD_BORDER)
-						.radius(20.0),
+						.radius(RADIUS_PILL),
 				)
-				.padding(16, 16)
-				.gap(12)
-				.child(Text::new("Actions").style(Style::new().color(TEXT_MUTED).font(Font::new(UI_FONT, 10.0).weight(700))))
+				.padding(CARD_PADDING as u32, CARD_PADDING as u32)
+				.gap(PANE_GAP as u32)
+				.child(Text::new("Actions").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 				.child(
 					Row::new()
 						.gap(8)
@@ -206,9 +206,9 @@ pub fn settings_tab(cx: &Cx) -> Column {
 									.align(Align::Center)
 									.style(Style::new().height(24.0))
 									.child(Text::new("\u{f0e7}").style(Style::new().font(icon(12.0)).color(Color::hex("#F87171"))))
-									.child(Text::new("Restart Shell").style(Style::new().color(TEXT).font(text_bold(12.0)))),
+									.child(Text::new("Restart Shell").style(Style::new().color(TEXT).font(type_title_small()))),
 							)
-							.style(Style::new().grow(1.0).height(40.0).radius(10.0).background(CARD_LIFT).border(1.0, CARD_BORDER))
+							.style(Style::new().grow(1.0).height(40.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
 							.cursor(CursorShape::Pointer)
 							.on_click(move |_| restart_shell()),
 						)
@@ -219,9 +219,9 @@ pub fn settings_tab(cx: &Cx) -> Column {
 									.align(Align::Center)
 									.style(Style::new().height(24.0))
 									.child(Text::new("\u{f013}").style(Style::new().font(icon(12.0)).color(ACCENT)))
-									.child(Text::new("Open Config").style(Style::new().color(TEXT).font(text_bold(12.0)))),
+									.child(Text::new("Open Config").style(Style::new().color(TEXT).font(type_title_small()))),
 							)
-							.style(Style::new().grow(1.0).height(40.0).radius(10.0).background(CARD_LIFT).border(1.0, CARD_BORDER))
+							.style(Style::new().grow(1.0).height(40.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
 							.cursor(CursorShape::Pointer)
 							.on_click(move |_| open_config()),
 						),

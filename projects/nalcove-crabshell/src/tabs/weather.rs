@@ -108,19 +108,19 @@ pub fn weather_tab(cx: &Cx) -> Column {
 	];
 
 	Column::new()
-		.padding(18, 20)
-		.gap(12)
+		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
+		.gap(PANE_GAP as u32)
 		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 		.child(
 			Row::new()
-				.gap(12)
+				.gap(PANE_GAP as u32)
 				.align(Align::Start)
 				.style(Style::new().height(44.0))
-				.child(Text::new("Weather").style(Style::new().color(TEXT).font(text_bold(18.0))))
+				.child(Text::new("Weather").style(Style::new().color(TEXT).font(type_display_small())))
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(
 					Button::new(Text::glyph("\u{f021}").style(Style::new().font(icon(11.0)).color(ACCENT)))
-						.style(Style::new().width(32.0).height(30.0).radius(8.0).background(CARD_LIFT).border(1.0, CARD_BORDER))
+						.style(Style::new().width(32.0).height(30.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
 						.hover_style(Style::new().background(Color::hex("#2A2A32")).border(1.0, ACCENT))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |cx| { refresh(cx); }),
@@ -133,27 +133,27 @@ pub fn weather_tab(cx: &Cx) -> Column {
 						.grow(1.0)
 						.background(CARD_BG)
 						.border(1.0, CARD_BORDER)
-						.radius(20.0),
+						.radius(RADIUS_PILL),
 				)
-				.padding(20, 20)
-				.gap(16)
+				.padding(CARD_PADDING as u32, CARD_PADDING as u32)
+				.gap(SPACE_LG as u32)
 				.child(
 					Row::new()
-						.gap(16)
+						.gap(SPACE_LG as u32)
 						.align(Align::Start)
 						.style(Style::new().height(110.0))
 						.child(
 							Column::new()
 								.align(Align::Center)
 								.justify(Justify::Center)
-								.style(Style::new().width(70.0).height(70.0).radius(35.0).background(CARD_LIFT).border(1.0, CARD_BORDER))
+								.style(Style::new().width(70.0).height(70.0).radius(RADIUS_PILL).background(CARD_LIFT).border(1.0, CARD_BORDER))
 								.child(Text::new(move || weather.get().icon.clone()).style(Style::new().font(icon(36.0)).color(ACCENT))),
 						)
 						.child(
 							Column::new()
 								.gap(2)
-								.child(Text::new(move || weather.get().location.clone()).style(Style::new().color(TEXT).font(text_bold(16.0))))
-								.child(Text::new(move || weather.get().condition.clone()).style(Style::new().color(TEXT_MUTED).font(text(12.0)))),
+								.child(Text::new(move || weather.get().location.clone()).style(Style::new().color(TEXT).font(type_headline_small())))
+								.child(Text::new(move || weather.get().condition.clone()).style(Style::new().color(TEXT_MUTED).font(type_body_medium()))),
 						)
 						.child(Spacer::new().style(Style::new().grow(1.0)))
 						.child(
@@ -161,31 +161,31 @@ pub fn weather_tab(cx: &Cx) -> Column {
 								.align(Align::Center)
 								.justify(Justify::Center)
 								.child(Text::new(move || weather.get().temp.clone()).style(Style::new().color(TEXT).font(text_bold(48.0))))
-								.child(Text::new(move || format!("H {} · L {}", weather.get().high, weather.get().low)).style(Style::new().color(TEXT_MUTED).font(text(11.0)))),
+								.child(Text::new(move || format!("H {} · L {}", weather.get().high, weather.get().low)).style(Style::new().color(TEXT_MUTED).font(type_body_small()))),
 						),
 				)
 				.child(
 					Row::new()
-						.gap(10)
+						.gap(PANE_GAP as u32)
 						.align(Align::Start)
 						.style(Style::new().height(60.0))
 						.child(
 							Column::new()
 								.gap(2)
-								.child(Text::new("Humidity").style(Style::new().color(TEXT_DIM).font(Font::new(UI_FONT, 10.0).weight(700))))
-								.child(Text::new(move || weather.get().humidity.clone()).style(Style::new().color(TEXT).font(text_bold(13.0)))),
+								.child(Text::new("Humidity").style(Style::new().color(TEXT_DIM).font(type_label_small())))
+								.child(Text::new(move || weather.get().humidity.clone()).style(Style::new().color(TEXT).font(type_title_small()))),
 						)
 						.child(
 							Column::new()
 								.gap(2)
-								.child(Text::new("Wind").style(Style::new().color(TEXT_DIM).font(Font::new(UI_FONT, 10.0).weight(700))))
-								.child(Text::new(move || weather.get().wind.clone()).style(Style::new().color(TEXT).font(text_bold(13.0)))),
+								.child(Text::new("Wind").style(Style::new().color(TEXT_DIM).font(type_label_small())))
+								.child(Text::new(move || weather.get().wind.clone()).style(Style::new().color(TEXT).font(type_title_small()))),
 						)
 						.child(
 							Column::new()
 								.gap(2)
-								.child(Text::new("Precip").style(Style::new().color(TEXT_DIM).font(Font::new(UI_FONT, 10.0).weight(700))))
-								.child(Text::new(move || weather.get().precip.clone()).style(Style::new().color(TEXT).font(text_bold(13.0)))),
+								.child(Text::new("Precip").style(Style::new().color(TEXT_DIM).font(type_label_small())))
+								.child(Text::new(move || weather.get().precip.clone()).style(Style::new().color(TEXT).font(type_title_small()))),
 						)
 						.child(Spacer::new().style(Style::new().grow(1.0)))
 						.child(
@@ -195,11 +195,11 @@ pub fn weather_tab(cx: &Cx) -> Column {
 								.style(Style::new().height(24.0).width(1.0).background(CARD_BORDER)),
 						)
 						.child(
-							Text::new(if fetching.get() { "Updating…" } else { "Live · wttr.in" }).style(Style::new().color(TEXT_DIM).font(text(9.0))),
+							Text::new(if fetching.get() { "Updating…" } else { "Live · wttr.in" }).style(Style::new().color(TEXT_DIM).font(type_label_small())),
 						),
 				)
 				.child(
-					Text::new("FORECAST").style(Style::new().color(TEXT_MUTED).font(Font::new(UI_FONT, 10.0).weight(700))),
+					Text::new("FORECAST").style(Style::new().color(TEXT_MUTED).font(type_label_small())),
 				)
 				.child(
 					Row::new()
@@ -214,18 +214,18 @@ pub fn weather_tab(cx: &Cx) -> Column {
 								Column::new()
 									.align(Align::Center)
 									.justify(Justify::Center)
-									.gap(6)
+									.gap(8)
 									.style(
 										Style::new()
 											.width(70.0)
 											.background(CARD_LIFT)
 											.border(1.0, CARD_BORDER)
-											.radius(12.0),
+											.radius(RADIUS_MD),
 									)
-									.child(Text::new(label.to_string()).style(Style::new().color(TEXT_MUTED).font(text_bold(10.0))))
+									.child(Text::new(label.to_string()).style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 									.child(Text::new(weather_icon.to_string()).style(Style::new().font(icon(20.0)).color(ACCENT)))
-									.child(Text::new(high.to_string()).style(Style::new().color(TEXT).font(text_bold(12.0))))
-									.child(Text::new(low.to_string()).style(Style::new().color(TEXT_MUTED).font(text(10.0))))
+									.child(Text::new(high.to_string()).style(Style::new().color(TEXT).font(type_title_small())))
+									.child(Text::new(low.to_string()).style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 							},
 						),
 				)

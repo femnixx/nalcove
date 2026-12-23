@@ -161,41 +161,41 @@ pub fn notifs_tab(cx: &Cx) -> Column {
 	};
 
 	let header = Row::new()
-		.gap(10)
+		.gap(PANE_GAP as u32)
 		.align(Align::Center)
 		.style(Style::new().height(32.0))
 		.child(
-			Text::new("Notifications").style(Style::new().color(TEXT).font(text_bold(16.0))),
+			Text::new("Notifications").style(Style::new().color(TEXT).font(type_headline_small())),
 		)
 		.child(
 			Column::new()
 				.align(Align::Center)
 				.justify(Justify::Center)
-				.style(Style::new().height(20.0).radius(10.0).background(Color::hex("#2A2633")).border(1.0, Color::hex("#4A3F63")))
-				.child(Text::new(move || list.get().len().to_string()).style(Style::new().color(Color::hex("#D8CCFF")).font(text_bold(10.0))))
+				.style(Style::new().height(20.0).radius(RADIUS_SM).background(Color::hex("#2A2633")).border(1.0, Color::hex("#4A3F63")))
+				.child(Text::new(move || list.get().len().to_string()).style(Style::new().color(Color::hex("#D8CCFF")).font(type_label_small())))
 				.visible(move || !list.get().is_empty()),
 		)
 		.child(Spacer::new().style(Style::new().grow(1.0)))
 		.child(
 			Button::new(
 				Row::new()
-					.gap(6)
+					.gap(8)
 					.align(Align::Center)
-					.style(Style::new().height(28.0).radius(14.0).background(if dnd.get() { Color::hex("#A78BFA2D") } else { Color::hex("#1A1A1F") }).border(1.0, if dnd.get() { Color::hex("#A78BFA73") } else { Color::hex("#2E2E35") }))
+					.style(Style::new().height(28.0).radius(RADIUS_LG).background(if dnd.get() { Color::hex("#A78BFA2D") } else { Color::hex("#1A1A1F") }).border(1.0, if dnd.get() { Color::hex("#A78BFA73") } else { Color::hex("#2E2E35") }))
 					.child(
 						Text::new(if dnd.get() { "\u{f1f6}" } else { "\u{f0f3}" }).style(Style::new().font(icon(10.0)).color(if dnd.get() { ACCENT } else { TEXT_MUTED })),
 					)
 					.child(
-						Text::new(if dnd.get() { "Focus" } else { "Alerts" }).style(Style::new().color(if dnd.get() { ACCENT } else { TEXT_MUTED }).font(Font::new(UI_FONT, 10.0).weight(700))),
+						Text::new(if dnd.get() { "Focus" } else { "Alerts" }).style(Style::new().color(if dnd.get() { ACCENT } else { TEXT_MUTED }).font(type_label_small())),
 					),
 			)
-			.style(Style::new().height(28.0).radius(14.0).background(Color::hex("#00000000")))
+			.style(Style::new().height(28.0).radius(RADIUS_LG).background(Color::hex("#00000000")))
 			.cursor(CursorShape::Pointer)
 			.on_click(move |_| dnd_toggle()),
 		)
 		.child(
 			Button::new(Text::glyph("\u{f2ed}").style(Style::new().font(icon(11.0)).color(TEXT_MUTED)))
-				.style(Style::new().width(28.0).height(26.0).radius(13.0).background(Color::hex("#1A1A1F")).border(1.0, Color::hex("#2A2A30")))
+				.style(Style::new().width(28.0).height(26.0).radius(RADIUS_LG).background(Color::hex("#1A1A1F")).border(1.0, Color::hex("#2A2A30")))
 				.hover_style(Style::new().background(Color::hex("#3A1F24")).border(1.0, Color::hex("#7F3A44")).color(Color::hex("#FCA5A5")))
 				.cursor(CursorShape::Pointer)
 				.on_click(move |_| clear_all()),
@@ -204,7 +204,7 @@ pub fn notifs_tab(cx: &Cx) -> Column {
 	let filter_row = Row::new()
 		.gap(4)
 		.align(Align::Center)
-		.style(Style::new().height(34.0).radius(12.0).background(Color::hex("#151519")).border(1.0, Color::hex("#2C2C33")))
+		.style(Style::new().height(34.0).radius(RADIUS_MD).background(Color::hex("#151519")).border(1.0, Color::hex("#2C2C33")))
 		.children_keyed(
 			move || vec!["All", "Today", "Yesterday", "Older"],
 			|s| s.to_string(),
@@ -215,7 +215,7 @@ pub fn notifs_tab(cx: &Cx) -> Column {
 					.style(move || {
 						Style::new()
 							.height(28.0)
-							.radius(8.0)
+							.radius(RADIUS_SM)
 							.background(if active { Color::hex("#E7E7EC") } else { Color::hex("#00000000") })
 							.border(1.0, if active { Color::hex("#F2F2F5") } else { Color::hex("#00000000") })
 					})
@@ -226,19 +226,19 @@ pub fn notifs_tab(cx: &Cx) -> Column {
 
 	let empty_state = Column::new()
 		.align(Align::Center)
-		.gap(10)
+		.gap(PANE_GAP as u32)
 		.child(
 			Column::new()
 				.align(Align::Center)
 				.justify(Justify::Center)
-				.style(Style::new().width(54.0).height(54.0).radius(27.0).background(Color::hex("#18181D")).border(1.0, Color::hex("#2A2A31")))
+				.style(Style::new().width(54.0).height(54.0).radius(RADIUS_PILL).background(Color::hex("#18181D")).border(1.0, Color::hex("#2A2A31")))
 				.child(Text::new(if dnd.get() { "\u{f1f6}" } else { "\u{f0a2}" }).style(Style::new().font(icon(20.0)).color(if dnd.get() { ACCENT } else { Color::hex("#7F7F87") }))),
 		)
 		.child(
-			Text::new(if dnd.get() { "Focus is on" } else { "No New Notifications" }).style(Style::new().color(TEXT).font(text_bold(14.0))),
+			Text::new(if dnd.get() { "Focus is on" } else { "No New Notifications" }).style(Style::new().color(TEXT).font(type_title_medium())),
 		)
 		.child(
-			Text::new(if dnd.get() { "Alerts are muted while Do Not Disturb is enabled." } else { "You're all caught up." }).style(Style::new().color(TEXT_MUTED).font(text(11.0))).style(Style::new().width(320.0)),
+			Text::new(if dnd.get() { "Alerts are muted while Do Not Disturb is enabled." } else { "You're all caught up." }).style(Style::new().color(TEXT_MUTED).font(type_body_small())).style(Style::new().width(320.0)),
 		)
 		.visible(move || grouped.get().is_empty());
 
@@ -279,20 +279,20 @@ pub fn notifs_tab(cx: &Cx) -> Column {
 							.grow(1.0)
 							.background(Color::hex("#17171B"))
 							.border(1.0, Color::hex("#2A2A31"))
-							.radius(16.0),
+							.radius(RADIUS_LG),
 					)
-					.padding(10, 10)
+					.padding(SPACE_SM as u32, SPACE_SM as u32)
 					.gap(8)
 					.child(
 						Row::new()
-							.gap(10)
+							.gap(PANE_GAP as u32)
 							.align(Align::Start)
 							.style(Style::new().height(34.0))
 							.child(
 								Column::new()
 									.align(Align::Center)
 									.justify(Justify::Center)
-									.style(Style::new().width(34.0).height(34.0).radius(10.0).background(Color::hex("#24242A")).border(1.0, Color::hex("#3A3A42")))
+									.style(Style::new().width(34.0).height(34.0).radius(RADIUS_SM).background(Color::hex("#24242A")).border(1.0, Color::hex("#3A3A42")))
 									.child(Text::glyph("\u{f0f3}").style(Style::new().font(icon(13.0)).color(urgency_color(urgency)))),
 							)
 							.child(
@@ -302,19 +302,19 @@ pub fn notifs_tab(cx: &Cx) -> Column {
 									.style(Style::new().grow(1.0))
 									.child(
 										Row::new()
-											.gap(6)
+											.gap(8)
 											.align(Align::Center)
 											.style(Style::new().height(16.0))
-											.child(Text::new(app_name.clone()).elide(Elide::End).style(Style::new().color(TEXT).font(text_bold(12.0)).grow(1.0)))
-											.child(Text::new(head.as_ref().map_or_else(|| "".to_string(), |h| time_ago(h.timestamp))).style(Style::new().color(TEXT_DIM).font(text(10.0)))),
+											.child(Text::new(app_name.clone()).elide(Elide::End).style(Style::new().color(TEXT).font(type_title_small()).grow(1.0)))
+											.child(Text::new(head.as_ref().map_or_else(|| "".to_string(), |h| time_ago(h.timestamp))).style(Style::new().color(TEXT_DIM).font(type_label_small()))),
 									)
 									.child(
-										Text::new(head.as_ref().map_or_else(|| "Notification".to_string(), |h| h.summary.clone())).elide(Elide::End).style(Style::new().color(Color::hex("#E2E2E7")).font(Font::new(UI_FONT, 11.0).weight(700))).style(Style::new().width(1000.0)),
+										Text::new(head.as_ref().map_or_else(|| "Notification".to_string(), |h| h.summary.clone())).elide(Elide::End).style(Style::new().color(Color::hex("#E2E2E7")).font(type_title_small())).style(Style::new().width(1000.0)),
 									)
 									.child_when(
 										move || head_cond.as_ref().map_or(true, |h| !h.body.is_empty()),
 										move |_cx| {
-											Text::new(head_body.as_ref().map_or_else(|| "".to_string(), |h| h.body.clone())).style(Style::new().color(TEXT_MUTED).font(text(10.0))).visible(is_exp).max_lines(if is_exp { 8 } else { 2 }).elide(Elide::End)
+											Text::new(head_body.as_ref().map_or_else(|| "".to_string(), |h| h.body.clone())).style(Style::new().color(TEXT_MUTED).font(type_label_small())).visible(is_exp).max_lines(if is_exp { 8 } else { 2 }).elide(Elide::End)
 										},
 									),
 							),
@@ -339,20 +339,20 @@ pub fn notifs_tab(cx: &Cx) -> Column {
 										Row::new()
 											.gap(5)
 											.align(Align::Center)
-											.style(Style::new().height(20.0).radius(10.0).background(Color::hex("#1E1E23")).border(1.0, Color::hex("#33333B")))
-										.child(Text::new(label).style(Style::new().color(TEXT_MUTED).font(text(9.0))))
+											.style(Style::new().height(20.0).radius(RADIUS_SM).background(Color::hex("#1E1E23")).border(1.0, Color::hex("#33333B")))
+										.child(Text::new(label).style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 										.child(Text::new(if is_exp { "\u{f077}" } else { "\u{f078}" }).style(Style::new().font(icon(8.0)).color(TEXT_MUTED))),
 									)
-										.style(Style::new().height(20.0).radius(10.0).background(Color::hex("#1E1E23")).border(1.0, Color::hex("#33333B")))
+										.style(Style::new().height(20.0).radius(RADIUS_SM).background(Color::hex("#1E1E23")).border(1.0, Color::hex("#33333B")))
 										.cursor(CursorShape::Pointer)
 										.on_click(move |_| toggle_group_btn())})
 									.child(Spacer::new().style(Style::new().grow(1.0)))
 								.child(
-									Text::new("Clear").style(Style::new().color(Color::hex("#8A8A93")).font(text(9.0))),
+									Text::new("Clear").style(Style::new().color(Color::hex("#8A8A93")).font(type_label_small())),
 								)
 								.child(
 									Button::new(Text::glyph("\u{f00d}").style(Style::new().font(icon(10.0)).color(Color::hex("#8A8A93"))))
-										.style(Style::new().width(22.0).height(20.0).radius(10.0).background(Color::hex("#00000000")))
+										.style(Style::new().width(22.0).height(20.0).radius(RADIUS_SM).background(Color::hex("#00000000")))
 										.hover_style(Style::new().background(Color::hex("#3A1F24")).border(1.0, Color::hex("#6B343C")).color(Color::hex("#F87171")))
 										.cursor(CursorShape::Pointer)
 										.on_click(move |_| dismiss_app_btn()),
@@ -379,11 +379,11 @@ pub fn notifs_tab(cx: &Cx) -> Column {
 													.gap(8)
 													.align(Align::Start)
 													.style(Style::new().height(16.0))
-													.child(Text::new(e.summary.clone()).elide(Elide::End).style(Style::new().color(Color::hex("#E2E2E7")).font(Font::new(UI_FONT, 10.0).weight(700)))).style(Style::new().grow(1.0))
-													.child(Text::new(time_ago(e.timestamp)).style(Style::new().color(TEXT_DIM).font(text(9.0))))
+													.child(Text::new(e.summary.clone()).elide(Elide::End).style(Style::new().color(Color::hex("#E2E2E7")).font(type_label_small()))).style(Style::new().grow(1.0))
+													.child(Text::new(time_ago(e.timestamp)).style(Style::new().color(TEXT_DIM).font(type_label_small())))
 											)
 											.child(
-												Text::new(e.body.clone()).style(Style::new().color(TEXT_MUTED).font(text(10.0))).visible(!e.body.is_empty()).max_lines(4).elide(Elide::End)
+												Text::new(e.body.clone()).style(Style::new().color(TEXT_MUTED).font(type_label_small())).visible(!e.body.is_empty()).max_lines(4).elide(Elide::End)
 											)
 									},
 								)
@@ -394,8 +394,8 @@ pub fn notifs_tab(cx: &Cx) -> Column {
 		.visible(move || !grouped.get().is_empty());
 
 	Column::new()
-		.padding(18, 20)
-		.gap(10)
+		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
+		.gap(PANE_GAP as u32)
 		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 		.child(header)
 		.child(filter_row)

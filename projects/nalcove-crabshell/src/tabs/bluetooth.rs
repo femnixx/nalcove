@@ -49,14 +49,14 @@ fn device_card(
 	Column::new().child(
 		Button::new(
 			Row::new()
-				.gap(10)
+				.gap(PANE_GAP as u32)
 				.align(Align::Center)
-				.style(Style::new().height(44.0).padding(0, 10))
+				.style(Style::new().height(44.0).padding(0, CARD_PADDING_COMPACT as u32))
 				.child(
 					Column::new()
 						.align(Align::Center)
 						.justify(Justify::Center)
-						.style(Style::new().width(28.0).height(28.0).radius(8.0).background(if connected { ACCENT } else { Color::hex("#1E1E24") }))
+						.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(if connected { ACCENT } else { Color::hex("#1E1E24") }))
 						.child(Text::new(device_icon(&name)).style(Style::new().font(icon(12.0)).color(if connected { Color::hex("#050505") } else { TEXT_MUTED }))),
 				)
 				.child(
@@ -64,12 +64,12 @@ fn device_card(
 						.align(Align::Start)
 						.gap(0)
 						.style(Style::new().grow(1.0))
-						.child(Text::new(name).elide(Elide::End).style(Style::new().color(TEXT).font(text_bold(12.0))))
-						.child(Text::new(subtitle).style(Style::new().color(if connected { ACCENT } else { TEXT_DIM }).font(text(10.0)))),
+						.child(Text::new(name).elide(Elide::End).style(Style::new().color(TEXT).font(type_title_small())))
+						.child(Text::new(subtitle).style(Style::new().color(if connected { ACCENT } else { TEXT_DIM }).font(type_label_small()))),
 				)
 				.child(
 					Button::new(Text::glyph("\u{f1f8}").style(Style::new().font(icon(11.0)).color(TEXT_DIM)))
-						.style(Style::new().width(22.0).height(22.0).radius(11.0).background(Color::hex("#00000000")))
+						.style(Style::new().width(22.0).height(22.0).radius(RADIUS_MD).background(Color::hex("#00000000")))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| (*on_forget)(path_forget.clone())),
 				),
@@ -79,7 +79,7 @@ fn device_card(
 				.height(44.0)
 				.background(if connected { CHIP_ACTIVE_BG } else { CARD_LIFT })
 				.border(1.0, if connected { ACCENT } else { CARD_BORDER })
-				.radius(11.0)
+				.radius(RADIUS_MD)
 		})
 		.cursor(CursorShape::Pointer)
 		.on_click(move |_| {
@@ -135,7 +135,7 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 	});
 
 	let header = Row::new()
-		.gap(10)
+		.gap(PANE_GAP as u32)
 		.align(Align::Center)
 		.style(Style::new().height(36.0))
 		.child(
@@ -146,7 +146,7 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 					.style(
 						Style::new()
 							.height(36.0)
-							.radius(11.0)
+							.radius(RADIUS_MD)
 							.background(if adapter_powered.get() { Color::hex("#2A2633") } else { Color::hex("#151519") })
 							.border(1.0, if adapter_powered.get() { Color::hex("#5A4A78") } else { Color::hex("#26262C") }),
 					)
@@ -159,13 +159,13 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 								"Bluetooth Off".to_string()
 							}
 						})
-						.style(Style::new().color(if adapter_powered.get() { TEXT } else { TEXT_MUTED }).font(text_bold(12.0))),
+						.style(Style::new().color(if adapter_powered.get() { TEXT } else { TEXT_MUTED }).font(type_title_small())),
 					),
 			)
 			.style(
 				Style::new()
 					.height(36.0)
-					.radius(11.0)
+					.radius(RADIUS_MD)
 					.background(if adapter_powered.get() { Color::hex("#2A2633") } else { Color::hex("#151519") })
 					.border(1.0, if adapter_powered.get() { Color::hex("#5A4A78") } else { Color::hex("#26262C") }),
 			)
@@ -183,22 +183,22 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 		.child(
 			Button::new(
 				Row::new()
-					.gap(6)
+					.gap(8)
 					.align(Align::Center)
 					.style(
 						Style::new()
 							.height(36.0)
-							.radius(11.0)
+							.radius(RADIUS_MD)
 							.background(if scanning.get() { Color::hex("#2A2633") } else { Color::hex("#151519") })
 							.border(1.0, if scanning.get() { Color::hex("#5A4A78") } else { Color::hex("#26262C") }),
 					)
 					.child(Text::new(if scanning.get() { "\u{f021}" } else { "\u{f002}" }).style(Style::new().font(icon(11.0)).color(if scanning.get() { ACCENT } else { TEXT })))
-					.child(Text::new(if scanning.get() { "Scanning…" } else { "Scan" }).style(Style::new().color(if scanning.get() { ACCENT } else { TEXT }).font(text_bold(11.0)))),
+					.child(Text::new(if scanning.get() { "Scanning…" } else { "Scan" }).style(Style::new().color(if scanning.get() { ACCENT } else { TEXT }).font(type_label_small()))),
 			)
 			.style(
 				Style::new()
 					.height(36.0)
-					.radius(11.0)
+					.radius(RADIUS_MD)
 					.background(if scanning.get() { Color::hex("#2A2633") } else { Color::hex("#151519") })
 					.border(1.0, if scanning.get() { Color::hex("#5A4A78") } else { Color::hex("#26262C") }),
 			)
@@ -221,7 +221,7 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 		)
 		.child(
 			Button::new(Text::glyph("\u{f013}").style(Style::new().font(icon(12.0)).color(TEXT_MUTED)))
-				.style(Style::new().width(36.0).height(36.0).radius(11.0).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")))
+				.style(Style::new().width(36.0).height(36.0).radius(RADIUS_MD).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")))
 				.hover_style(Style::new().background(Color::hex("#222228")).color(ACCENT))
 				.cursor(CursorShape::Pointer)
 				.on_click(move |_| run("blueman-manager", &[])),
@@ -236,22 +236,22 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 					.width(EXPANDED_W / 2.0 - 24.0)
 					.background(CARD_BG)
 					.border(1.0, CARD_BORDER)
-					.radius(16.0),
+					.radius(RADIUS_LG),
 			)
 			.align(Align::Stretch)
-			.padding(12, 12)
+			.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
 			.gap(8)
 			.child(
 				Row::new()
-					.gap(10)
+					.gap(PANE_GAP as u32)
 					.align(Align::Center)
 					.style(Style::new().height(20.0))
 					.child(Text::glyph("\u{f294}").style(Style::new().font(icon(12.0)).color(TEXT_MUTED)))
-					.child(Text::new(title).style(Style::new().color(TEXT_MUTED).font(text_bold(10.0))))
+					.child(Text::new(title).style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 					.child(Spacer::new().style(Style::new().grow(1.0)))
 					.child(
 						Text::new(move || devices.get().len().to_string())
-							.style(Style::new().color(Color::hex("#D8CCFF")).font(text_bold(10.0)))
+							.style(Style::new().color(Color::hex("#D8CCFF")).font(type_label_small()))
 							.visible(!devices.get().is_empty()),
 					),
 			)
@@ -270,20 +270,20 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 						Text::new(if devices.get().is_empty() {
 							if connected { "No paired devices" } else { "No devices found" }
 						} else { "" })
-						.style(Style::new().color(TEXT_DIM).font(text(10.0)))
+						.style(Style::new().color(TEXT_DIM).font(type_label_small()))
 						.visible(move || devices.get().is_empty()),
 					),
 			)
 	};
 
 	Column::new()
-		.padding(16, 20)
-		.gap(10)
+		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
+		.gap(PANE_GAP as u32)
 		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 		.child(header)
 		.child(
 			Row::new()
-				.gap(12)
+				.gap(PANE_GAP as u32)
 				.align(Align::Start)
 				.style(Style::new().grow(1.0))
 				.child(list(paired, "Paired", true))
