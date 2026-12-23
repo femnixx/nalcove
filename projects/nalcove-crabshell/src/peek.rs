@@ -466,7 +466,7 @@ fn media_column(
 						.child(
 							Text::new(move || title.get())
 								.elide(Elide::End)
-								.style(Style::new().color(TEXT).font(text_bold(13.0))),
+								.style(Style::new().color(TEXT).font(type_title_medium())),
 						)
 						.child(
 							Text::new(move || artist.get())
@@ -676,7 +676,7 @@ fn calendar_column(
 				.align(Align::Start)
 				.justify(Justify::Start)
 				.style(Style::new().height(30.0))
-				.child(Text::new("Dec").style(Style::new().color(TEXT).font(text_bold(18.0))))
+				.child(Text::new("Dec").style(Style::new().color(TEXT).font(type_display_small())))
 				.child(week_strip(week)),
 		)
 		.child(
@@ -687,13 +687,13 @@ fn calendar_column(
 						Column::new()
 							.align(Align::Center)
 							.justify(Justify::Start)
-							.gap(4)
+							.gap(SPACE_XS as u32)
 							.style(Style::new().padding_top(2))
 							.child_when(
 								move || !reminders.get().is_empty(),
 							move |_cx| {
 								Column::new()
-									.gap(4)
+									.gap(SPACE_XS as u32)
 									.children_keyed(
 										move || reminders.get(),
 										|r| format!("{}-{}", r.0, r.1),
@@ -703,15 +703,15 @@ fn calendar_column(
 												.gap(8)
 												.align(Align::Center)
 												.justify(Justify::SpaceBetween)
-												.style(Style::new().width(202.0).height(22.0).padding(0, 10).background(Color::hex("#141419")).border(1.0, Color::hex("#24242C")).radius(RADIUS_SM))
+												.style(Style::new().width(202.0).height(22.0).padding(0, CARD_PADDING_COMPACT as u32).background(Color::hex("#141419")).border(1.0, Color::hex("#24242C")).radius(RADIUS_SM))
 												.child(
 													Row::new()
-														.gap(6)
+														.gap(8)
 														.align(Align::Center)
 														.child(Text::glyph("\u{f111}").style(Style::new().font(icon(7.0)).line_height(0.85).color(Color::hex("#A78BFA"))))
-														.child(Text::new(r.1.clone()).style(Style::new().color(TEXT).font(text_bold(10.0)))),
+														.child(Text::new(r.1.clone()).style(Style::new().color(TEXT).font(type_label_small()))),
 												)
-												.child(Text::new(r.2.clone()).style(Style::new().color(Color::hex("#A78BFA")).font(text_bold(10.0))))
+												.child(Text::new(r.2.clone()).style(Style::new().color(Color::hex("#A78BFA")).font(type_label_small())))
 										},
 									)
 							},

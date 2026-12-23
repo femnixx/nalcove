@@ -384,10 +384,10 @@ pub fn window(
 											Style::new().font(icon(30.0)).line_height(0.85).color(TEXT_DIM),
 										))
 										.child(Text::new(label).style(
-											Style::new().color(TEXT_MUTED).font(text_bold(13.0)),
+											Style::new().color(TEXT_MUTED).font(type_title_medium()),
 										))
 										.child(Text::new("Placeholder — coming in Phase 2 & 3").style(
-											Style::new().color(TEXT_DIM).font(text(11.0)).line_height(0.85),
+											Style::new().color(TEXT_DIM).font(type_body_small()).line_height(0.85),
 										)),
 								)
 						};

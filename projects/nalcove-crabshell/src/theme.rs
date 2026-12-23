@@ -154,7 +154,7 @@ pub const CHIP: Style = Style::new()
 	.background(SURFACE_LITE)
 	.color(TEXT)
 	.font(Font::new(UI_FONT, 11.0))
-	.radius(12.0);
+	.radius(RADIUS_MD);
 
 pub const CHIP_ACTIVE: Style = CHIP.background(Color::hex("#1E1E22")).color(TEXT);
 
@@ -162,7 +162,7 @@ pub const CHIP_ACTIVE: Style = CHIP.background(Color::hex("#1E1E22")).color(TEXT
 pub const BADGE: Style = Style::new()
 	.background(Color::hex("#1A1A1E"))
 	.border(1.0, RIM_LIGHT)
-	.radius(10.0);
+	.radius(RADIUS_SM);
 
 pub const ICON: Font = Font::new(ICON_FONT, 10.0);
 

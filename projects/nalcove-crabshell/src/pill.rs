@@ -58,7 +58,7 @@ pub fn pill(cx: &Cx) -> Stack {
 			} else {
 				4.0
 			};
-			Style::new().width(4.0).height(h).radius(2.0).background(ACCENT)
+			Style::new().width(4.0).height(h).radius(RADIUS_XS).background(ACCENT)
 		})
 	};
 
@@ -86,7 +86,7 @@ pub fn pill(cx: &Cx) -> Stack {
 
 	let media = Row::new()
 		.gap(8)
-		.padding(2, 12)
+		.padding(SPACE_XS as u32, CARD_PADDING_COMPACT as u32)
 		.align(Align::Center)
 		.style(Style::new().width(PILL_W).height(PILL_H))
 		.child(
@@ -98,7 +98,7 @@ pub fn pill(cx: &Cx) -> Stack {
 						.height(THUMB)
 						.background(Color::hex("#141419"))
 						.border(1.0, RIM_LIGHT)
-						.radius(6.0)
+						.radius(RADIUS_SM)
 						.clip(true),
 				)
 				.child_when(
@@ -132,7 +132,7 @@ pub fn pill(cx: &Cx) -> Stack {
 				format!("{}  •  {}", t, a)
 			})
 				.elide(Elide::End)
-				.style(Style::new().color(TEXT).font(text_bold(12.0)).grow(1.0)),
+				.style(Style::new().color(TEXT).font(type_title_small()).grow(1.0)),
 		)
 		.child(
 			// Visualizer
@@ -151,16 +151,16 @@ pub fn pill(cx: &Cx) -> Stack {
 
 	let clock_view = Row::new()
 		.gap(10)
-		.padding(4, 16)
+		.padding(SPACE_SM as u32, CARD_PADDING as u32)
 		.align(Align::Center)
 		.style(Style::new().width(PILL_W - 32.0).height(PILL_H - 8.0))
 		.child(Text::new(clock_time).style(
-			Style::new().color(TEXT).font(text_bold(13.0)),
+			Style::new().color(TEXT).font(type_title_medium()),
 		))
 		.child(Spacer::new())
 		.child(
 			Text::new(clock_date).style(
-				Style::new().color(TEXT_MUTED).font(text(11.0)),
+				Style::new().color(TEXT_MUTED).font(type_body_small()),
 			),
 		)
 		.visible(move || !show_media.get());

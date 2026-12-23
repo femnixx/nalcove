@@ -111,7 +111,7 @@ pub fn header(
 
 	Column::new()
 		.style(move || Style::new().width(EXPANDED_W).height(header_h()))
-		.padding(0, 16)
+		.padding(0, CARD_PADDING as u32)
 		.gap(4)
 		.child(
 			Row::new()
@@ -186,7 +186,7 @@ fn tab_chip(
 					} else {
 						TEXT_DIM
 					})
-					.font(Font::new(UI_FONT, 8.0).weight(if active() { 700 } else { 400 }))),
+					.font(type_label_small())),
 			),
 	)
 	.style(move || {
@@ -194,7 +194,7 @@ fn tab_chip(
 		Style::new()
 			.width(50.0)
 			.height(28.0)
-			.radius(8.0)
+			.radius(RADIUS_SM)
 			.background(if on { Color::hex("#272438") } else { Color::hex("#00000000") })
 			.border(1.0, if on { Color::hex("#6B5A8C") } else { Color::hex("#00000000") })
 			.color(if on { ACCENT } else if functional { TEXT } else { TEXT_DIM })
@@ -216,7 +216,7 @@ fn more_chip(
 ) -> Button {
 	Button::new(
 		Row::new()
-			.gap(5)
+			.gap(8)
 			.align(Align::Center)
 			.justify(Justify::Center)
 			.style(Style::new().height(24.0))
@@ -241,11 +241,7 @@ fn more_chip(
 					} else {
 						TEXT_MUTED
 					})
-					.font(Font::new(UI_FONT, 10.0).weight(if more_expanded.get() || has_active() {
-						700
-					} else {
-						400
-					}))),
+					.font(type_label_small())),
 			),
 	)
 	.style(move || {
@@ -253,7 +249,7 @@ fn more_chip(
 		Style::new()
 			.width(50.0)
 			.height(28.0)
-			.radius(9.0)
+			.radius(RADIUS_SM)
 			.background(if on { Color::hex("#2A2534") } else { Color::hex("#00000000") })
 			.border(1.0, if on { Color::hex("#5A4A78") } else { Color::hex("#00000000") })
 			.color(if on { ACCENT } else { TEXT_MUTED })
@@ -274,7 +270,7 @@ fn header_right(
 	close: impl Fn(&Cx) + 'static + Clone,
 ) -> Row {
 	Row::new()
-		.gap(10)
+		.gap(PANE_GAP as u32)
 		.align(Align::Center)
 		.style(Style::new().height(26.0))
 		.child(
@@ -313,14 +309,14 @@ fn header_right(
 fn battery_pill(battery: Memo<(u32, bool)>) -> Row {
 	let (pct, charging) = battery.get();
 	Row::new()
-		.gap(5)
+		.gap(8)
 		.align(Align::Center)
 		.justify(Justify::Center)
 		.style(
 			Style::new()
 				.height(26.0)
-				.padding(0, 10)
-				.radius(13.0)
+				.padding(0, CARD_PADDING_COMPACT as u32)
+				.radius(RADIUS_PILL)
 				.background(Color::hex("#A1A1AA"))
 				.color(Color::hex("#050505")),
 		)
@@ -334,7 +330,7 @@ fn battery_pill(battery: Memo<(u32, bool)>) -> Row {
 		.child(
 			Text::new(move || format!("{}%", battery.get().0)).style(
 				Style::new()
-					.font(Font::new(UI_FONT, 11.0).weight(700))
+					.font(type_label_small())
 					.color(Color::hex("#050505")),
 			),
 		)
@@ -359,7 +355,7 @@ fn action_button(
 		Style::new()
 			.width(24.0)
 			.height(24.0)
-			.radius(12.0)
+			.radius(RADIUS_PILL)
 			.background(if on { ACCENT } else { Color::hex("#1E1E22") })
 			.border(1.0, if on { ACCENT } else { Color::hex("#34343C") })
 			.color(if on { Color::hex("#050505") } else { TEXT_MUTED })

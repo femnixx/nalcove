@@ -56,7 +56,7 @@ pub(crate) fn card(width: f32, height: f32, radius: f32) -> Column {
 				.border(1.0, CARD_BORDER)
 				.radius(radius),
 		)
-		.padding(12, 12)
+		.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
 }
 
 /// A subtle 20x20 icon button for crowded card headers.
@@ -71,7 +71,7 @@ pub(crate) fn small_icon_button(
 		Style::new()
 			.width(20.0)
 			.height(20.0)
-			.radius(6.0)
+			.radius(RADIUS_XS)
 			.background(Color::hex("#1C1C22"))
 			.border(1.0, Color::hex("#2E2E37"))
 			.color(TEXT_MUTED)
@@ -98,7 +98,7 @@ pub(crate) fn icon_button(
 		Style::new()
 			.width(26.0)
 			.height(26.0)
-			.radius(8.0)
+			.radius(RADIUS_SM)
 			.background(Color::hex("#1C1C22"))
 			.border(1.0, Color::hex("#2E2E37"))
 			.color(TEXT_MUTED)
@@ -127,15 +127,15 @@ pub(crate) fn dropdown_panel(
 	let on_pick = on_pick.clone();
 	Column::new()
 		.gap(2)
-		.padding(4, 4)
+		.padding(SPACE_XS as u32, SPACE_XS as u32)
 		.style(
 			Style::new()
 				.width(width)
 				.background(Color::hex("#14141A"))
 				.border(1.0, accent)
-				.radius(10.0),
+				.radius(RADIUS_SM),
 		)
-		.child(Text::new(title).style(Style::new().color(TEXT_MUTED).font(text(10.0))))
+		.child(Text::new(title).style(Style::new().color(TEXT_MUTED).font(type_label_small())))
 		.children_keyed(
 			move || items(),
 			|(name, _)| name.clone(),
@@ -144,12 +144,12 @@ pub(crate) fn dropdown_panel(
 				let on_pick = on_pick.clone();
 				Button::new(
 					Row::new()
-						.gap(6)
+						.gap(8)
 						.align(Align::Center)
 						.child(
 							Text::new(desc)
 								.elide(Elide::End)
-								.style(Style::new().color(TEXT).font(text(11.0)).width(width - 24.0)),
+								.style(Style::new().color(TEXT).font(type_body_small()).width(width - 24.0)),
 						),
 				)
 				.style(
@@ -157,7 +157,7 @@ pub(crate) fn dropdown_panel(
 						.width(width - 8.0)
 						.height(26.0)
 						.padding(0, 4)
-						.radius(6.0)
+						.radius(RADIUS_XS)
 						.background(Color::rgba(0, 0, 0, 0))
 						.border(0.0, Color::rgba(0, 0, 0, 0)),
 				)
@@ -187,7 +187,7 @@ pub(crate) fn slider(signal: Signal<f32>, fill: Color) -> Slider {
 			Style::new()
 				.width(12.0)
 				.height(12.0)
-				.radius(6.0)
+				.radius(RADIUS_XS)
 				.background(Color::hex("#FFFFFF")),
 		)
 }
