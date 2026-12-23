@@ -1,10 +1,63 @@
-//! Tab 2 — Media. Live MPRIS player: track title/artist when something
-//! plays, otherwise the placeholder. Play/pause, previous, next.
+//! Tab 2 — Media. Live MPRIS player: cover art, title/artist, app badge,
+//! scrub bar with elapsed/remaining timestamps, shuffle/prev/play/next/repeat
+//! transport, and a system output volume slider (ported from `MediaTab.qml`).
 
 use crabshell::prelude::*;
+use crate::tabs::watch_change;
 use crate::theme::*;
+use serde_json::Value;
+use std::time::{Duration, Instant};
 
-pub fn media_tab(cx: &Cx) -> Stack {
+fn fmt_sec(secs: f32) -> String {
+	let secs = secs.max(0.0) as u64;
+	format!("{:02}:{:02}", secs / 60, secs % 60)
+}
+
+/// Fetch lyrics for a track from the lrclib API (a free, open lyrics backend).
+fn fetch_lyrics(title: &str, artist: &str) -> String {
+	let output = std::process::Command::new("curl")
+		.args([
+			"-sG", "--max-time", "6", "https://lrclib.net",
+			"--data-urlencode", &format!("track_name={}", title),
+			"--data-urlencode", &format!("artist_name={}", artist),
+		])
+		.output();
+	let text = output
+		.map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+		.unwrap_or_default();
+	text
+}
+
+/// Extract a lyrics body from the lrclib JSON response and strip sync
+/// timestamps so it renders as plain lines.
+fn parse_lyrics(text: &str) -> String {
+	let v: Value = match serde_json::from_str(text) {
+		Ok(v) => v,
+		Err(_) => return String::new(),
+	};
+	let raw = v
+		.get("syncedLyrics")
+		.and_then(|s| s.as_str())
+		.or_else(|| v.get("plainLyrics").and_then(|s| s.as_str()))
+		.unwrap_or("");
+	if raw.is_empty() {
+		return String::new();
+	}
+	raw.lines()
+		.map(|l| {
+			if let Some(idx) = l.find(']') {
+				l[idx + 1..].trim()
+			} else {
+				l
+			}
+		})
+		.collect::<Vec<_>>()
+		.join("\n")
+		.trim()
+		.to_string()
+}
+
+pub fn media_tab(cx: &Cx) -> Column {
 	let mpris = cx.mpris();
 	let players = mpris.players();
 	let active_player = cx.memo(move || {
@@ -20,15 +73,122 @@ pub fn media_tab(cx: &Cx) -> Stack {
 		active_player.with(|p| p.as_ref().map_or(false, |p| p.status == PlaybackStatus::Playing))
 	});
 	let title = cx.memo(move || {
-		active_player.with(|p| p.as_ref().map_or_else(|| "Nothing Playing".into(), |p| p.title.clone()))
+		active_player.with(|p| p.as_ref().map_or_else(|| "Nothing Playing".to_string(), |p| p.title.clone()))
 	});
 	let artist = cx.memo(move || {
 		active_player.with(|p| {
-			p.as_ref()
-				.map_or_else(|| "No player".into(), |p| {
-					if p.artists.is_empty() { "Unknown Artist".into() } else { p.artists.join(", ") }
-				})
+			p.as_ref().map_or_else(|| "Start playing music or video".to_string(), |p| {
+				if p.artists.is_empty() {
+					"Unknown Artist".to_string()
+				} else {
+					p.artists.join(", ")
+				}
+			})
 		})
+	});
+	let identity = cx.memo(move || {
+		active_player.with(|p| {
+			p.as_ref()
+				.map(|p| if p.identity.is_empty() { "Media Player".to_string() } else { p.identity.clone() })
+				.unwrap_or_else(|| "Media Player".to_string())
+		})
+	});
+	let art_path = cx.memo(move || {
+		active_player.with(|p| {
+			p.as_ref().and_then(|p| {
+				let url = p.art_url.trim();
+				if url.is_empty() {
+					None
+				} else if let Some(path) = url.strip_prefix("file://") {
+					Some(std::path::PathBuf::from(path))
+				} else {
+					None
+				}
+			})
+		})
+	});
+	let length = cx.memo(move || {
+		active_player.with(|p| p.as_ref().and_then(|p| p.length))
+	});
+	let shuffle = cx.memo(move || active_player.with(|p| p.as_ref().and_then(|p| p.shuffle)).unwrap_or(false));
+	let loop_active = cx.memo(move || {
+		active_player.with(|p| {
+			p.as_ref()
+				.and_then(|p| p.loop_status)
+				.map_or(false, |s| s != LoopStatus::None)
+		})
+	});
+
+	let clock = cx.clock(Precision::Second);
+	let position = cx.memo(move || {
+		let _ = clock.get();
+		active_player.with(|p| {
+			p.as_ref().map(|p| p.position_at(Instant::now()))
+		})
+	});
+	let scrub = cx.signal(0.0);
+	cx.effect(move || {
+		let len = length.get().map_or(0.0, |d| d.as_secs_f32());
+		let pos = position.get().map_or(0.0, |d| d.as_secs_f32());
+		if len > 0.0 {
+			scrub.set(pos.min(len));
+		}
+	});
+
+	// Seek when the scrubber moves.
+	let mpris_seek = mpris.clone();
+	watch_change(cx, scrub, move |v| {
+		active_player.with(|p| {
+			if let Some(p) = p.as_ref() {
+				mpris_seek.set_position(&p.id, Duration::from_secs(v as u64));
+			}
+		});
+	});
+
+	// System output volume (the QML drives the default sink).
+	let audio = cx.audio();
+	let out_default = audio.default_sink();
+	let vol = cx.signal(50.0);
+	cx.effect(move || {
+		let v = out_default.with(|s| s.as_ref().map_or(50.0, |s| s.volume_percent as f32));
+		vol.set(v);
+	});
+	let audio_vol = audio.clone();
+	watch_change(cx, vol, move |v| {
+		let sink = audio.default_sink().with(|s| s.clone());
+		if let Some(sink) = sink {
+			audio_vol.set_sink_volume(&sink.name, v);
+		}
+	});
+
+	// ---- Lyrics backend (lrclib): fetch on track change ----
+	let lyrics = cx.signal(String::new());
+	let lyrics_status = cx.signal("No lyrics".to_string());
+	let fetch_title = title.clone();
+	let fetch_artist = artist.clone();
+	let fetch_has = has_player.clone();
+	cx.effect(move || {
+		if !fetch_has.get() {
+			lyrics_status.set("No lyrics".to_string());
+			lyrics.set(String::new());
+			return;
+		}
+		let t = fetch_title.get();
+		let a = fetch_artist.get();
+		if t.is_empty() || t == "Nothing Playing" {
+			lyrics_status.set("No lyrics".to_string());
+			lyrics.set(String::new());
+			return;
+		}
+		let text = fetch_lyrics(&t, &a);
+		let body = parse_lyrics(&text);
+		if body.is_empty() {
+			lyrics_status.set("No lyrics found".to_string());
+			lyrics.set(String::new());
+		} else {
+			lyrics_status.set("Lyrics".to_string());
+			lyrics.set(body);
+		}
 	});
 
 	let play_pause = {
@@ -45,84 +205,297 @@ pub fn media_tab(cx: &Cx) -> Stack {
 		let mpris = mpris.clone();
 		move |_cx: &Cx| {
 			active_player.with(|p| {
-				if let Some(p) = p.as_ref() { mpris.previous(&p.id); }
-			})
+				if let Some(p) = p.as_ref() {
+					mpris.previous(&p.id);
+				}
+			});
 		}
 	};
 	let next = {
 		let mpris = mpris.clone();
 		move |_cx: &Cx| {
 			active_player.with(|p| {
-				if let Some(p) = p.as_ref() { mpris.next(&p.id); }
-			})
+				if let Some(p) = p.as_ref() {
+					mpris.next(&p.id);
+				}
+			});
 		}
 	};
+	let toggle_shuffle = {
+		let mpris = mpris.clone();
+		move |_cx: &Cx| {
+			active_player.with(|p| {
+				if let Some(p) = p.as_ref() {
+					mpris.set_shuffle(&p.id, !p.shuffle.unwrap_or(false));
+				}
+			});
+		}
+	};
+	let toggle_loop = {
+		let mpris = mpris.clone();
+		move |_cx: &Cx| {
+			active_player.with(|p| {
+				if let Some(p) = p.as_ref() {
+					let next = if p.loop_status == Some(LoopStatus::None) {
+						LoopStatus::Playlist
+					} else {
+						LoopStatus::None
+					};
+					mpris.set_loop(&p.id, next);
+				}
+			});
+		}
+	};
+	let len_secs = length.get().map_or(0.0, |d| d.as_secs_f32());
+	let _pos_secs = position.get().map_or(0.0, |d| d.as_secs_f32());
+	let content_w = EXPANDED_W - EXPANDED_H - 300.0 - 40.0;
 
-	Stack::new()
+	let scrub_row = Row::new()
+		.gap(10)
+		.align(Align::Center)
+		.style(Style::new().width(content_w).height(20.0))
+		.child(
+			Text::new(move || fmt_sec(position.get().map_or(0.0, |d| d.as_secs_f32())))
+				.style(Style::new().color(TEXT_DIM).font(text(10.0)).width(38.0)),
+		)
+		.child(
+			Slider::new(scrub)
+				.range(0.0, len_secs.max(1.0))
+				.style(
+						Style::new()
+							.grow(1.0)
+							.height(4.0)
+							.radius(2.0)
+							.background(TRACK),
+				)
+				.fill_style(
+					Style::new()
+						.height(4.0)
+						.radius(2.0)
+						.background(ACCENT),
+				)
+				.handle_style(
+					Style::new()
+						.width(12.0)
+						.height(12.0)
+						.radius(6.0)
+						.background(Color::hex("#FFFFFF")),
+				)
+		)
+		.child(
+			Text::new(move || {
+				let len = length.get().map_or(0.0, |d| d.as_secs_f32());
+				let pos = position.get().map_or(0.0, |d| d.as_secs_f32());
+				if len > 0.0 {
+					format!("-{}", fmt_sec(len - pos))
+				} else {
+					"--:--".to_string()
+				}
+			})
+			.style(Style::new().color(TEXT_DIM).font(text(10.0)).width(44.0)),
+		);
+
+	let transport = Row::new()
+		.gap(18)
+		.align(Align::Center)
+		.justify(Justify::Center)
+		.style(Style::new().height(40.0))
+		.child(
+			Button::new(Text::new("\u{f074}").style(Style::new().font(icon(11.0)).line_height(0.85).color(if shuffle.get() { Color::hex("#050505") } else { TEXT_MUTED })))
+				.style(move || {
+					let on = shuffle.get();
+					Style::new()
+						.width(28.0)
+						.height(28.0)
+						.radius(14.0)
+						.background(if on { ACCENT } else { Color::hex("#00000000") })
+						.border(1.0, if on { ACCENT } else { Color::hex("#00000000") })
+						.color(if on { Color::hex("#050505") } else { TEXT_MUTED })
+				})
+				.cursor(CursorShape::Pointer)
+				.on_click(toggle_shuffle),
+		)
+		.child(
+			Button::new(Text::glyph("\u{f048}").style(Style::new().font(icon(16.0)).line_height(0.85).color(if has_player.get() { TEXT } else { TEXT_DIM })))
+				.style(Style::new().width(32.0).height(32.0).radius(16.0).background(Color::hex("#00000000")))
+				.cursor(CursorShape::Pointer)
+				.on_click(previous),
+		)
+		.child(
+			Button::new(
+				Text::new(move || if playing.get() { "\u{f04c}" } else { "\u{f04b}" }.to_string())
+					.style(Style::new().font(icon(16.0)).line_height(0.85).color(TEXT)),
+			)
+			.style(move || {
+				let on = playing.get();
+				Style::new()
+					.width(40.0)
+					.height(40.0)
+					.radius(20.0)
+					.background(if on { ACCENT } else { Color::hex("#131317") })
+					.border(1.0, if on { ACCENT } else { Color::hex("#222228") })
+					.color(if on { Color::hex("#050505") } else { TEXT })
+			})
+			.cursor(CursorShape::Pointer)
+			.on_click(play_pause),
+		)
+		.child(
+			Button::new(Text::glyph("\u{f051}").style(Style::new().font(icon(16.0)).line_height(0.85).color(if has_player.get() { TEXT } else { TEXT_DIM })))
+				.style(Style::new().width(32.0).height(32.0).radius(16.0).background(Color::hex("#00000000")))
+				.cursor(CursorShape::Pointer)
+				.on_click(next),
+		)
+		.child(
+			Button::new(Text::new("\u{f01e}").style(Style::new().font(icon(11.0)).line_height(0.85).color(if loop_active.get() { Color::hex("#050505") } else { TEXT_MUTED })))
+				.style(move || {
+					let on = loop_active.get();
+					Style::new()
+						.width(28.0)
+						.height(28.0)
+						.radius(14.0)
+						.background(if on { ACCENT } else { Color::hex("#00000000") })
+						.border(1.0, if on { ACCENT } else { Color::hex("#00000000") })
+						.color(if on { Color::hex("#050505") } else { TEXT_MUTED })
+				})
+				.cursor(CursorShape::Pointer)
+				.on_click(toggle_loop),
+		);
+
+	let volume_row = Row::new()
+		.gap(10)
+		.align(Align::Center)
+		.style(Style::new().width(content_w).height(28.0))
+		.child(Text::glyph("\u{f028}").style(Style::new().font(icon(12.0)).color(TEXT_MUTED)))
+		.child(
+			Slider::new(vol)
+				.range(0.0, 100.0)
+				.style(
+						Style::new()
+							.grow(1.0)
+							.height(4.0)
+							.radius(2.0)
+							.background(TRACK),
+				)
+				.fill_style(
+					Style::new()
+						.height(4.0)
+						.radius(2.0)
+						.background(ACCENT),
+				)
+				.handle_style(
+					Style::new()
+						.width(12.0)
+						.height(12.0)
+						.radius(6.0)
+						.background(Color::hex("#FFFFFF")),
+				),
+		);
+
+	Column::new()
 		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 		.child(
-			Column::new()
-				.padding(24, 40)
-				.gap(16)
-				.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
+			Row::new()
+				.gap(20)
+				.align(Align::Start)
+				.style(Style::new().width(EXPANDED_W).height(EXPANDED_H).padding(16, 16))
 				.child(
-					Row::new()
-						.gap(18)
+					// Left section: square album-art thumbnail filled by the artwork.
+					Column::new()
 						.align(Align::Center)
 						.justify(Justify::Center)
-						.style(Style::new().height(120.0))
-						.child(
-							Column::new()
-								.align(Align::Center)
-								.justify(Justify::Center)
-								.style(Style::new().width(110.0).height(110.0).radius(16.0).background(Color::hex("#151519")).border(1.0, RIM_LIGHT))
-								.child(Text::glyph("\u{f001}").style(Style::new().font(icon(34.0)).line_height(0.85).color(ACCENT))),
+						.style(
+							Style::new()
+								.width(EXPANDED_H - 32.0)
+								.height(EXPANDED_H - 32.0)
+								.background(Color::hex("#141419"))
+								.border(1.0, Color::hex("#222228"))
+								.radius(14.0)
+								.clip(true),
 						)
-						.child(
-							Column::new()
-								.align(Align::Start)
-								.gap(4)
-								.style(Style::new().grow(1.0))
-								.child(Text::new(move || title.get()).style(Style::new().color(TEXT).font(text_bold(17.0))))
-								.child(Text::new(move || artist.get()).style(Style::new().color(TEXT_MUTED).font(text(12.0))))
-								.child(
-									Row::new().gap(6).align(Align::Start).child(
-										Text::new(move || {
-											if has_player.get() { "Now playing".to_string() } else { "No player".to_string() }
-										}).style(Style::new().color(TEXT_DIM).font(text(10.0)).line_height(0.85)),
-									),
-								),
+						.child_when(
+							move || art_path.get().is_some(),
+							move |_cx| {
+								let path = art_path.get().unwrap();
+								let side = (EXPANDED_H - 32.0) as u32;
+								Image::new(path)
+									.fit(Fit::Cover)
+									.width(side)
+									.height(side)
+							},
+						)
+						.child_when(
+							move || art_path.get().is_none(),
+							move |_cx| {
+								Text::glyph("\u{f001}").style(Style::new().font(icon(48.0)).line_height(0.85).color(ACCENT))
+							},
 						),
 				)
 				.child(
-					Row::new()
-						.gap(24)
+					// Middle section: title, album, app, sliders, transport, volume.
+					Column::new()
 						.align(Align::Center)
-						.justify(Justify::Center)
-						.style(Style::new().height(40.0))
+						.gap(10)
+						.style(
+							Style::new()
+								.grow(1.0)
+								.height(EXPANDED_H - 32.0)
+								.padding(8, 0),
+						)
+					.child(
+						Text::new(move || title.get())
+							.elide(Elide::End)
+							.style(Style::new().color(TEXT).font(text_bold(18.0)).width(content_w).text_align(TextAlign::Center)),
+					)
 						.child(
-							Button::new(Text::glyph("\u{f048}").style(Style::new().font(icon(15.0)).line_height(0.85).color(TEXT)))
-								.style(Style::new().width(40.0).height(40.0).radius(20.0).background(SURFACE_LITE).border(1.0, RIM_LIGHT))
-								.cursor(CursorShape::Pointer)
-								.on_click(previous),
+							Text::new(move || artist.get())
+								.elide(Elide::End)
+								.style(Style::new().color(TEXT_MUTED).font(text(13.0))),
 						)
 						.child(
-							Button::new(Text::new(move || {
-								if playing.get() { "\u{f04c}" } else { "\u{f04b}" }.to_string()
-							}).style(Style::new().font(icon(17.0)).line_height(0.85).color(TEXT)))
-								.style(move || {
-									let p = playing.get();
-									Style::new().width(46.0).height(46.0).radius(23.0).background(if p { ACCENT } else { SURFACE_LITE }).border(1.0, if p { ACCENT } else { RIM_LIGHT }).color(if p { Color::hex("#050505") } else { TEXT })
-								})
-								.cursor(CursorShape::Pointer)
-								.on_click(play_pause),
+							Row::new()
+								.gap(8)
+								.align(Align::Center)
+								.style(Style::new().height(22.0))
+								.child(
+									Text::new(move || identity.get())
+										.style(Style::new().color(TEXT_DIM).font(text(11.0))),
+								)
+								.child(
+									Text::new("\u{f017}")
+										.style(Style::new().font(icon(10.0)).color(ACCENT)),
+								)
+								.child(
+									Text::new(move || if playing.get() { "Playing".to_string() } else { "Paused".to_string() })
+										.style(Style::new().color(if playing.get() { ACCENT } else { TEXT_DIM }).font(text(10.0))),
+								),
+						)
+						.child(scrub_row)
+						.child(transport)
+						.child(volume_row),
+				)
+				.child(
+					// Right section: lyrics panel backed by lrclib, full height.
+					Column::new()
+						.align(Align::Center)
+						.gap(8)
+						.style(
+							Style::new()
+								.width(300.0)
+								.height(EXPANDED_H - 32.0)
+								.background(CARD_BG)
+								.border(1.0, CARD_BORDER)
+								.radius(14.0)
+								.padding(14, 14),
 						)
 						.child(
-							Button::new(Text::glyph("\u{f051}").style(Style::new().font(icon(15.0)).line_height(0.85).color(TEXT)))
-								.style(Style::new().width(40.0).height(40.0).radius(20.0).background(SURFACE_LITE).border(1.0, RIM_LIGHT))
-								.cursor(CursorShape::Pointer)
-								.on_click(next),
+							Text::new(move || lyrics_status.get())
+								.style(Style::new().color(TEXT_MUTED).font(text_bold(10.0))),
+						)
+						.child(
+							Text::new(move || lyrics.get())
+								.elide(Elide::End)
+								.style(Style::new().color(TEXT).font(text(12.0)).line_height(1.4)),
 						),
 				),
 		)
-}
+	}

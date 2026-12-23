@@ -10,12 +10,25 @@ use crabshell::prelude::*;
 pub const OBSIDIAN: Color = Color::hex("#0C0C0F");
 pub const SURFACE: Color = Color::hex("#141418");
 pub const SURFACE_LITE: Color = Color::hex("#1B1B20");
+pub const SURFACE_ELEVATED: Color = Color::hex("#1A1A1F");
+pub const CARD_BG: Color = Color::hex("#111115");
+pub const CARD_LIFT: Color = Color::hex("#141419");
+pub const CARD_BORDER: Color = Color::hex("#24242C");
+pub const CHIP_ACTIVE_BG: Color = Color::hex("#272438");
+pub const CHIP_ACTIVE_BORDER: Color = Color::hex("#6B5A8C");
+pub const INPUT_BG: Color = Color::hex("#151519");
+pub const INPUT_BORDER: Color = Color::hex("#26262C");
+pub const TRACK: Color = Color::hex("#242429");
+pub const BUTTON_BG: Color = Color::hex("#1D1D22");
+pub const BUTTON_BORDER: Color = Color::hex("#34343C");
+pub const TEXT_SECONDARY: Color = Color::hex("#A0A0A8");
 pub const RIM_LIGHT: Color = Color::hex("#3A3A42");
 pub const TEXT: Color = Color::hex("#F2F2F5");
 pub const TEXT_MUTED: Color = Color::hex("#A1A1AA");
 pub const TEXT_DIM: Color = Color::hex("#72727A");
 pub const ACCENT: Color = Color::hex("#A78BFA");
 pub const ACCENT_HOVER: Color = Color::hex("#B79CFF");
+pub const ACCENT_DEEP: Color = Color::hex("#8B5CF6");
 
 // Notch shape colors (NotchShape.qml)
 pub const NOTCH_FILL: Color = Color::hex("#050505");
@@ -24,7 +37,7 @@ pub const NOTCH_BORDER: Color = Color::hex("#3A3A42");
 // ---- Geometry ----
 pub const PILL_W: f32 = 290.0;
 pub const PILL_H: f32 = 38.0;
-pub const PEEK_W: f32 = 540.0;
+pub const PEEK_W: f32 = 495.0;
 pub const PEEK_H: f32 = 158.0;
 // Peek (state 1) body layout: media column | calendar column, with the
 // media title ellipsized so a long track title never runs into the calendar.
@@ -38,16 +51,22 @@ pub const RADIUS_COLLAPSED: f32 = 16.0;
 pub const RADIUS_BODY: f32 = 18.0;
 pub const FLARE: f32 = 12.0;
 
-// State 2 (expanded hub) geometry. `HUB_W`/`HUB_H` are the exact QML pixel
-// tokens for the expanded hub canvas; `STATE2_H` is kept as an alias.
-pub const HUB_W: f32 = 1280.0;
-pub const HEADER_H: f32 = 68.0;
-pub const HUB_BODY_H: f32 = 460.0;
+// State 2 (expanded hub) geometry. The hub matches the QML notch container:
+// 1040 wide x 295 body-tall (below the 90px expanded header), centered at top.
+// Tightened from QML's 295 to 267 so the card row fills the body with no dead
+// space at the bottom of the cards.
+pub const HUB_W: f32 = 1040.0;
+pub const HUB_BODY_H: f32 = 267.0;
+pub const HEADER_H: f32 = 90.0;
+pub const HEADER_H_COLLAPSED: f32 = 44.0;
 pub const HUB_H: f32 = HEADER_H + HUB_BODY_H;
 pub const STATE2_H: f32 = HUB_H;
+// Outer padding inside the tab body, applied to every tab card.
+pub const OUTER_PADDING: f32 = 12.0;
+
 // Backward-compatible aliases used by the header and tab modules.
 pub const EXPANDED_W: f32 = HUB_W;
-pub const EXPANDED_H: f32 = HUB_H;
+pub const EXPANDED_H: f32 = HUB_BODY_H;
 
 /// Extra room around the largest shape for its shadow, and the fixed window
 /// size (width is the full output; height leaves a bottom shadow margin).
@@ -63,7 +82,7 @@ pub const ICON_FONT: &str = "FontAwesome";
 pub const HOVER_GRACE_MS: u64 = 220;
 
 pub fn spring() -> Spring {
-	Spring::new(420.0, 0.78)
+	Spring::new(300.0, 1.05)
 }
 
 pub fn fade_in() -> Transition {

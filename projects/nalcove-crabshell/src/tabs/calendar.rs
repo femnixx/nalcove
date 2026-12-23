@@ -1,58 +1,647 @@
-//! Tab 5 — Calendar. Month header, weekday strip, and a centered "Nothing
-//! scheduled today" placeholder.
+//! Tab 5 — Calendar. Month grid, selected-day reminders, and a local/custom
+//! time picker. Ported from `CalendarTab.qml`.
 
 use crabshell::prelude::*;
 use crate::theme::*;
 
+const MONTHS: [&str; 12] = [
+	"January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+	"November", "December",
+];
+const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAY_NAMES: [&str; 7] = [
+	"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+];
+
+fn days_in_month(year: i32, month: u32) -> u32 {
+	match month {
+		1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+		4 | 6 | 9 | 11 => 30,
+		2 => {
+			let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+			if leap { 29 } else { 28 }
+		}
+		_ => 30,
+	}
+}
+
+/// Sakamoto's algorithm; 0 = Sunday.
+fn weekday(year: i32, month: u32, day: u32) -> u32 {
+	const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+	let y = if month < 3 { year - 1 } else { year };
+	(y + y / 4 - y / 100 + y / 400 + T[(month - 1) as usize] + day as i32).rem_euclid(7) as u32
+}
+
+fn pad2(v: u32) -> String {
+	format!("{v:02}")
+}
+
+fn date_key(year: i32, month: u32, day: u32) -> String {
+	format!("{year}-{}-{}", pad2(month + 1), pad2(day))
+}
+
+#[derive(Clone, PartialEq)]
+struct Reminder {
+	id: u64,
+	date: String,
+	title: String,
+	time: String,
+}
+
+#[derive(Clone, PartialEq)]
+struct Cell {
+	key: String,
+	day: u32,
+	in_month: bool,
+	is_today: bool,
+	events: usize,
+}
+
+
+fn events_path() -> String {
+  format!("{}/.local/share/glossy-notch-events.json", std::env::var("HOME").unwrap_or_else(|_| ".".to_string()))
+}
+
+fn persist_reminders(date: &str, reminders: &[Reminder]) {
+  let path = events_path();
+  let mut map: serde_json::Value = std::fs::read_to_string(&path)
+    .ok()
+    .and_then(|d| serde_json::from_str(&d).ok())
+    .unwrap_or_else(|| serde_json::json!({}));
+  let arr: Vec<serde_json::Value> = reminders.iter().filter(|r| r.date == date)
+    .map(|r| serde_json::json!({"id": r.id.to_string(), "title": r.title, "time": r.time}))
+    .collect();
+  map[date] = serde_json::Value::Array(arr);
+  let _ = std::fs::write(path, serde_json::to_string_pretty(&map).unwrap_or_default());
+}
+
+fn load_reminders() -> Vec<Reminder> {
+	let path = events_path();
+	let data = match std::fs::read_to_string(&path) {
+		Ok(d) => d,
+		Err(_) => return Vec::new(),
+	};
+	let map: serde_json::Value = match serde_json::from_str(&data) {
+		Ok(v) => v,
+		Err(_) => return Vec::new(),
+	};
+	let mut out: Vec<Reminder> = Vec::new();
+	if let Some(obj) = map.as_object() {
+		for (date, arr) in obj {
+			if let Some(items) = arr.as_array() {
+				for v in items {
+					let id = v.get("id")
+						.and_then(|i| i.as_str())
+						.and_then(|s| s.parse::<u64>().ok())
+						.or_else(|| v.get("id").and_then(|i| i.as_u64()))
+						.unwrap_or(0);
+					out.push(Reminder {
+						id,
+						date: date.clone(),
+						title: v.get("title").and_then(|t| t.as_str()).unwrap_or("").to_string(),
+						time: v.get("time").and_then(|t| t.as_str()).unwrap_or("").to_string(),
+					});
+				}
+			}
+		}
+	}
+	out
+}
+
+fn effective_time(
+	clock: impl Fn() -> crabshell::jiff::Zoned,
+	use24: impl Fn() -> bool + Copy,
+	selected: impl Fn() -> bool + Copy,
+	hour: impl Fn() -> i32 + Copy,
+	minute: impl Fn() -> i32 + Copy,
+) -> String {
+	let fmt = |h: i32, m: i32| {
+		if use24() {
+			format!("{:02}:{:02}", h.rem_euclid(24), m.rem_euclid(60))
+		} else {
+			let h12 = match h % 12 {
+				0 => 12,
+				x => x,
+			};
+			let ampm = if h < 12 { "AM" } else { "PM" };
+			format!("{}:{:02} {}", h12, m.rem_euclid(60), ampm)
+		}
+	};
+	if selected() {
+		fmt(hour(), minute())
+	} else {
+		let z = clock();
+		let h: i32 = z.strftime("%H").to_string().parse::<i32>().unwrap_or(0);
+		let m: i32 = z.strftime("%M").to_string().parse::<i32>().unwrap_or(0);
+		fmt(h, m)
+	}
+}
+
+fn submit_reminder(
+	reminders: Signal<Vec<Reminder>>,
+	next_id: Signal<u64>,
+	selected: Signal<String>,
+	clock: impl Fn() -> crabshell::jiff::Zoned + Copy,
+	use24: Signal<bool>,
+	time_selected: Signal<bool>,
+	picked_hour: Signal<i32>,
+	picked_minute: Signal<i32>,
+	title: &str,
+) {
+	let title = title.trim();
+	if title.is_empty() {
+		return;
+	}
+	let id = next_id.get();
+	next_id.set(id + 1);
+	let time = effective_time(
+		clock,
+		move || use24.get(),
+		move || time_selected.get(),
+		move || picked_hour.get(),
+		move || picked_minute.get(),
+	);
+	reminders.update(|v| v.push(Reminder {
+		id,
+		date: selected.get(),
+		title: title.to_string(),
+		time,
+	}));
+	let sel = selected.get();
+	let all = reminders.get();
+	persist_reminders(&sel, &all);
+}
+
+fn step_button(
+	glyph: &'static str,
+	signal: Signal<i32>,
+	delta: i32,
+	max: i32,
+) -> Button {
+	Button::new(Text::new(glyph).style(Style::new().font(icon(10.0)).color(TEXT_MUTED)))
+		.style(Style::new().width(22.0).height(28.0).radius(6.0).background(Color::hex("#1C1C24")))
+		.cursor(CursorShape::Pointer)
+		.on_click(move |_| {
+			let v = signal.get();
+			let nv = if delta > 0 { (v + delta).rem_euclid(max) } else { (v + max - 1).rem_euclid(max) };
+			signal.set(nv);
+		})
+}
+
+fn time_popup(
+	use24: Signal<bool>,
+	time_selected: Signal<bool>,
+	picked_hour: Signal<i32>,
+	picked_minute: Signal<i32>,
+) -> PopupWindow {
+	PopupWindow::new()
+		.style(Style::new().background(Color::hex("#131318")).border(1.0, ACCENT).radius(14.0))
+		.child(
+			Column::new()
+				.padding(10, 10)
+				.gap(8)
+				.style(Style::new().width(226.0))
+				.child(
+					Row::new()
+						.gap(4)
+						.align(Align::Center)
+						.child(
+							Button::new(Text::new("24H").style(Style::new().color(if use24.get() { Color::hex("#050505") } else { TEXT_MUTED }).font(text_bold(10.0)).text_align(TextAlign::Center)))
+								.style(Style::new().width(48.0).height(22.0).radius(6.0).background(if use24.get() { ACCENT } else { Color::hex("#1C1C24") }))
+								.on_click(move |_| use24.set(true)),
+						)
+						.child(
+							Button::new(Text::new("AM/PM").style(Style::new().color(if use24.get() { TEXT_MUTED } else { Color::hex("#050505") }).font(text_bold(10.0)).text_align(TextAlign::Center)))
+								.style(Style::new().width(56.0).height(22.0).radius(6.0).background(if use24.get() { Color::hex("#1C1C24") } else { ACCENT }))
+								.on_click(move |_| use24.set(false)),
+						)
+						.child(Spacer::new().style(Style::new().grow(1.0)))
+						.child(
+							Button::new(Text::new("Local").style(Style::new().color(Color::hex("#F87171")).font(text_bold(10.0)).text_align(TextAlign::Center)))
+								.style(Style::new().background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
+								.on_click(move |_| time_selected.set(false)),
+						),
+				)
+				.child(
+					Row::new()
+						.gap(4)
+						.align(Align::Center)
+						.child(step_button("\u{f06d}", picked_hour, -1, 24))
+						.child(
+							Text::new(move || {
+								if use24.get() {
+									format!("{:02}", picked_hour.get())
+								} else {
+									let h = picked_hour.get() % 12;
+									format!("{}", if h == 0 { 12 } else { h })
+								}
+							})
+							.style(Style::new().color(TEXT).font(text_bold(15.0)).width(34.0).text_align(TextAlign::Center)),
+						)
+						.child(step_button("\u{f067}", picked_hour, 1, 24))
+						.child(Text::new(":").style(Style::new().width(12.0).color(ACCENT).font(text_bold(16.0))))
+						.child(step_button("\u{f06d}", picked_minute, -1, 60))
+						.child(
+							Text::new(move || format!("{:02}", picked_minute.get()))
+								.style(Style::new().color(TEXT).font(text_bold(15.0)).width(34.0).text_align(TextAlign::Center)),
+						)
+						.child(step_button("\u{f067}", picked_minute, 1, 60)),
+				)
+				.child(
+					Button::new(Text::new("Set Time").style(Style::new().color(Color::hex("#050505")).font(text_bold(11.0)).text_align(TextAlign::Center)))
+						.style(Style::new().width(206.0).height(26.0).radius(8.0).background(ACCENT))
+						.on_click(move |_| time_selected.set(true)),
+				),
+		)
+}
+
 pub fn calendar_tab(cx: &Cx) -> Stack {
 	let clock = cx.clock(Precision::Minute);
-	let month = cx.memo(move || clock.with(|c| c.strftime("%B %Y").to_string()));
-	let today_num = clock.with(|c| c.strftime("%d").to_string().parse().unwrap_or(22));
-	let names = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+	let today = cx.memo(move || {
+		let z = clock.get();
+		(
+			z.strftime("%Y").to_string().parse::<i32>().unwrap_or(2026),
+			z.strftime("%m").to_string().parse::<u32>().unwrap_or(12) - 1,
+			z.strftime("%d").to_string().parse::<u32>().unwrap_or(22),
+			z.strftime("%Y-%m-%d").to_string(),
+		)
+	});
+
+	let view_year = cx.signal(today.get().0);
+	let view_month = cx.signal(today.get().1);
+	let selected = cx.signal(today.get().3.clone());
+	let loaded_reminders = load_reminders();
+	let max_id = loaded_reminders.iter().map(|r| r.id).max().unwrap_or(0);
+	let reminders = cx.signal(loaded_reminders);
+	let next_id = cx.signal(max_id + 1);
+	let time_selected = cx.signal(false);
+	let use24 = cx.signal(true);
+	let picked_hour = cx.signal(11);
+	let picked_minute = cx.signal(52);
+	let reminder_input = cx.signal(String::new());
+
+	let month_label = cx.memo(move || format!("{} {}", MONTHS[view_month.get() as usize], view_year.get()));
+
+	let selected_label = cx.memo(move || {
+		let sel = selected.get();
+		let parts: Vec<&str> = sel.split('-').collect();
+		if parts.len() != 3 {
+			return sel;
+		}
+		let y: i32 = parts[0].parse().unwrap_or(2026);
+		let m: u32 = parts[1].parse().unwrap_or(12) - 1;
+		let d: u32 = parts[2].parse().unwrap_or(1);
+		format!(
+			"{} {} {}",
+			WEEKDAY_NAMES[weekday(y, m + 1, d) as usize],
+			d,
+			MONTHS[m as usize]
+		)
+	});
+
+	let today_label = cx.memo(move || {
+		let z = clock.get();
+		let d = z.strftime("%d").to_string().parse::<u32>().unwrap_or(1);
+		let m = z.strftime("%m").to_string().parse::<u32>().unwrap_or(1) - 1;
+		let y = z.strftime("%Y").to_string().parse::<i32>().unwrap_or(2026);
+		format!(
+			"{}, {}/{} {}",
+			WEEKDAY_NAMES[weekday(y, m + 1, d) as usize],
+			d,
+			m + 1,
+			y
+		)
+	});
+
+	let cells = cx.memo(move || {
+		let y = view_year.get();
+		let m = view_month.get();
+		let tkey = today.get().3;
+		let mut out = Vec::new();
+		let first = weekday(y, m + 1, 1) as usize;
+		let dim = days_in_month(y, m) as usize;
+		let prev_dim = if m == 0 { days_in_month(y - 1, 11) as usize } else { days_in_month(y, m - 1) as usize };
+		for i in 0..42usize {
+			let (cy, cm, cd, in_month) = if i < first {
+				let (mm, yy) = if m == 0 { (11, y - 1) } else { (m - 1, y) };
+				(yy, mm, (prev_dim - (first - i)) as u32, false)
+			} else if i < first + dim {
+				(y, m, (i - first + 1) as u32, true)
+			} else {
+				let (mm, yy) = if m == 11 { (0, y + 1) } else { (m + 1, y) };
+				(yy, mm, (i - (first + dim) + 1) as u32, false)
+			};
+			let key = date_key(cy, cm, cd);
+			let is_today = key == tkey;
+			let events = reminders.get().iter().filter(|r| r.date == key).count();
+			out.push(Cell { key, day: cd, in_month, is_today, events });
+		}
+		out
+	});
+
+	let selected_reminders = cx.memo(move || {
+		let key = selected.get();
+		let mut list: Vec<Reminder> = reminders
+			.get()
+			.iter()
+			.filter(|r| r.date == key)
+			.cloned()
+			.collect();
+		list.sort_by(|a, b| b.id.cmp(&a.id));
+		list
+	});
+
+	let nav = move |delta: i32| {
+		let y = view_year.get();
+		let m = view_month.get();
+		let (ny, nm) = if delta < 0 {
+			if m == 0 { (y - 1, 11) } else { (y, m - 1) }
+		} else if m == 11 {
+			(y + 1, 0)
+		} else {
+			(y, m + 1)
+		};
+		view_year.set(ny);
+		view_month.set(nm);
+	};
+
+	let left = Column::new()
+		.padding(12, 12)
+		.gap(6)
+		.style(
+			Style::new()
+				.width(330.0)
+				.height(EXPANDED_H - 22.0)
+				.background(CARD_BG)
+				.border(1.0, CARD_BORDER)
+				.radius(18.0)
+				.clip(true),
+		)
+		.child(Text::new(move || today_label.get()).style(Style::new().color(TEXT_MUTED).font(text(10.0))))
+		.child(
+			Row::new()
+				.gap(4)
+				.align(Align::Center)
+				.style(Style::new().height(26.0))
+				.child(
+					Button::new(Text::new("\u{f053}").style(Style::new().font(icon(11.0)).color(TEXT_MUTED)))
+						.style(Style::new().width(24.0).height(24.0).radius(7.0).background(Color::hex("#1A1A1F")).border(1.0, CARD_BORDER))
+						.cursor(CursorShape::Pointer)
+						.on_click(move |_| nav(-1)),
+				)
+				.child(
+					Text::new(move || month_label.get())
+						.style(Style::new().color(TEXT).font(text_bold(14.0)).text_align(TextAlign::Center)),
+				)
+				.child(
+					Button::new(Text::new("\u{f054}").style(Style::new().font(icon(11.0)).color(TEXT_MUTED)))
+						.style(Style::new().width(24.0).height(24.0).radius(7.0).background(Color::hex("#1A1A1F")).border(1.0, CARD_BORDER))
+						.cursor(CursorShape::Pointer)
+						.on_click(move |_| nav(1)),
+				),
+		)
+		.child(
+			Grid::new()
+				.columns(7)
+				.column_gap(4)
+				.row_gap(3)
+				.style(Style::new().height(16.0))
+				.children_keyed(
+					move || WEEKDAYS.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+					|n| n.clone(),
+					move |_cx, name| {
+						let name = name.get();
+						Button::new(Text::new(name).style(Style::new().color(TEXT_MUTED).font(text(10.0)).text_align(TextAlign::Center)))
+							.style(Style::new().width(39.0).height(16.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)).radius(4.0))
+					},
+				),
+		)
+		.child(
+			Grid::new()
+				.columns(7)
+				.column_gap(4)
+				.row_gap(3)
+				.style(Style::new().height(255.0))
+				.children_keyed(
+					move || cells.get(),
+					|c| c.key.clone(),
+					move |_cx, cell| {
+						let cell = cell.get();
+						let cell_key = cell.key.clone();
+						let cell_key_text = cell_key.clone();
+						let is_today = cell.is_today;
+						let in_month = cell.in_month;
+						let _border = if cell.is_today { ACCENT } else { Color::rgba(0, 0, 0, 0) };
+						Button::new(
+							Column::new()
+								.align(Align::Center)
+								.gap(1)
+								.child(
+									Text::new(cell.day.to_string())
+										.style(move || Style::new().color(if selected.get() == cell_key_text { Color::hex("#050505") } else if in_month { TEXT } else { TEXT_DIM }).font(if selected.get() == cell_key_text || is_today { text_bold(11.0) } else { text(11.0) })),
+								)
+								.child(
+									Column::new()
+										.gap(2)
+										.justify(Justify::Center)
+										.style(Style::new().height(5.0))
+										.children_keyed(
+											move || (0..cell.events.min(3)).collect::<Vec<usize>>(),
+											|n| *n,
+											move |_cx, _i| {
+												let _i = _i.get();
+												Column::new().style(
+													Style::new()
+														.width(4.0)
+														.height(4.0)
+														.radius(2.0)
+														.background(ACCENT),
+												)
+											},
+										),
+								),
+						)
+						 .style(move || {
+						let is_sel = selected.get() == cell_key;
+						let bg = if is_sel && is_today { ACCENT } else if is_sel { Color::hex("#FFFFFF") } else if is_today { CHIP_ACTIVE_BG } else { Color::rgba(0, 0, 0, 0) };
+						let border = if is_today && !is_sel { ACCENT } else { Color::rgba(0, 0, 0, 0) };
+						Style::new().width(39.0).height(28.0).radius(8.0).background(bg).border(1.0, border)
+					})
+						.cursor(CursorShape::Pointer)
+						.on_click(move |_| selected.set(cell.key.clone()))
+					},
+				),
+		);
+
+	let right = Column::new()
+		.padding(16, 16)
+		.gap(12)
+		.style(
+			Style::new()
+				.width(EXPANDED_W - 330.0 - 12.0 - 32.0)
+				.height(EXPANDED_H - 22.0)
+				.background(CARD_BG)
+				.border(1.0, CARD_BORDER)
+				.radius(18.0)
+				.clip(true),
+		)
+		.child(
+			Row::new()
+				.gap(8)
+				.align(Align::Center)
+				.style(Style::new().height(24.0))
+				.child(Text::new(move || selected_label.get()).style(Style::new().color(TEXT).font(text_bold(16.0))))
+		)
+		.child(
+			Row::new()
+				.gap(8)
+				.align(Align::Center)
+				.style(Style::new().height(38.0))
+				.child(
+					TextInput::new(reminder_input.clone())
+						.placeholder("Add a reminder and press Enter...")
+						.style(
+							Style::new()
+								.grow(1.0)
+								.height(38.0)
+								.background(INPUT_BG)
+								.border(1.0, INPUT_BORDER)
+								.radius(10.0)
+								.color(TEXT)
+								.font(text(12.0)),
+						)
+						.on_accept(move |_cx, text| {
+							submit_reminder(
+								reminders,
+								next_id,
+								selected,
+								|| clock.get(),
+								use24,
+								time_selected,
+								picked_hour,
+								picked_minute,
+								text,
+							);
+							reminder_input.set(String::new());
+						}),
+				)
+				.child(
+					Button::new(
+						Row::new()
+							.gap(4)
+							.align(Align::Center)
+							.justify(Justify::Center)
+							.child(Text::new("\u{f017}").style(Style::new().font(icon(11.0)).color(if time_selected.get() { ACCENT } else { TEXT_MUTED })))
+							.child(Text::new(move || effective_time(|| clock.get(), move || use24.get(), move || time_selected.get(), move || picked_hour.get(), move || picked_minute.get())).style(Style::new().color(if time_selected.get() { ACCENT } else { TEXT_MUTED }).font(text(11.0)))),
+				)
+					.style(move || {
+						Style::new()
+							.background(if time_selected.get() { CHIP_ACTIVE_BG } else { INPUT_BG })
+							.border(1.0, if time_selected.get() { ACCENT } else { INPUT_BORDER })
+							.radius(10.0)
+							.padding(0, 10)
+							.height(38.0)
+					})
+					.cursor(CursorShape::Pointer)
+					.on_click(move |cx| {
+						if !time_selected.get() {
+							let z = clock.get();
+							picked_hour.set(z.strftime("%H").to_string().parse::<i32>().unwrap_or(11));
+							picked_minute.set(z.strftime("%M").to_string().parse::<i32>().unwrap_or(0));
+							time_selected.set(true);
+						}
+						cx.open_popup(move |_cx| time_popup(use24, time_selected, picked_hour, picked_minute));
+					}),
+				)
+				.child(
+					Button::new(Text::new("\u{f067}").style(Style::new().font(icon(13.0)).color(Color::hex("#050505")).text_align(TextAlign::Center)))
+						.style(Style::new().width(38.0).height(38.0).radius(10.0).background(ACCENT))
+						.cursor(CursorShape::Pointer)
+						.on_click(move |_| {
+							let text = reminder_input.get();
+							submit_reminder(
+								reminders,
+								next_id,
+								selected,
+								|| clock.get(),
+								use24,
+								time_selected,
+								picked_hour,
+								picked_minute,
+								&text,
+							);
+							reminder_input.set(String::new());
+						}),
+				)
+	)
+		.child(
+			Row::new()
+				.gap(8)
+				.align(Align::Center)
+				.justify(Justify::Center)
+				.style(Style::new().grow(1.0))
+				.visible(move || selected_reminders.get().is_empty())
+				.child(
+					Text::new(move || {
+						if selected_reminders.get().is_empty() {
+							format!("No reminders for {}", selected_label.get())
+						} else {
+							String::new()
+						}
+					})
+					.style(Style::new().color(TEXT_DIM).font(text(12.0))),
+				),
+		)
+		.child(
+			ScrollView::new(
+				Column::new()
+				.gap(8)
+				.style(Style::new().grow(1.0))
+				.children_keyed(
+					move || selected_reminders.get(),
+					|r| r.id,
+					move |_cx, rem| {
+						let rem = rem.get();
+						let reminders = reminders;
+						let id = rem.id;
+						Row::new()
+							.gap(10)
+							.align(Align::Center)
+							.style(Style::new().height(44.0).padding(0, 12).background(CARD_LIFT).border(1.0, Color::hex("#22222A")).radius(11.0))
+							.child(Column::new().style(Style::new().width(6.0).height(6.0).radius(3.0).background(ACCENT)))
+							.child(
+								Column::new()
+									.style(Style::new().grow(1.0))
+									.child(Text::new(rem.title.clone()).elide(Elide::End).style(Style::new().color(TEXT).font(text_bold(12.0)))),
+							)
+							.child(
+								Row::new()
+									.gap(4)
+									.align(Align::Center)
+									.style(Style::new().height(22.0).padding(0, 7).background(CHIP_ACTIVE_BG).radius(6.0))
+									.child(Text::new(rem.time.clone()).style(Style::new().color(ACCENT).font(text_bold(10.0)))),
+							)
+							.child(
+								Button::new(Text::new("\u{f00d}").style(Style::new().font(icon(11.0)).color(TEXT_DIM).text_align(TextAlign::Center)))
+									.style(Style::new().width(24.0).height(24.0).radius(7.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
+									.cursor(CursorShape::Pointer)
+					.on_click(move |_| { reminders.update(|v| v.retain(|r| r.id != id)); let sel = selected.get_untracked(); let all = reminders.get(); persist_reminders(&sel, &all); })
+			)
+		},
+				),
+			)
+			.style(Style::new().grow(1.0))
+			.visible(move || !selected_reminders.get().is_empty()),
+		);
 
 	Stack::new()
 		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 		.child(
-			Column::new()
-				.padding(22, 32)
-				.gap(16)
-				.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
-				.child(
-					Row::new()
-						.gap(8)
-						.align(Align::Center)
-						.style(Style::new().height(26.0))
-						.child(Text::new("Calendar").style(Style::new().color(TEXT).font(text_bold(14.0))))
-						.child(Spacer::new().style(Style::new().grow(1.0)))
-						.child(Text::new(move || month.get()).style(Style::new().color(TEXT_MUTED).font(text(12.0)))),
-				)
-				.child(
-					Row::new()
-						.gap(6)
-						.align(Align::Center)
-						.justify(Justify::Center)
-						.style(Style::new().height(24.0))
-						.children_keyed(
-							move || names.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
-							|n| n.clone(),
-							move |_cx, name| {
-								let name = name.get();
-								let active = name == "MON";
-								Column::new()
-									.align(Align::Center)
-									.gap(2)
-									.child(Text::new(name).style(Style::new().color(if active { ACCENT } else { TEXT_MUTED }).font(text(9.0)).line_height(0.85)))
-									.child(Text::new("1").style(Style::new().color(if active { Color::hex("#050505") } else { TEXT_MUTED }).font(text_bold(11.0)).line_height(0.85)))
-							},
-						),
-				)
-				.child(
-					Column::new()
-						.align(Align::Center)
-						.gap(4)
-						.style(Style::new().grow(1.0))
-						.child(Text::new("Nothing scheduled today").style(Style::new().color(TEXT).font(text_bold(13.0))))
-						.child(Text::new(move || format!("{} · {}", month.get(), today_num)).style(Style::new().color(TEXT_MUTED).font(text(11.0)))),
-				),
+			Row::new()
+				.gap(12)
+				.align(Align::Start)
+				.style(Style::new().height(EXPANDED_H).padding(8, 16))
+				.child(left)
+				.child(right),
 		)
 }

@@ -2,8 +2,56 @@
 //! (media left, calendar right), pinned via the lock/pin button. A subset of
 //! `PeekPill.qml`. No gear/settings tile here.
 
+use serde_json::Value;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::PathBuf;
+
 use crabshell::prelude::*;
+use crate::shelf_store::*;
 use crate::theme::*;
+
+thread_local! {
+    static REMINDER_CACHE: RefCell<HashMap<String, Vec<(String, String, String)>>> =
+        RefCell::new(HashMap::new());
+}
+
+fn home() -> String {
+	std::env::var("HOME").unwrap_or_else(|_| ".".to_string())
+}
+
+fn calendar_events_path() -> String {
+	format!("{}/.local/share/glossy-notch-events.json", home())
+}
+
+/// Read reminders for today from the same JSON file the QML shell writes:
+/// `~/.local/share/glossy-notch-events.json` — a map of `yyyy-MM-dd` → array
+/// of `{id, title, time?}` objects. Cached by date key so we don't block the
+/// UI thread re-reading the file every minute (the clock memo fires each
+/// minute, but the date only changes at midnight).
+fn read_today_reminders(date_key: &str) -> Vec<(String, String, String)> {
+    let path = calendar_events_path();
+    let data = match std::fs::read_to_string(&path) {
+        Ok(d) => d,
+        Err(_) => return Vec::new(),
+    };
+    let map: Value = match serde_json::from_str(&data) {
+        Ok(v) => v,
+        Err(_) => return Vec::new(),
+    };
+    let arr = match map.get(date_key).and_then(|v| v.as_array()) {
+        Some(a) => a,
+        None => return Vec::new(),
+    };
+    arr.iter()
+        .filter_map(|v| {
+            let id = v.get("id")?.as_str()?.to_string();
+            let title = v.get("title")?.as_str()?.to_string();
+            let time = v.get("time").and_then(|t| t.as_str()).unwrap_or("").to_string();
+            Some((id, title, time))
+        })
+        .collect()
+}
 
 pub fn peek(
 	cx: &Cx,
@@ -12,19 +60,15 @@ pub fn peek(
 ) -> Stack {
 	let clock = cx.clock(Precision::Minute);
 	let peek_mode = cx.signal("Nook".to_string());
+	let tray_refresh = cx.signal(0u32);
 
 	let date = move || clock.with(|c| c.strftime("%a %-d").to_string());
 
-	let nook_on = move || peek_mode.get() == "Nook";
-	// Pin / lock toggle: keeps the peek open (suppresses hover-leave collapse,
-	// handled in notch.rs) and highlights the button. Strictly a notch-pin —
-	// no Wayland session lock / ext-session-lock API anywhere.
+	let _nook_on = move || peek_mode.get() == "Nook";
 	let toggle_pin = move || {
 		pinned.update(|v| *v = !*v);
 	};
 
-	// MPRIS media state: track title/artist when something plays, else the
-	// "Nothing Playing" placeholder.
 	let mpris = cx.mpris();
 	let players = mpris.players();
 	let active_player = cx.memo(move || {
@@ -40,6 +84,9 @@ pub fn peek(
 			p.as_ref()
 				.map_or(false, |p| p.status == PlaybackStatus::Playing || !p.title.is_empty())
 		})
+	});
+	let playing = cx.memo(move || {
+		active_player.with(|p| p.as_ref().map_or(false, |p| p.status == PlaybackStatus::Playing))
 	});
 	let track_title = cx.memo(move || {
 		active_player.with(|p| p.as_ref().map_or_else(|| "Nothing Playing".into(), |p| p.title.clone()))
@@ -57,7 +104,44 @@ pub fn peek(
 		})
 	});
 
+	let play_pause = {
+		let mpris = mpris.clone();
+		move |_cx: &Cx| {
+			active_player.with(|p| {
+				if let Some(p) = p.as_ref() {
+					mpris.play_pause(&p.id);
+				}
+			});
+		}
+	};
+	let previous = {
+		let mpris = mpris.clone();
+		move |_cx: &Cx| {
+			active_player.with(|p| {
+				if let Some(p) = p.as_ref() {
+					mpris.previous(&p.id);
+				}
+			});
+		}
+	};
+	let next = {
+		let mpris = mpris.clone();
+		move |_cx: &Cx| {
+			active_player.with(|p| {
+				if let Some(p) = p.as_ref() {
+					mpris.next(&p.id);
+				}
+			});
+		}
+	};
+
 	let expand_catcher = expand.clone();
+
+	// Today's reminders, read from the QML shell's events file.
+	let today_reminders = cx.memo(move || {
+		let date_key = clock.with(|c| c.strftime("%Y-%m-%d").to_string());
+		read_today_reminders(&date_key)
+	});
 
 	Stack::new()
 		.style(Style::new().width(PEEK_W).height(PEEK_H))
@@ -74,46 +158,70 @@ pub fn peek(
 		)
 		.child(
 			Column::new()
-				.padding(10, 18)
-				.style(Style::new().width(PEEK_W).height(PEEK_H))
+				.style(
+					Style::new()
+						.width(PEEK_W)
+						.height(PEEK_H)
+						.padding(10, 10),
+				)
 				.child(
 					// Top Header Row: Nook/Tray pills left; pin + expand right.
 					Row::new()
-						.gap(10)
+						.gap(14)
 						.align(Align::Start)
 						.style(
 							Style::new()
-								.width(PEEK_W - 36.0)
+								.width(PEEK_W - 20.0)
 								.height(26.0),
 						)
-						.child(mode_pill(cx, "Nook", "\u{f015}", peek_mode.clone()))
-						.child(mode_pill(cx, "Tray", "\u{f07c}", peek_mode.clone()))
-						.child(Spacer::new())
+						.child(mode_pill(cx, "Nook", "\u{f015}", peek_mode.clone(), None))
+						.child(mode_pill(cx, "Tray", "\u{f07c}", peek_mode.clone(), Some(tray_refresh.clone())))
+						.child(Spacer::new().style(Style::new().grow(1.0)))
 						.child(pin_button(cx, pinned, toggle_pin))
 						.child(expand_button(cx, expand)),
 				)
 				.child(
-					// Main Body: 2 columns — media | calendar (gear removed).
+					// Nook body: media + calendar side by side
 					Row::new()
-						.visible(move || nook_on())
-						.gap(16)
-						.justify(Justify::Start)
-						.align(Align::Start)
+						.visible(move || peek_mode.get() == "Nook")
+						.gap(24)
+						.justify(Justify::Center)
+						.align(Align::Center)
 						.style(
 							Style::new()
-								.width(PEEK_W - 36.0)
+								.width(PEEK_W - 20.0)
 								.height(PEEK_H - 46.0)
 								.grow(1.0),
 						)
-						.child(media_column(cx, has_media, track_title, track_artist))
-						.child(calendar_column(date)),
+						.child(media_column(
+							cx,
+							has_media,
+							playing,
+							track_title,
+							track_artist,
+							play_pause,
+							previous,
+							next,
+						))
+						.child(calendar_column(date, today_reminders)),
+				)
+				.child(
+					// Tray body: full-width drop-zone card
+					tray_column(cx, tray_refresh).visible(move || peek_mode.get() == "Tray"),
 				),
 		)
 }
 
 /// One Nook / Tray mode chip.
-fn mode_pill(_cx: &Cx, label: &'static str, glyph: &'static str, mode: Signal<String>) -> Button {
+fn mode_pill(
+	_cx: &Cx,
+	label: &'static str,
+	glyph: &'static str,
+	mode: Signal<String>,
+	on_activate: Option<Signal<u32>>,
+) -> Button {
 	let active = move || mode.get() == label;
+	let on_activate = on_activate.map(|r| r.clone());
 	Button::new(
 		Row::new()
 			.gap(5)
@@ -126,15 +234,19 @@ fn mode_pill(_cx: &Cx, label: &'static str, glyph: &'static str, mode: Signal<St
 	.style(move || {
 		let on = active();
 		Style::new()
+			.width(72.0)
 			.height(24.0)
 			.radius(12.0)
-			.background(if on { Color::hex("#1E1E22") } else { SURFACE_LITE })
-			.color(if on { TEXT } else { TEXT_MUTED })
+			.background(if on { ACCENT } else { SURFACE_LITE })
+			.color(if on { Color::hex("#050505") } else { TEXT_MUTED })
 			.font(Font::new(UI_FONT, 11.0).weight(if on { 700 } else { 400 }))
 	})
 	.cursor(CursorShape::Pointer)
 	.on_click(move |_| {
 		mode.set(label.to_string());
+		if let Some(r) = on_activate {
+			r.update(|t| *t += 1);
+		}
 	})
 }
 
@@ -151,14 +263,14 @@ fn text_style(active: bool) -> Style {
 fn pin_button(_cx: &Cx, pinned: Signal<bool>, toggle_pin: impl Fn() + 'static) -> Button {
 	Button::new(
 		Text::new("\u{f023}")
-			.style(Style::new().font(icon(9.0)).line_height(0.85).color(TEXT_DIM)),
+			.style(Style::new().font(icon(11.0)).line_height(0.85).color(TEXT_DIM)),
 	)
 	.style(move || {
 		let on = pinned.get();
 		Style::new()
-			.width(22.0)
-			.height(22.0)
-			.radius(11.0)
+			.width(28.0)
+			.height(28.0)
+			.radius(14.0)
 			.background(if on { ACCENT } else { SURFACE_LITE })
 			.border(1.0, if on { ACCENT } else { RIM_LIGHT })
 			.color(if on { Color::hex("#050505") } else { TEXT_DIM })
@@ -172,13 +284,26 @@ fn pin_button(_cx: &Cx, pinned: Signal<bool>, toggle_pin: impl Fn() + 'static) -
 /// Expand button: opens the full notch (state 2).
 fn expand_button(_cx: &Cx, expand: impl Fn(&Cx) + 'static) -> Button {
 	Button::new(
-		Text::new("\u{f065}").style(Style::new().font(icon(9.0)).line_height(0.85).color(TEXT_DIM)),
+		Text::new("\u{f065}").style(Style::new().font(icon(11.0)).line_height(0.85).color(TEXT_DIM)),
 	)
-	.style(Style::new().width(22.0).height(22.0).radius(11.0).border(1.0, RIM_LIGHT))
+	.style(Style::new().width(28.0).height(28.0).radius(14.0).border(1.0, RIM_LIGHT))
 	.cursor(CursorShape::Pointer)
 	.on_click(move |cx| {
 		expand(cx);
 	})
+}
+
+/// One transport control. Borderless icon buttons so pointer hit-testing
+/// stops at the control and never reaches the background click-to-expand
+/// catcher behind it.
+fn transport_button(
+	glyph: &'static str,
+	on_click: impl Fn(&Cx) + 'static + Clone,
+) -> Button {
+	Button::new(Text::new(glyph).style(Style::new().font(icon(13.0)).line_height(0.85).color(TEXT)))
+		.style(Style::new().width(24.0).height(24.0).radius(0.0))
+		.cursor(CursorShape::Pointer)
+		.on_click(move |cx| on_click(cx))
 }
 
 /// Left column (Media): album art + title/artist + transport controls. Shows
@@ -188,43 +313,79 @@ fn expand_button(_cx: &Cx, expand: impl Fn(&Cx) + 'static) -> Button {
 fn media_column(
 	_cx: &Cx,
 	has_media: Memo<bool>,
+	playing: Memo<bool>,
 	title: Memo<String>,
 	artist: Memo<String>,
+	play_pause: impl Fn(&Cx) + 'static + Clone,
+	previous: impl Fn(&Cx) + 'static + Clone,
+	next: impl Fn(&Cx) + 'static + Clone,
 ) -> Column {
-	let art = Column::new()
-		.align(Align::Center)
-		.justify(Justify::Center)
-		.style(
-			Style::new()
-				.width(82.0)
-				.height(82.0)
-				.background(Color::hex("#151519"))
-				.border(1.0, RIM_LIGHT)
-				.radius(13.0)
-				.align_self(Align::Start)
-				.justify_self(Align::Center),
+	let art = Stack::new()
+		.style(Style::new().width(82.0).height(82.0))
+		.child(
+			Column::new()
+				.align(Align::Center)
+				.justify(Justify::Center)
+				.style(
+					Style::new()
+						.width(82.0)
+						.height(82.0)
+						.background(Color::hex("#151519"))
+						.border(1.0, RIM_LIGHT)
+						.radius(13.0),
+				)
+				.child(
+					Text::glyph("\u{f001}")
+						.style(Style::new().font(icon(24.0)).line_height(0.85).color(ACCENT)),
+				),
 		)
-		.child(Text::glyph("\u{f001}")
-			.style(Style::new().font(icon(24.0)).line_height(0.85).color(ACCENT)));
+		.child(
+			// Small purple app badge at bottom-right corner of the cover art.
+			Column::new()
+				.style(
+					Style::new()
+						.left(56.0)
+						.top(56.0)
+						.width(22.0)
+						.height(22.0)
+						.radius(6.0)
+						.background(ACCENT)
+						.border(2.0, Color::hex("#050505")),
+				)
+				.child(
+					Text::glyph("\u{f001}")
+						.style(Style::new().font(icon(9.0)).line_height(0.85).color(Color::hex("#050505"))),
+				),
+		);
+
+	let play = Button::new(
+		Text::new(move || {
+			if playing.get() {
+				"\u{f04c}".to_string()
+			} else {
+				"\u{f04b}".to_string()
+			}
+		})
+		.style(Style::new().font(icon(13.0)).line_height(0.85).color(TEXT)),
+	)
+	.style(Style::new().width(24.0).height(24.0).radius(0.0))
+	.cursor(CursorShape::Pointer)
+	.on_click(move |cx| play_pause(cx));
 
 	let controls = Row::new()
 		.gap(22)
 		.align(Align::Center)
 		.justify(Justify::Center)
-		.style(Style::new().width(110.0).height(24.0))
-		.child(control_glyph("\u{f048}")) // previous
-		.child(control_glyph("\u{f04b}")) // play
-		.child(control_glyph("\u{f051}")) // next
+		.style(Style::new().height(24.0))
+		.child(transport_button("\u{f048}", previous))
+		.child(play)
+		.child(transport_button("\u{f051}", next))
 		.visible(move || has_media.get());
 
 	Column::new()
 		.align(Align::Start)
 		.gap(2)
-		.style(
-			Style::new()
-				.width(PEEK_MEDIA_W)
-				.height(86.0),
-		)
+		.style(Style::new().width(PEEK_MEDIA_W).height(86.0))
 		.child(
 			Row::new()
 				.gap(12)
@@ -253,49 +414,279 @@ fn media_column(
 		)
 }
 
-/// A single transport-control glyph (non-functional until MPRIS is wired).
-fn control_glyph(glyph: &'static str) -> Text {
-	Text::new(glyph).style(
-		Style::new()
-			.font(icon(13.0))
-			.line_height(0.85)
-			.color(TEXT_DIM),
+/// Right column (Tray): drag-scrollable recent shelf preview showing staged
+/// files from the shared shelf manifest. Cards show a thumbnail/file icon,
+/// elided name and size. Clicking the × removes only the shelf reference —
+/// never the real file on disk. Dropping files stages their path references.
+fn tray_column(cx: &Cx, tray_refresh: Signal<u32>) -> Button {
+	let refresh = cx.signal(0u32);
+
+	let items = cx.memo(move || {
+		let _ = refresh.get();
+		let _ = tray_refresh.get();
+		load_shelf_items()
+	});
+
+	let refresh_tray = move || {
+		refresh.update(|t| *t += 1);
+	};
+
+	let add_dropped = {
+		let refresh_tray = refresh_tray.clone();
+		move |_cx: &Cx, content: DragContent| {
+			if let DragContent::Uris(uris) = content {
+				add_shelf_uris(uris);
+				refresh_tray();
+			}
+		}
+	};
+
+	const CHIP_W: f32 = 76.0;
+
+	let chips = move || {
+		let current = items.get();
+		if current.is_empty() {
+			return None;
+		}
+		Some(
+			ListView::new(
+				move || items.get(),
+				|item| item.path.clone(),
+				move |_cx, item| {
+					let item = item.get();
+					let path_thumb = item.path.clone();
+					let path_btn_rm = item.path.clone();
+					let path_btn_open = item.path.clone();
+					let path_drag = item.path.clone();
+					let is_img = item.is_image;
+					let is_zip = item.is_zip;
+
+					let thumb = Column::new()
+						.align(Align::Center)
+						.justify(Justify::Center)
+						.style(
+							Style::new()
+								.width(42.0)
+								.height(42.0)
+								.radius(9.0)
+								.background(Color::hex("#101014"))
+								.border(1.0, RIM_LIGHT)
+								.clip(true),
+						)
+						.child_when(
+							move || is_img,
+							move |_cx| {
+								Image::new(PathBuf::from(path_thumb.clone()))
+									.fit(Fit::Cover)
+									.style(Style::new().width(42.0).height(42.0))
+							},
+						)
+						.child_when(
+							move || !is_img,
+							move |_cx| {
+								Text::glyph(if is_zip { "\u{f187}" } else { "\u{f016}" })
+									.style(Style::new().font(icon(18.0)).color(ACCENT))
+							},
+						);
+
+					let remove = Button::new(
+						Text::new("\u{f00d}")
+							.style(Style::new().font(icon(8.0)).color(Color::hex("#F87171"))),
+					)
+					.style(
+						Style::new()
+							.width(16.0)
+							.height(16.0)
+							.radius(8.0)
+							.background(Color::hex("#2E151B"))
+							.border(1.0, Color::hex("#F87171")),
+					)
+					.cursor(CursorShape::Pointer)
+					.on_click(move |_cx| {
+						// Only removes the reference from the shelf — never deletes the real file
+						remove_shelf_path(&path_btn_rm);
+						refresh_tray();
+					});
+
+					let chip = Column::new()
+						.align(Align::Center)
+						.gap(5)
+						.child(thumb)
+						.child(
+							Text::new(item.name.clone())
+								.elide(Elide::Middle)
+								.style(
+									Style::new()
+										.width(64.0)
+										.color(TEXT)
+										.font(text(10.0))
+										.line_height(0.85),
+								),
+						)
+						.child(
+							Text::new(item.size.clone())
+								.style(Style::new().color(TEXT_MUTED).font(text(9.0))),
+						);
+
+					Button::new(
+						Stack::new()
+							.style(Style::new().width(CHIP_W))
+							.child(chip)
+							.child(
+								Column::new()
+									.align(Align::End)
+									.justify(Justify::Start)
+									.child(remove),
+							),
+					)
+					.style(
+						Style::new()
+							.padding(0, 0)
+							.background(Color::rgba(0, 0, 0, 0))
+							.border(0.0, Color::rgba(0, 0, 0, 0)),
+					)
+					.cursor(CursorShape::Pointer)
+					.drag_content(Some(DragContent::Uris(vec![path_drag])))
+					.on_click(move |_cx| {
+						let _ = std::process::Command::new("xdg-open")
+							.arg(path_btn_open.clone())
+							.spawn();
+					})
+				},
+			)
+			.row_height(CHIP_W as u32)
+			.horizontal(true)
+			.style(Style::new().grow(1.0)),
+		)
+	};
+
+	Button::new(
+		Column::new()
+			.style(
+				Style::new()
+					.width(PEEK_W - 20.0)
+					.height(PEEK_H - 46.0)
+					.padding(10, 14)
+					.background(Color::hex("#0C0C0F"))
+					.border(1.0, Color::hex("#2A2A32"))
+					.radius(14.0)
+					.clip(true),
+			)
+			.child_when(
+				move || items.get().is_empty(),
+				move |_cx| {
+					Column::new()
+						.align(Align::Center)
+						.justify(Justify::Center)
+						.style(Style::new().grow(1.0))
+						.child(
+							Row::new()
+								.align(Align::Center)
+								.justify(Justify::Center)
+								.gap(10)
+								.child(
+									Text::glyph("\u{f07b}")
+										.style(Style::new().font(icon(16.0)).color(Color::hex("#A78BFA"))),
+								)
+								.child(
+									Text::new("Drop files here to stage in Tray")
+										.style(Style::new().color(Color::hex("#A1A1AA")).font(text(12.0))),
+								),
+						)
+				},
+			)
+			.child_when(
+				move || !items.get().is_empty(),
+				move |_| {
+					Column::new()
+						.style(Style::new().grow(1.0))
+						.gap(8)
+						.child(
+							Text::new("Drop files here to stage in Tray")
+								.style(Style::new().color(TEXT_MUTED).font(text(12.0))),
+						)
+						.child(chips().unwrap())
+				},
+			),
 	)
+	.style(Style::new().padding(0, 0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
+	.cursor(CursorShape::Pointer)
+	.on_drop_content(add_dropped)
 }
 
-/// Center column (Calendar): bold month beside a 5-day week strip, with a
-/// subtle "Nothing for today" line centered underneath.
-fn calendar_column(date: impl Fn() -> String + 'static) -> Column {
+/// Center column (Calendar): bold month beside a 5-day week strip, with
+/// today's reminders listed beneath Dec.
+fn calendar_column(
+	date: impl Fn() -> String + 'static,
+	reminders: Memo<Vec<(String, String, String)>>,
+) -> Column {
 	let week = week_days(date);
 
 	Column::new()
-		.align(Align::Center)
-		.justify(Justify::Center)
-		.gap(10)
-		.style(
-			Style::new()
-				.width(202.0)
-				.height(86.0),
-		)
+		.align(Align::Start)
+		.gap(14)
+		.style(Style::new().width(202.0).height(86.0).padding_top(0))
 		.child(
 			Row::new()
 				.gap(8)
-				.align(Align::Center)
-				.justify(Justify::Center)
+				.align(Align::Start)
+				.justify(Justify::Start)
 				.style(Style::new().height(30.0))
 				.child(Text::new("Dec").style(Style::new().color(TEXT).font(text_bold(18.0))))
 				.child(week_strip(week)),
 		)
 		.child(
-			Row::new()
-				.align(Align::Center)
-				.justify(Justify::Center)
-				.style(Style::new().height(20.0))
-				.child(
-					Text::new("Nothing for today").style(
-						Style::new().color(TEXT_DIM).font(text(10.0)).line_height(0.85),
+			ScrollView::new(
+				Column::new()
+					.align(Align::Start)
+					.justify(Justify::Start)
+					.style(Style::new().height(62.0).padding_top(2))
+					.child_when(
+						move || !reminders.get().is_empty(),
+					move |_cx| {
+						Column::new()
+							.gap(6)
+							.children_keyed(
+								move || reminders.get(),
+								|r| r.0.clone(),
+								move |_cx, r| {
+									let list = reminders.get();
+									let idx = list.iter().position(|x| x.0 == r.get().0).unwrap_or(0);
+									let r = r.get();
+									let shown = idx < 2;
+									let preview = idx == 2;
+									Row::new()
+										.gap(8)
+										.align(Align::Center)
+										.justify(Justify::SpaceBetween)
+										.style(Style::new().width(202.0).height(26.0).padding(0, 10).opacity(if shown { 1.0 } else if preview { 0.5 } else { 0.0 }).background(Color::hex("#141419")).border(1.0, Color::hex("#24242C")).radius(10.0))
+										.child(
+											Row::new()
+												.gap(6)
+												.align(Align::Center)
+												.child(Text::glyph("\u{f111}").style(Style::new().font(icon(7.0)).line_height(0.85).color(Color::hex("#A78BFA"))))
+												.child(Text::new(r.1.clone()).style(Style::new().color(TEXT).font(text_bold(10.0)))),
+										)
+										.child(Text::new(r.2.clone()).style(Style::new().color(Color::hex("#A78BFA")).font(text_bold(10.0))))
+								},
+							)
+					},
+					)
+					.child_when(
+						move || reminders.get().is_empty(),
+						move |_cx| {
+							Column::new()
+								.align(Align::Center)
+								.justify(Justify::Center)
+								.style(Style::new().height(60.0))
+								.child(
+									Text::new("Nothing for today").style(
+										Style::new().color(TEXT_DIM).font(text(10.0)).line_height(0.85),
+									),
+								)
+						},
 					),
-				),
+			).style(Style::new().height(62.0)),
 		)
 }
 
@@ -304,19 +695,37 @@ fn calendar_column(date: impl Fn() -> String + 'static) -> Column {
 fn week_days(date: impl Fn() -> String + 'static) -> Vec<(String, String, bool)> {
 	let today = date();
 	let now_day: u32 = today.split_whitespace().last().and_then(|s| s.parse().ok()).unwrap_or(22);
-	let names = ["MON", "TUE", "WED", "THU", "FRI"];
+	let names = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+	let weekday = today_weekday_index(&today);
 	let mut out = Vec::new();
-	for (i, name) in names.iter().enumerate() {
-		let num = now_day as i32 - 2 + i as i32;
-		out.push((name.to_string(), num.to_string(), num == now_day as i32));
+	for offset in -2..=2i32 {
+		let d = now_day as i32 + offset;
+		let idx = (weekday as i32 + offset).rem_euclid(7) as usize;
+		out.push((names[idx].to_string(), d.to_string(), d == now_day as i32));
 	}
 	out
 }
 
+/// Weekday index of today (0 = Sunday) parsed from the clock date string's
+/// "%a" abbreviation, e.g. "Tue 22". Falls back to Tuesday.
+fn today_weekday_index(today: &str) -> usize {
+	let abbr: &str = today.split_whitespace().next().unwrap_or("Tue");
+	match abbr {
+		"Sun" => 0,
+		"Mon" => 1,
+		"Tue" => 2,
+		"Wed" => 3,
+		"Thu" => 4,
+		"Fri" => 5,
+		_ => 6,
+	}
+}
+
 /// 5-day horizontal week strip: day name above, number below, active day
-/// highlighted in accent blue.
+/// highlighted in accent blue. Only the active day shows its weekday name
+/// above the number; inactive days show only the number.
 fn week_strip(week: Vec<(String, String, bool)>) -> Row {
-	let mut row = Row::new().gap(6).align(Align::Center).justify(Justify::Center);
+	let mut row = Row::new().gap(3).align(Align::Start).justify(Justify::Start);
 	for (name, num, active) in week {
 		row = row.child(
 			Column::new()
@@ -324,11 +733,13 @@ fn week_strip(week: Vec<(String, String, bool)>) -> Row {
 				.gap(2)
 				.style(Style::new().width(28.0).height(30.0))
 				.child(
-					Text::new(name).style(
+					// Weekday name only for the active day.
+					Text::new(if active { name.clone() } else { "".to_string() }).style(
 						Style::new()
-							.color(if active { Color::hex("#050505") } else { TEXT_MUTED })
-							.font(Font::new(UI_FONT, 7.0).weight(if active { 700 } else { 400 }))
-							.line_height(0.85),
+							.color(Color::hex("#050505"))
+							.font(Font::new(UI_FONT, 7.0).weight(700))
+							.line_height(0.85)
+							.padding(2, 4),
 					),
 				)
 				.child(
