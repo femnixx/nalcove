@@ -228,8 +228,8 @@ pub fn audio_tab(cx: &Cx) -> Column {
 				move |m| {
 					out_muted.set(m);
 				},
-				"\u{f028}",
-				"\u{f026}",
+				ICON_SPEAKER,
+				ICON_SPEAKER_MUTED,
 				ACCENT,
 				Color::hex("#4A4A55"),
 			))
@@ -249,8 +249,8 @@ pub fn audio_tab(cx: &Cx) -> Column {
 				move |m| {
 					in_muted.set(m);
 				},
-				"\u{f130}",
-				"\u{f026}",
+				ICON_MICROPHONE,
+				ICON_MICROPHONE_MUTED,
 				Color::hex("#60A5FA"),
 				Color::hex("#4A4A55"),
 			))
@@ -496,8 +496,8 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											move |m| {
 												stream_muted.set(if m { 1.0 } else { 0.0 });
 											},
-											"\u{f028}",
-											"\u{f026}",
+											ICON_SPEAKER,
+											ICON_SPEAKER_MUTED,
 											ACCENT,
 											Color::hex("#4A4A55"),
 										))
@@ -515,8 +515,8 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											move |m| {
 												stream_in_muted.set(m);
 											},
-											"\u{f130}",
-											"\u{f026}",
+											ICON_MICROPHONE,
+											ICON_MICROPHONE_MUTED,
 											Color::hex("#60A5FA"),
 											Color::hex("#4A4A55"),
 										))
@@ -643,8 +643,8 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											move |m| {
 												stream_muted.set(if m { 1.0 } else { 0.0 });
 											},
-											"\u{f028}",
-											"\u{f026}",
+											ICON_SPEAKER,
+											ICON_SPEAKER_MUTED,
 											ACCENT,
 											Color::hex("#4A4A55"),
 										))
@@ -662,8 +662,8 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											move |m| {
 												stream_in_muted.set(m);
 											},
-											"\u{f130}",
-											"\u{f026}",
+											ICON_MICROPHONE,
+											ICON_MICROPHONE_MUTED,
 											Color::hex("#60A5FA"),
 											Color::hex("#4A4A55"),
 										))
@@ -750,8 +750,8 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											move |m| {
 												group_out_muted.set(m);
 											},
-											"\u{f028}",
-											"\u{f026}",
+											ICON_SPEAKER,
+											ICON_SPEAKER_MUTED,
 											ACCENT,
 											Color::hex("#4A4A55"),
 										))
@@ -785,8 +785,8 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											move |m| {
 												group_in_muted.set(m);
 											},
-											"\u{f130}",
-											"\u{f026}",
+											ICON_MICROPHONE,
+											ICON_MICROPHONE_MUTED,
 											Color::hex("#60A5FA"),
 											Color::hex("#4A4A55"),
 										))

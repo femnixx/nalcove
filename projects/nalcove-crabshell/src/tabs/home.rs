@@ -181,7 +181,7 @@ pub fn home_tab(
 		.style(Style::new().width(200.0).height(20.0))
 	.child(
 		Button::new(
-			Text::new(move || if out_muted.get() { "\u{f026}".to_string() } else { "\u{f028}".to_string() })
+			Text::new(move || if out_muted.get() { ICON_SPEAKER_MUTED.to_string() } else { ICON_SPEAKER.to_string() })
 				.style(move || Style::new().font(icon(11.0)).color(if out_muted.get() { Color::hex("#F87171") } else { TEXT_MUTED })),
 		)
 		.style(Style::new().width(14.0).height(20.0).radius(4.0))
@@ -200,7 +200,7 @@ pub fn home_tab(
 		.style(Style::new().width(200.0).height(20.0))
 	.child(
 		Button::new(
-			Text::new(move || if mic_muted.get() { "\u{f131}".to_string() } else { "\u{f130}".to_string() })
+			Text::new(move || if mic_muted.get() { ICON_MICROPHONE_MUTED.to_string() } else { ICON_MICROPHONE.to_string() })
 				.style(move || Style::new().font(icon(11.0)).color(if mic_muted.get() { Color::hex("#F87171") } else { TEXT_MUTED })),
 		)
 		.style(Style::new().width(14.0).height(20.0).radius(4.0))

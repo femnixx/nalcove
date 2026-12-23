@@ -29,6 +29,11 @@ pub const TEXT_DIM: Color = Color::hex("#72727A");
 pub const ACCENT: Color = Color::hex("#A78BFA");
 pub const ACCENT_HOVER: Color = Color::hex("#B79CFF");
 pub const ACCENT_DEEP: Color = Color::hex("#8B5CF6");
+// Font Awesome glyph names used by mute toggles.
+pub const ICON_SPEAKER: &str = "\u{f028}";
+pub const ICON_SPEAKER_MUTED: &str = "\u{f026}";
+pub const ICON_MICROPHONE: &str = "\u{f130}";
+pub const ICON_MICROPHONE_MUTED: &str = "\u{f131}";
 
 // Notch shape colors (NotchShape.qml)
 pub const NOTCH_FILL: Color = Color::hex("#050505");
