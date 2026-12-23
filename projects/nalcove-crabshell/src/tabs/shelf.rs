@@ -322,7 +322,7 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 	// card holds a reference to the file where it lives — dragging it offers
 	// that path, and clicking opens it (or selects it in zip mode). Nothing
 	// is copied or deleted.
-	let card_factory = {
+	let make_card_factory = move || {
 		let selected = selected;
 		let zip_mode = zip_mode;
 		let items = items;
@@ -401,72 +401,112 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 		}
 	};
 
-	let add_dropped = {
+	let add_dropped_empty = {
 		let items = items;
 		move |_cx: &Cx, content: DragContent| {
+			eprintln!("[shelf drop] {:?}", content);
 			match content {
 				DragContent::Uris(uris) => {
 					items.set(add_shelf_uris(uris));
+				}
+				DragContent::Text(text) => {
+					items.set(add_shelf_uris(vec![text]));
 				}
 				_ => {}
 			}
 		}
 	};
 
-	let empty = Button::new(
-		Column::new()
-			.align(Align::Center)
-			.justify(Justify::Center)
-			.gap(6)
-			.style(Style::new().grow(1.0).background(Color::hex("#0E0E11")).border(1.0, Color::hex("#1F1F24")).radius(16.0))
-			.child(Text::new("\u{f07c}").style(Style::new().font(icon(18.0)).color(ACCENT)))
-			.child(Text::new("Drop files here, click + Add to open Files, or Capture a screenshot").style(Style::new().color(TEXT_MUTED).font(text(12.0)))),
-	)
-	.style(Style::new().padding(0, 0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)).grow(1.0))
-	.cursor(CursorShape::Pointer)
-	.on_drop_content(add_dropped);
+	let add_dropped_files = {
+		let items = items;
+		move |_cx: &Cx, content: DragContent| {
+			eprintln!("[shelf drop] {:?}", content);
+			match content {
+				DragContent::Uris(uris) => {
+					items.set(add_shelf_uris(uris));
+				}
+				DragContent::Text(text) => {
+					items.set(add_shelf_uris(vec![text]));
+				}
+				_ => {}
+			}
+		}
+	};
+
+	let files_container = Column::new()
+		.style(Style::new().width(EXPANDED_W - 64.0).grow(1.0))
+		.child(
+			Column::new()
+				.style(
+					Style::new()
+						.width(EXPANDED_W - 64.0)
+						.grow(1.0)
+						.padding(12, 12)
+						.background(Color::hex("#0E0E11"))
+						.border(1.0, Color::hex("#1F1F24"))
+						.radius(16.0),
+				)
+				.child(
+					Button::new(
+						Column::new()
+							.align(Align::Center)
+							.justify(Justify::Center)
+							.gap(6)
+							.style(Style::new().width(EXPANDED_W - 88.0).grow(1.0))
+							.child(Text::new("\u{f07c}").style(Style::new().font(icon(18.0)).color(ACCENT)))
+							.child(
+								Text::new("Drop files here, click + Add to open Files, or Capture a screenshot")
+									.style(Style::new().color(TEXT_MUTED).font(text(12.0))),
+							),
+					)
+					.style(Style::new().padding(0, 0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)).grow(1.0).width(EXPANDED_W - 88.0))
+					.cursor(CursorShape::Default)
+					.on_drop_content(add_dropped_empty),
+				)
+				.visible(move || items.get().is_empty()),
+		)
+		.child(
+			Column::new()
+				.style(
+					Style::new()
+						.width(EXPANDED_W - 64.0)
+						.grow(1.0)
+						.padding(12, 12)
+						.background(Color::hex("#0E0E11"))
+						.border(1.0, Color::hex("#1F1F24"))
+						.radius(16.0),
+				)
+				.child(
+					Button::new(
+						ScrollView::new(
+							Row::new()
+								.gap(10)
+								.align(Align::Start)
+								.justify(Justify::Start)
+								.wrap(true)
+								.children_keyed(
+									move || items.get(),
+									|item: &ShelfItem| item.path.clone(),
+									make_card_factory(),
+								),
+						)
+						.style(Style::new().width(EXPANDED_W - 88.0).grow(1.0)),
+					)
+					.style(Style::new().padding(0, 0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)).grow(1.0).width(EXPANDED_W - 88.0))
+					.cursor(CursorShape::Default)
+					.on_drop_content(add_dropped_files),
+				)
+				.visible(move || !items.get().is_empty()),
+		);
+
 	Stack::new()
 		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 		.child(
 			Column::new()
-				.padding(0, 32)
-				.gap(8)
-				.style(Style::new().width(EXPANDED_W).height(EXPANDED_H).grow(1.0))
+				.gap(10)
+				.style(Style::new().width(EXPANDED_W).height(EXPANDED_H).padding(8, 32).padding_bottom(14))
 				.child(toolbar)
 				.child_when(move || convert_open.get(), convert_dropdown)
-				.child(
-					Column::new()
-						.style(Style::new().grow(1.0))
-						.child(
-							Column::new()
-								.style(Style::new().grow(1.0))
-								.child(empty)
-								.visible(move || items.get().is_empty()),
-						)
-						.child(
-							Column::new()
-								.style(Style::new().grow(1.0))
-								.child(
-										Button::new(
-											ScrollView::new(
-												Row::new()
-													.gap(10)
-													.align(Align::Start)
-													.wrap(true)
-													.children_keyed(
-														move || items.get(),
-														|item: &ShelfItem| item.path.clone(),
-														card_factory,
-													),
-											)
-											.style(Style::new().grow(1.0).background(Color::hex("#0E0E11")).border(1.0, Color::hex("#1F1F24")).radius(16.0)),
-										)
-										.style(Style::new().padding(0, 0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)).grow(1.0))
-										.cursor(CursorShape::Default)
-										.on_drop_content(add_dropped),
-								)
-								.visible(move || !items.get().is_empty()),
-						),
-				),
+				.child(files_container),
 		)
 }

@@ -7,6 +7,37 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+/// Percent-decode a URI component (e.g. `%20` -> space). Invalid sequences
+/// are left as-is.
+fn percent_decode(s: &str) -> String {
+	let mut out = String::with_capacity(s.len());
+	let bytes = s.as_bytes();
+	let mut i = 0;
+	while i < bytes.len() {
+		if bytes[i] == b'%' && i + 2 < bytes.len() {
+			let hi = bytes[i + 1];
+			let lo = bytes[i + 2];
+			if let (Some(h), Some(l)) = (hex_byte(hi), hex_byte(lo)) {
+				out.push((h << 4 | l) as char);
+				i += 3;
+				continue;
+			}
+		}
+		out.push(bytes[i] as char);
+		i += 1;
+	}
+	out
+}
+
+fn hex_byte(b: u8) -> Option<u8> {
+	match b {
+		b'0'..=b'9' => Some(b - b'0'),
+		b'a'..=b'f' => Some(b - b'a' + 10),
+		b'A'..=b'F' => Some(b - b'A' + 10),
+		_ => None,
+	}
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct ShelfItem {
 	pub name: String,
@@ -61,29 +92,40 @@ fn save_shelf_items(items: &[ShelfItem]) {
 
 pub fn add_shelf_uris(uris: Vec<String>) -> Vec<ShelfItem> {
 	let mut list = load_shelf_items();
-	for uri in uris {
-		let raw_path = uri.strip_prefix("file://").unwrap_or(&uri).trim();
-		if raw_path.is_empty() || list.iter().any(|item| item.path == raw_path) {
-			continue;
-		}
-		if let Ok(metadata) = std::fs::metadata(raw_path) {
-			let name = Path::new(raw_path)
+	for raw in uris {
+		// Wayland file managers may send newline-separated URIs.
+		for line in raw.split(|c| c == '\n' || c == '\r') {
+			let line = line.trim();
+			if line.is_empty() || line.starts_with('#') {
+				continue;
+			}
+			let decoded = percent_decode(line.strip_prefix("file://").unwrap_or(line));
+			let path = decoded.trim();
+			if path.is_empty() || list.iter().any(|item| item.path == path) {
+				continue;
+			}
+			if !Path::new(path).exists() {
+				continue;
+			}
+			let name = Path::new(path)
 				.file_name()
 				.map(|n| n.to_string_lossy().to_string())
 				.unwrap_or_default();
 			if name.is_empty() || name.starts_with('.') {
 				continue;
 			}
-			let is_zip = name.to_lowercase().ends_with(".zip");
-			let is_image = is_image_path(raw_path);
-			let size = fmt_bytes(metadata.len());
-			list.push(ShelfItem {
-				name,
-				path: raw_path.to_string(),
-				is_zip,
-				is_image,
-				size,
-			});
+			if let Ok(metadata) = std::fs::metadata(path) {
+				let is_zip = name.to_lowercase().ends_with(".zip");
+				let is_image = is_image_path(path);
+				let size = fmt_bytes(metadata.len());
+				list.push(ShelfItem {
+					name,
+					path: path.to_string(),
+					is_zip,
+					is_image,
+					size,
+				});
+			}
 		}
 	}
 	save_shelf_items(&list);

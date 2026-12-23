@@ -1,48 +1,171 @@
-//! The collapsed pill (state 0): workspace badge, clock and date, with a
-//! media marquee + visualizer subset deferred to follow-up work.
+//! The collapsed pill (state 0): audio thumbnail, title, and visualizer
+//! while playing; date/time when idle.
+
+use std::time::Duration;
 
 use crabshell::prelude::*;
 use crate::theme::*;
 
-pub fn pill(cx: &Cx) -> Stack {
-	let clock = cx.clock(Precision::Minute);
+/// The album-art thumbnail is a square; one size for the frame and the image
+/// so the artwork can't be laid out at a different aspect.
+const THUMB: f32 = 32.0;
 
-	let time = move || clock.with(|c| c.strftime("%H:%M").to_string());
-	let date = move || clock.with(|c| c.strftime("%a %-d").to_string());
+/// After this many milliseconds without playback, the pill falls back to the
+/// date/time view.
+const IDLE_MS: u64 = 5_000;
+
+pub fn pill(cx: &Cx) -> Stack {
+	let mpris = cx.mpris();
+	let players = mpris.players();
+	let active_player = cx.memo(move || {
+		players.with(|list| {
+			list.iter()
+				.find(|p| p.status == PlaybackStatus::Playing)
+				.or_else(|| list.first())
+				.cloned()
+		})
+	});
+	let title = cx.memo(move || {
+		active_player.with(|p| {
+			p.as_ref().map_or_else(|| "Nothing Playing".to_string(), |p| p.title.clone())
+		})
+	});
+	let art_path = cx.memo(move || {
+		active_player.with(|p| {
+			p.as_ref().and_then(|p| {
+				let url = p.art_url.trim();
+				if url.is_empty() {
+					None
+				} else {
+					url.strip_prefix("file://").map(std::path::PathBuf::from)
+				}
+			})
+		})
+	});
+	let playing = cx.memo(move || {
+		active_player.with(|p| p.as_ref().is_some_and(|p| p.status == PlaybackStatus::Playing))
+	});
+	// Ticks a signal every frame while playing, so the bars below re-run
+	// their styles. A plain clock read here is not reactive and would freeze.
+	let time = cx.frames(move || playing.get());
+	let bar = move |phase: f32, amp: f32, freq: f32| {
+		let time = time;
+		let playing = playing;
+		Stack::new().style(move || {
+			let t = time.get().as_secs_f32();
+			let h = if playing.get() {
+				4.0 + amp * (t * freq + phase).sin().abs()
+			} else {
+				4.0
+			};
+			Style::new().width(4.0).height(h).radius(2.0).background(ACCENT)
+		})
+	};
+
+	// Idle behavior: keep the media view while playing; after IDLE_MS without
+	// playback, fall back to the date/time view.
+	let show_media = cx.signal(playing.get());
+	let idle = cx
+		.after(Duration::from_millis(IDLE_MS), move || {
+			show_media.set(false);
+		})
+		.stopped();
+	cx.effect(move || {
+		if playing.get() {
+			idle.stop();
+			show_media.set(true);
+		} else {
+			idle.restart();
+		}
+	});
+
+	// Clock (date/time) view for the idle state.
+	let clock = cx.clock(Precision::Minute);
+	let clock_time = move || clock.with(|c| c.strftime("%H:%M").to_string());
+	let clock_date = move || clock.with(|c| c.strftime("%a %-d").to_string());
+
+	let media = Row::new()
+		.gap(8)
+		.padding(2, 12)
+		.align(Align::Center)
+		.style(Style::new().width(PILL_W).height(PILL_H))
+		.child(
+			// Thumbnail
+			Stack::new()
+				.style(
+					Style::new()
+						.width(THUMB)
+						.height(THUMB)
+						.background(Color::hex("#141419"))
+						.border(1.0, RIM_LIGHT)
+						.radius(6.0)
+						.clip(true),
+				)
+				.child_when(
+					move || art_path.get().is_some(),
+					move |_cx| {
+						let path = art_path.get().unwrap();
+						Image::new(path)
+							.fit(Fit::Cover)
+							.width(THUMB as u32)
+							.height(THUMB as u32)
+					},
+				)
+				.child_when(
+					move || art_path.get().is_none(),
+					move |_cx| {
+						Column::new()
+							.align(Align::Center)
+							.justify(Justify::Center)
+							.child(
+								Text::glyph("\u{f001}")
+									.style(Style::new().font(icon(18.0)).line_height(0.85).color(ACCENT)),
+							)
+					},
+				),
+		)
+		.child(
+			Text::new(move || {
+				let t = title.get();
+				let a = active_player.with(|p| p.as_ref().map(|p| if p.artists.is_empty() { "Unknown Artist".to_string() } else { p.artists.join(", ") }).unwrap_or_default());
+				format!("{}  •  {}", t, a)
+			})
+				.elide(Elide::End)
+				.style(Style::new().color(TEXT).font(text_bold(12.0)).grow(1.0)),
+		)
+		.child(
+			// Visualizer
+			Row::new()
+				.gap(2)
+				.align(Align::Center)
+				.style(Style::new().width(40.0).height(22.0))
+				.child(bar(0.0, 14.0, 2.0))
+				.child(bar(1.3, 9.0, 2.3))
+				.child(bar(2.6, 16.0, 1.9))
+				.child(bar(3.9, 7.0, 2.1))
+				.child(bar(5.2, 12.0, 2.4))
+				.child(bar(6.5, 10.0, 2.0)),
+		)
+		.visible(move || show_media.get());
+
+	let clock_view = Row::new()
+		.gap(10)
+		.padding(4, 16)
+		.align(Align::Center)
+		.style(Style::new().width(PILL_W - 32.0).height(PILL_H - 8.0))
+		.child(Text::new(clock_time).style(
+			Style::new().color(TEXT).font(text_bold(13.0)),
+		))
+		.child(Spacer::new())
+		.child(
+			Text::new(clock_date).style(
+				Style::new().color(TEXT_MUTED).font(text(11.0)),
+			),
+		)
+		.visible(move || !show_media.get());
 
 	Stack::new()
 		.style(Style::new().width(PILL_W).height(PILL_H))
-		.child(
-			Row::new()
-				.gap(10)
-				.padding(4, 16)
-				.align(Align::Center)
-				.style(Style::new().width(PILL_W - 32.0).height(PILL_H - 8.0))
-				.child(
-					Row::new()
-						.align(Align::Center)
-						.justify(Justify::Center)
-						.style(
-							Style::new()
-								.background(Color::hex("#1A1A1E"))
-								.border(1.0, RIM_LIGHT)
-								.radius(10.0)
-								.width(22.0)
-								.height(20.0),
-						)
-						.child(
-							Text::new("1")
-								.style(Style::new().color(ACCENT).font(text_bold(11.0)).line_height(0.85)),
-						),
-				)
-				.child(Text::new(move || time()).style(
-					Style::new().color(TEXT).font(text_bold(13.0)),
-				))
-				.child(Spacer::new())
-				.child(
-					Text::new(move || date()).style(
-						Style::new().color(TEXT_MUTED).font(text(11.0)),
-					),
-				),
-		)
+		.child(media)
+		.child(clock_view)
 }

@@ -28,7 +28,9 @@ fn calendar_events_path() -> String {
 /// `~/.local/share/glossy-notch-events.json` — a map of `yyyy-MM-dd` → array
 /// of `{id, title, time?}` objects. Cached by date key so we don't block the
 /// UI thread re-reading the file every minute (the clock memo fires each
-/// minute, but the date only changes at midnight).
+/// minute, but the date only changes at midnight). Mirrors calendar.rs's
+/// `load_reminders` parsing so entries without an `id` field are kept
+/// instead of silently dropped.
 fn read_today_reminders(date_key: &str) -> Vec<(String, String, String)> {
     let path = calendar_events_path();
     let data = match std::fs::read_to_string(&path) {
@@ -43,14 +45,18 @@ fn read_today_reminders(date_key: &str) -> Vec<(String, String, String)> {
         Some(a) => a,
         None => return Vec::new(),
     };
-    arr.iter()
-        .filter_map(|v| {
-            let id = v.get("id")?.as_str()?.to_string();
-            let title = v.get("title")?.as_str()?.to_string();
-            let time = v.get("time").and_then(|t| t.as_str()).unwrap_or("").to_string();
-            Some((id, title, time))
-        })
-        .collect()
+    let mut out: Vec<(String, String, String)> = Vec::new();
+    for v in arr {
+        let id = v.get("id")
+            .and_then(|i| i.as_str())
+            .and_then(|s| s.parse::<u64>().ok())
+            .or_else(|| v.get("id").and_then(|i| i.as_u64()))
+            .unwrap_or(0);
+        let title = v.get("title").and_then(|t| t.as_str()).unwrap_or("").to_string();
+        let time = v.get("time").and_then(|t| t.as_str()).unwrap_or("").to_string();
+        out.push((id.to_string(), title, time));
+    }
+    out
 }
 
 pub fn peek(
@@ -77,6 +83,20 @@ pub fn peek(
 				.find(|p| p.status == PlaybackStatus::Playing)
 				.cloned()
 				.or_else(|| list.first().cloned())
+		})
+	});
+	let art_path = cx.memo(move || {
+		active_player.with(|p| {
+			p.as_ref().and_then(|p| {
+				let url = p.art_url.trim();
+				if url.is_empty() {
+					None
+				} else if let Some(path) = url.strip_prefix("file://") {
+					Some(std::path::PathBuf::from(path))
+				} else {
+					None
+				}
+			})
 		})
 	});
 	let has_media = cx.memo(move || {
@@ -153,7 +173,27 @@ pub fn peek(
 				.style(Style::new().width(PEEK_W).height(PEEK_H))
 				.cursor(CursorShape::Default)
 				.on_click(move |cx| {
-					expand_catcher(cx);
+					if peek_mode.get() != "Tray" {
+						expand_catcher(cx);
+					}
+				})
+				.on_drop_content(move |_cx, content| {
+					if peek_mode.get() == "Tray" {
+						match content {
+							DragContent::Uris(uris) => {
+								let _ = add_shelf_uris(uris);
+							}
+							DragContent::Text(text) => {
+								let lines: Vec<String> = text
+									.split(|c| c == '\n' || c == '\r')
+									.filter(|s| !s.is_empty())
+									.map(|s| s.to_string())
+									.collect();
+								let _ = add_shelf_uris(lines);
+							}
+							_ => {}
+						}
+					}
 				}),
 		)
 		.child(
@@ -190,7 +230,7 @@ pub fn peek(
 						.style(
 							Style::new()
 								.width(PEEK_W - 20.0)
-								.height(PEEK_H - 46.0)
+					.height(PEEK_H - 50.0)
 								.grow(1.0),
 						)
 						.child(media_column(
@@ -199,6 +239,7 @@ pub fn peek(
 							playing,
 							track_title,
 							track_artist,
+							art_path,
 							play_pause,
 							previous,
 							next,
@@ -316,27 +357,43 @@ fn media_column(
 	playing: Memo<bool>,
 	title: Memo<String>,
 	artist: Memo<String>,
+	art_path: Memo<Option<PathBuf>>,
 	play_pause: impl Fn(&Cx) + 'static + Clone,
 	previous: impl Fn(&Cx) + 'static + Clone,
 	next: impl Fn(&Cx) + 'static + Clone,
 ) -> Column {
+	let art_side = 82.0;
 	let art = Stack::new()
-		.style(Style::new().width(82.0).height(82.0))
+		.style(Style::new().width(art_side).height(art_side))
 		.child(
 			Column::new()
 				.align(Align::Center)
 				.justify(Justify::Center)
 				.style(
 					Style::new()
-						.width(82.0)
-						.height(82.0)
+						.width(art_side)
+						.height(art_side)
 						.background(Color::hex("#151519"))
 						.border(1.0, RIM_LIGHT)
-						.radius(13.0),
+						.radius(13.0)
+						.clip(true),
 				)
-				.child(
-					Text::glyph("\u{f001}")
-						.style(Style::new().font(icon(24.0)).line_height(0.85).color(ACCENT)),
+				.child_when(
+					move || art_path.get().is_some(),
+					move |_cx| {
+						let path = art_path.get().unwrap();
+						Image::new(path)
+							.fit(Fit::Cover)
+							.width(art_side as u32)
+							.height(art_side as u32)
+					},
+				)
+				.child_when(
+					move || art_path.get().is_none(),
+					move |_cx| {
+						Text::glyph("\u{f001}")
+							.style(Style::new().font(icon(24.0)).line_height(0.85).color(ACCENT))
+					},
 				),
 		)
 		.child(
@@ -418,7 +475,7 @@ fn media_column(
 /// files from the shared shelf manifest. Cards show a thumbnail/file icon,
 /// elided name and size. Clicking the × removes only the shelf reference —
 /// never the real file on disk. Dropping files stages their path references.
-fn tray_column(cx: &Cx, tray_refresh: Signal<u32>) -> Button {
+fn tray_column(cx: &Cx, tray_refresh: Signal<u32>) -> Column {
 	let refresh = cx.signal(0u32);
 
 	let items = cx.memo(move || {
@@ -426,20 +483,6 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>) -> Button {
 		let _ = tray_refresh.get();
 		load_shelf_items()
 	});
-
-	let refresh_tray = move || {
-		refresh.update(|t| *t += 1);
-	};
-
-	let add_dropped = {
-		let refresh_tray = refresh_tray.clone();
-		move |_cx: &Cx, content: DragContent| {
-			if let DragContent::Uris(uris) = content {
-				add_shelf_uris(uris);
-				refresh_tray();
-			}
-		}
-	};
 
 	const CHIP_W: f32 = 76.0;
 
@@ -505,7 +548,7 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>) -> Button {
 					.on_click(move |_cx| {
 						// Only removes the reference from the shelf — never deletes the real file
 						remove_shelf_path(&path_btn_rm);
-						refresh_tray();
+						tray_refresh.update(|t| *t += 1);
 					});
 
 					let chip = Column::new()
@@ -560,58 +603,54 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>) -> Button {
 		)
 	};
 
-	Button::new(
-		Column::new()
-			.style(
-				Style::new()
-					.width(PEEK_W - 20.0)
-					.height(PEEK_H - 46.0)
-					.padding(10, 14)
-					.background(Color::hex("#0C0C0F"))
-					.border(1.0, Color::hex("#2A2A32"))
-					.radius(14.0)
-					.clip(true),
-			)
-			.child_when(
-				move || items.get().is_empty(),
-				move |_cx| {
-					Column::new()
-						.align(Align::Center)
-						.justify(Justify::Center)
-						.style(Style::new().grow(1.0))
-						.child(
-							Row::new()
-								.align(Align::Center)
-								.justify(Justify::Center)
-								.gap(10)
-								.child(
-									Text::glyph("\u{f07b}")
-										.style(Style::new().font(icon(16.0)).color(Color::hex("#A78BFA"))),
-								)
-								.child(
-									Text::new("Drop files here to stage in Tray")
-										.style(Style::new().color(Color::hex("#A1A1AA")).font(text(12.0))),
-								),
-						)
-				},
-			)
-			.child_when(
-				move || !items.get().is_empty(),
-				move |_| {
-					Column::new()
-						.style(Style::new().grow(1.0))
-						.gap(8)
-						.child(
-							Text::new("Drop files here to stage in Tray")
-								.style(Style::new().color(TEXT_MUTED).font(text(12.0))),
-						)
-						.child(chips().unwrap())
-				},
-			),
-	)
-	.style(Style::new().padding(0, 0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
-	.cursor(CursorShape::Pointer)
-	.on_drop_content(add_dropped)
+	Column::new()
+		.style(
+			Style::new()
+				.width(PEEK_W - 20.0)
+				.height(PEEK_H - 46.0)
+				.padding(10, 14)
+				.padding_top(6)
+				.background(Color::hex("#0C0C0F"))
+				.border(1.0, Color::hex("#2A2A32"))
+				.radius(14.0)
+				.clip(true),
+		)
+		.child_when(
+			move || items.get().is_empty(),
+			move |_cx| {
+				Column::new()
+					.align(Align::Center)
+					.justify(Justify::Center)
+					.style(Style::new().grow(1.0))
+					.child(
+						Row::new()
+							.align(Align::Center)
+							.justify(Justify::Center)
+							.gap(10)
+							.child(
+								Text::glyph("\u{f07b}")
+									.style(Style::new().font(icon(16.0)).color(Color::hex("#A78BFA"))),
+							)
+							.child(
+								Text::new("Drop files here to stage in Tray")
+									.style(Style::new().color(Color::hex("#A1A1AA")).font(text(12.0))),
+							),
+					)
+			},
+		)
+		.child_when(
+			move || !items.get().is_empty(),
+			move |_| {
+				Column::new()
+					.style(Style::new().grow(1.0))
+					.gap(8)
+					.child(
+						Text::new("Drop files here to stage in Tray")
+							.style(Style::new().color(TEXT_MUTED).font(text(12.0))),
+					)
+					.child(chips().unwrap())
+			},
+		)
 }
 
 /// Center column (Calendar): bold month beside a 5-day week strip, with
@@ -638,7 +677,7 @@ fn calendar_column(
 		.child(
 			ScrollView::new(
 				Column::new()
-					.align(Align::Start)
+					.align(Align::Center)
 					.justify(Justify::Start)
 					.style(Style::new().height(62.0).padding_top(2))
 					.child_when(
@@ -648,18 +687,17 @@ fn calendar_column(
 							.gap(6)
 							.children_keyed(
 								move || reminders.get(),
-								|r| r.0.clone(),
+								|r| format!("{}-{}", r.0, r.1),
 								move |_cx, r| {
 									let list = reminders.get();
 									let idx = list.iter().position(|x| x.0 == r.get().0).unwrap_or(0);
 									let r = r.get();
-									let shown = idx < 2;
-									let preview = idx == 2;
+									let shown = idx < 3;
 									Row::new()
 										.gap(8)
 										.align(Align::Center)
 										.justify(Justify::SpaceBetween)
-										.style(Style::new().width(202.0).height(26.0).padding(0, 10).opacity(if shown { 1.0 } else if preview { 0.5 } else { 0.0 }).background(Color::hex("#141419")).border(1.0, Color::hex("#24242C")).radius(10.0))
+										.style(Style::new().width(202.0).height(26.0).padding(0, 10).opacity(if shown { 1.0 } else { 0.0 }).background(Color::hex("#141419")).border(1.0, Color::hex("#24242C")).radius(10.0))
 										.child(
 											Row::new()
 												.gap(6)

@@ -54,7 +54,10 @@ fn device_popup(
 						Button::new(Text::new(desc).elide(Elide::End).style(Style::new().color(TEXT).font(text(11.0))))
 							.style(Style::new().width(234.0).height(28.0).radius(7.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 							.cursor(CursorShape::Pointer)
-							.on_click(move |_| on_pick(name.clone()))
+							.on_click(move |cx| {
+							on_pick(name.clone());
+							cx.close_popup();
+						})
 					},
 				),
 		)
@@ -78,6 +81,31 @@ fn device_button(
 		.style(Style::new().height(38.0).padding(0, 10).background(Color::hex("#131317")).border(1.0, Color::hex("#222228")).radius(11.0))
 		.cursor(CursorShape::Pointer)
 		.on_click(move |cx| on_open(cx))
+}
+
+fn mute_btn(
+	muted: impl Fn() -> bool + Clone + 'static,
+	on_toggle: impl Fn(bool) + Clone + 'static,
+	unmuted_glyph: &'static str,
+	muted_glyph: &'static str,
+	unmuted_color: Color,
+	muted_color: Color,
+) -> Button {
+	let muted = muted.clone();
+	let on_toggle = on_toggle.clone();
+	let muted_text = muted.clone();
+	let muted_click = muted.clone();
+	let is_muted = muted_text();
+	Button::new(
+		Text::new(move || if muted_text() { muted_glyph.to_string() } else { unmuted_glyph.to_string() })
+			.style(Style::new().font(icon(10.0)).color(if is_muted { muted_color } else { unmuted_color })),
+	)
+	.style(Style::new().width(24.0).height(24.0).radius(6.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
+	.cursor(CursorShape::Pointer)
+	.on_click(move |_| {
+		let m = muted_click();
+		on_toggle(!m);
+	})
 }
 
 pub fn audio_tab(cx: &Cx) -> Column {
@@ -114,6 +142,33 @@ pub fn audio_tab(cx: &Cx) -> Column {
 	watch_change(cx, in_vol, move |v| {
 		if let Some(source) = in_name.with(|s| s.clone()) {
 			audio_in.set_source_volume(&source.name, v as u32);
+		}
+	});
+
+	let out_muted = cx.signal(false);
+	let in_muted = cx.signal(false);
+
+	cx.effect(move || {
+		out_muted.set(default_sink.with(|s| s.as_ref().map_or(false, |s| s.muted)));
+	});
+	cx.effect(move || {
+		in_muted.set(default_source.with(|s| s.as_ref().map_or(false, |s| s.muted)));
+	});
+
+	let audio_out_m = audio.clone();
+	let out_name_m = audio.default_sink();
+	cx.effect(move || {
+		let muted = out_muted.get();
+		if let Some(sink) = out_name_m.with(|s| s.clone()) {
+			audio_out_m.set_sink_mute(&sink.name, muted);
+		}
+	});
+	let audio_in_m = audio.clone();
+	let in_name_m = audio.default_source();
+	cx.effect(move || {
+		let muted = in_muted.get();
+		if let Some(source) = in_name_m.with(|s| s.clone()) {
+			audio_in_m.set_source_mute(&source.name, muted);
 		}
 	});
 
@@ -160,9 +215,16 @@ pub fn audio_tab(cx: &Cx) -> Column {
 			.gap(6)
 			.align(Align::Center)
 			.style(Style::new().height(20.0))
-			.child(
-				Text::new("\u{f028}").style(Style::new().font(icon(11.0)).color(TEXT_MUTED)),
-			)
+			.child(mute_btn(
+				move || out_muted.get(),
+				move |m| {
+					out_muted.set(m);
+				},
+				"\u{f028}",
+				"\u{f026}",
+				ACCENT,
+				Color::hex("#4A4A55"),
+			))
 			.child(slider_w(out_vol, ACCENT, 170.0))
 			.child(
 				Text::new(move || format!("{}%", out_vol.get().round() as u32))
@@ -174,9 +236,16 @@ pub fn audio_tab(cx: &Cx) -> Column {
 			.gap(6)
 			.align(Align::Center)
 			.style(Style::new().height(20.0))
-			.child(
-				Text::new("\u{f130}").style(Style::new().font(icon(11.0)).color(TEXT_MUTED)),
-			)
+			.child(mute_btn(
+				move || in_muted.get(),
+				move |m| {
+					in_muted.set(m);
+				},
+				"\u{f130}",
+				"\u{f026}",
+				Color::hex("#60A5FA"),
+				Color::hex("#4A4A55"),
+			))
 			.child(slider_w(in_vol, Color::hex("#60A5FA"), 170.0))
 			.child(
 				Text::new(move || format!("{}%", in_vol.get().round() as u32))
@@ -188,7 +257,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 		let audio = audio.clone();
 		let streams = audio.streams();
 		device_button(
-			Some("\u{f028}"),
+			None,
 			ACCENT,
 			sink_label,
 			210.0,
@@ -210,7 +279,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 	let source_pill = {
 		let audio = audio.clone();
 		device_button(
-			Some("\u{f130}"),
+			None,
 			Color::hex("#60A5FA"),
 			source_label,
 			190.0,
@@ -252,6 +321,8 @@ pub fn audio_tab(cx: &Cx) -> Column {
 				let count = streams.len();
 				let audio_vol = audio.clone();
 				let audio_for_streams = audio.clone();
+				let audio_group = audio.clone();
+				let streams_group = streams.clone();
 				let streams_vol = streams.clone();
 				let streams_vol_button = streams_vol.clone();
 
@@ -345,6 +416,16 @@ pub fn audio_tab(cx: &Cx) -> Column {
 								audio_m.set_stream_mute(index, muted);
 							});
 
+							let stream_in_muted = _row_cx.signal(false);
+							let audio_im = audio_for_streams.clone();
+							let in_name_im = audio_for_streams.default_source();
+							_row_cx.effect(move || {
+								let muted = stream_in_muted.get();
+								if let Some(source) = in_name_im.with(|s| s.clone()) {
+									audio_im.set_source_mute(&source.name, muted);
+								}
+							});
+
 							let stream_sink_btn = device_button(
 								None,
 								TEXT_MUTED,
@@ -392,26 +473,39 @@ pub fn audio_tab(cx: &Cx) -> Column {
 										.gap(6)
 										.align(Align::Center)
 										.style(Style::new().height(20.0))
-										.child(Text::new("\u{f028}").style(Style::new().font(icon(10.0)).color(TEXT_MUTED)))
+										.child(mute_btn(
+											move || stream_muted.get() > 0.5,
+											move |m| {
+												stream_muted.set(if m { 1.0 } else { 0.0 });
+											},
+											"\u{f028}",
+											"\u{f026}",
+											ACCENT,
+											Color::hex("#4A4A55"),
+										))
 										.child(slider_w(stream_vol, ACCENT, 110.0))
 										.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(28.0))),
 								)
+								.child(stream_sink_btn)
 								.child(
 									Row::new()
 										.gap(6)
 										.align(Align::Center)
 										.style(Style::new().height(20.0))
-										.child(Text::new("\u{f130}").style(Style::new().font(icon(10.0)).color(Color::hex("#60A5FA"))))
+										.child(mute_btn(
+											move || stream_in_muted.get(),
+											move |m| {
+												stream_in_muted.set(m);
+											},
+											"\u{f130}",
+											"\u{f026}",
+											Color::hex("#60A5FA"),
+											Color::hex("#4A4A55"),
+										))
 										.child(slider_w(stream_vol_in, Color::hex("#60A5FA"), 110.0))
 										.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(28.0))),
 								)
-								.child(stream_sink_btn)
 								.child(stream_source_btn)
-								.child(
-									Button::new(Text::new(if stream_muted.get() > 0.5 { "\u{f026}" } else { "\u{f028}" }).style(Style::new().font(icon(10.0)).color(if stream_muted.get() > 0.5 { ACCENT } else { TEXT_MUTED })))
-										.style(Style::new().width(24.0).height(24.0).radius(6.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
-										.cursor(CursorShape::Pointer),
-								)
 						},
 					);
 
@@ -441,6 +535,16 @@ pub fn audio_tab(cx: &Cx) -> Column {
 					row_cx.effect(move || {
 						let muted = stream_muted.get() > 0.5;
 						audio_m.set_stream_mute(index, muted);
+					});
+
+					let stream_in_muted = row_cx.signal(false);
+					let audio_im = audio_single.clone();
+					let in_name_im = audio_single.default_source();
+					row_cx.effect(move || {
+						let muted = stream_in_muted.get();
+						if let Some(source) = in_name_im.with(|s| s.clone()) {
+							audio_im.set_source_mute(&source.name, muted);
+						}
 					});
 
 					let stream_sink_btn = device_button(
@@ -512,28 +616,61 @@ pub fn audio_tab(cx: &Cx) -> Column {
 										.gap(6)
 										.align(Align::Center)
 										.style(Style::new().height(20.0))
-										.child(Text::new("\u{f028}").style(Style::new().font(icon(10.0)).color(TEXT_MUTED)))
+										.child(mute_btn(
+											move || stream_muted.get() > 0.5,
+											move |m| {
+												stream_muted.set(if m { 1.0 } else { 0.0 });
+											},
+											"\u{f028}",
+											"\u{f026}",
+											ACCENT,
+											Color::hex("#4A4A55"),
+										))
 										.child(slider_w(stream_vol, ACCENT, 140.0))
 										.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(28.0))),
 								)
+								.child(stream_sink_btn)
 								.child(
 									Row::new()
 										.gap(6)
 										.align(Align::Center)
 										.style(Style::new().height(20.0))
-										.child(Text::new("\u{f130}").style(Style::new().font(icon(10.0)).color(Color::hex("#60A5FA"))))
+										.child(mute_btn(
+											move || stream_in_muted.get(),
+											move |m| {
+												stream_in_muted.set(m);
+											},
+											"\u{f130}",
+											"\u{f026}",
+											Color::hex("#60A5FA"),
+											Color::hex("#4A4A55"),
+										))
 										.child(slider_w(stream_vol_in, Color::hex("#60A5FA"), 140.0))
 										.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(28.0))),
 								)
-								.child(stream_sink_btn)
 								.child(stream_source_btn)
-								.child(
-									Button::new(Text::new(if stream_muted.get() > 0.5 { "\u{f026}" } else { "\u{f028}" }).style(Style::new().font(icon(10.0)).color(if stream_muted.get() > 0.5 { ACCENT } else { TEXT_MUTED })))
-										.style(Style::new().width(24.0).height(24.0).radius(6.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
-										.cursor(CursorShape::Pointer),
-								)
 						)
 				} else {
+					let group_out_muted = row_cx.signal(false);
+					let audio_go = audio_group.clone();
+					let streams_go = streams_group.clone();
+					row_cx.effect(move || {
+						let muted = group_out_muted.get();
+						for stream in &streams_go {
+							audio_go.set_stream_mute(stream.index, muted);
+						}
+					});
+
+					let group_in_muted = row_cx.signal(false);
+					let audio_gi = audio_group.clone();
+					let in_name_gi = audio_group.default_source();
+					row_cx.effect(move || {
+						let muted = group_in_muted.get();
+						if let Some(source) = in_name_gi.with(|s| s.clone()) {
+							audio_gi.set_source_mute(&source.name, muted);
+						}
+					});
+
 					// Multi-instance app: group header + expandable per-stream rows.
 					Column::new()
 						.style(
@@ -584,15 +721,24 @@ pub fn audio_tab(cx: &Cx) -> Column {
 										.gap(6)
 										.align(Align::Center)
 										.style(Style::new().height(20.0))
-										.child(Text::new("\u{f028}").style(Style::new().font(icon(10.0)).color(TEXT_MUTED)))
-										.child(slider_w(out_vol, ACCENT, 140.0))
-										.child(Text::new(move || format!("{}%", out_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(28.0))),
+										.child(mute_btn(
+											move || group_out_muted.get(),
+											move |m| {
+												group_out_muted.set(m);
+											},
+											"\u{f028}",
+											"\u{f026}",
+											ACCENT,
+											Color::hex("#4A4A55"),
+										))
+										.child(slider_w(out_vol, ACCENT, 95.0))
+										.child(Text::new(move || format!("{}%", out_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(26.0))),
 								)
 								.child(device_button(
 									None,
 									TEXT_MUTED,
 									move || sinks.with(|list| list.iter().find(|s| s.name == sink).map(|s| s.description.clone())).unwrap_or_else(|| sink.clone()),
-									120.0,
+									100.0,
 									move |cx| {
 										let audio = cx.audio();
 										let items = _sink_items.clone();
@@ -604,11 +750,29 @@ pub fn audio_tab(cx: &Cx) -> Column {
 										}));
 									},
 								))
+								.child(
+									Row::new()
+										.gap(6)
+										.align(Align::Center)
+										.style(Style::new().height(20.0))
+										.child(mute_btn(
+											move || group_in_muted.get(),
+											move |m| {
+												group_in_muted.set(m);
+											},
+											"\u{f130}",
+											"\u{f026}",
+											Color::hex("#60A5FA"),
+											Color::hex("#4A4A55"),
+										))
+										.child(slider_w(group_in_vol, Color::hex("#60A5FA"), 95.0))
+										.child(Text::new(move || format!("{}%", group_in_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(26.0))),
+								)
 								.child(device_button(
 									None,
 									Color::hex("#60A5FA"),
 									move || default_source.with(|d| d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())),
-									120.0,
+									100.0,
 									move |cx| {
 										let audio = cx.audio();
 										let items = source_items_vec.clone();
@@ -617,15 +781,6 @@ pub fn audio_tab(cx: &Cx) -> Column {
 										}));
 									},
 								))
-								.child(
-									Row::new()
-										.gap(6)
-										.align(Align::Center)
-										.style(Style::new().height(20.0))
-										.child(Text::new("\u{f130}").style(Style::new().font(icon(10.0)).color(Color::hex("#60A5FA"))))
-										.child(slider_w(group_in_vol, Color::hex("#60A5FA"), 140.0))
-										.child(Text::new(move || format!("{}%", group_in_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(text(10.0)).width(28.0))),
-								)
 								.child(toggle_btn)
 						)
 						.child(stream_list)
