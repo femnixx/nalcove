@@ -34,10 +34,10 @@ pub use notifs::notifs_tab;
 pub use notes::notes_tab;
 pub use power::power_tab;
 pub use shelf::shelf_tab;
-pub use settings::settings_tab;
+pub use settings::{default_hub_tab, load_config, settings_tab, visible_hub_tabs};
 pub use system::system_tab;
 pub use timer::timer_tab;
-pub use wallpaper::wallpaper_tab;
+pub use wallpaper::{restore_wallpaper, wallpaper_tab};
 pub use weather::weather_tab;
 
 /// Shared styling/helpers for the ported tabs.
@@ -114,6 +114,7 @@ pub(crate) fn icon_button(
 
 /// A popup-styled device selector. The popup is anchored to its opener and
 /// does not participate in panel layout, so it never pushes the notch taller.
+#[allow(dead_code)]
 pub(crate) fn dropdown_popup(
 	title: &str,
 	items: Vec<(String, String)>,
@@ -155,46 +156,6 @@ pub(crate) fn dropdown_popup(
 		.child(list)
 }
 
-/// A lavender slider bound to `signal` (0..100).
-pub(crate) fn slider(signal: Signal<f32>, fill: Color) -> Slider {
-	Slider::new(signal)
-		.range(0.0, 100.0)
-		.style(
-			Style::new()
-				.height(4.0)
-				.radius(2.0)
-				.background(TRACK),
-		)
-		.fill_style(
-			Style::new()
-				.height(4.0)
-				.radius(2.0)
-				.background(fill),
-		)
-		.handle_style(
-			Style::new()
-				.width(12.0)
-				.height(12.0)
-				.radius(RADIUS_XS)
-				.background(Color::hex("#FFFFFF")),
-		)
-}
-
-/// A slider with a fixed track width (the Slider has no grow prop).
-pub(crate) fn slider_w(
-	signal: Signal<f32>,
-	fill: Color,
-	width: f32,
-) -> Slider {
-	slider(signal, fill).style(
-		Style::new()
-			.width(width)
-			.height(4.0)
-			.radius(2.0)
-			.background(TRACK),
-	)
-}
-
 /// Applies `apply(v)` whenever `signal` changes, skipping the initial value.
 pub(crate) fn watch_change(
 	cx: &Cx,
@@ -220,9 +181,62 @@ pub(crate) fn run(program: &str, args: &[&str]) {
 	let _ = std::process::Command::new(program).args(args).spawn();
 }
 
+pub(crate) fn shell_quote(s: &str) -> String {
+	format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Builds a screenshot capture that writes the OSD trigger after `grim`
+/// has saved `output`, then copies the image to the clipboard.
+pub(crate) fn screenshot_capture_command(
+	filename: &str,
+	dir: &str,
+	output: &str,
+) -> String {
+	let json = serde_json::json!({
+		"type": "screenshot_saved",
+		"filename": filename,
+		"dir": dir,
+	})
+	.to_string();
+	let output_dir = std::path::Path::new(output)
+		.parent()
+		.map(|p| p.display().to_string())
+		.unwrap_or_default();
+	let trigger = crate::osd::osd_trigger_path();
+	let trigger_parent = trigger
+		.parent()
+		.map(|p| p.display().to_string())
+		.unwrap_or_default();
+	format!(
+		"mkdir -p {} {} && grim -g \"$(slurp)\" {} && printf '%s' {} > {} && wl-copy < {}",
+		shell_quote(&output_dir),
+		shell_quote(&trigger_parent),
+		shell_quote(output),
+		shell_quote(&json),
+		shell_quote(&trigger.display().to_string()),
+		shell_quote(output)
+	)
+}
+
 /// The notes file shared by the Notes tab and the Home preview.
 pub(crate) fn notes_path() -> std::path::PathBuf {
 	std::env::home_dir()
 		.unwrap_or_default()
 		.join(".config/nalcove/notes.json")
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn screenshot_command_writes_trigger_after_grim() {
+		let cmd = screenshot_capture_command("Shot.png", "~/Pictures", "/home/u/Pictures/Shot.png");
+		assert!(cmd.contains("grim -g"));
+		assert!(cmd.contains("screenshot_saved"));
+		assert!(cmd.contains("wl-copy"));
+		let grim = cmd.find("grim -g").expect("grim capture");
+		let trigger = cmd.find("printf").expect("trigger write");
+		assert!(grim < trigger, "trigger must be written after grim saves");
+	}
 }

@@ -14,9 +14,9 @@ const HISTORY_LEN: usize = 60;
 const POLL_INTERVAL: Duration = Duration::from_millis(1000);
 const DISK_INTERVAL: u32 = 30;
 
-const ROW1_H: f32 = 94.0;
-const ROW2_H: f32 = 98.0;
-const CARD_PAD_V: u32 = 10;
+const ROW1_H: f32 = 76.0;
+const ROW2_H: f32 = 80.0;
+const CARD_PAD_V: u32 = 8;
 const CARD_PAD_H: u32 = 14;
 const CARD_GAP: f32 = PANE_GAP;
 const OUTER_PAD_LR: f32 = TAB_MARGIN_X;
@@ -744,7 +744,7 @@ pub fn system_tab(cx: &Cx) -> Stack {
 			ACCENT,
 			Color::rgba(167, 139, 250, 34),
 			SPLIT_INNER_W,
-			42.0,
+			28.0,
 			100.0,
 			Some(50.0),
 		))
@@ -786,7 +786,7 @@ pub fn system_tab(cx: &Cx) -> Stack {
 			ACCENT,
 			Color::rgba(167, 139, 250, 34),
 			SPLIT_INNER_W,
-			42.0,
+			28.0,
 			100.0,
 			None,
 		))
@@ -847,7 +847,7 @@ pub fn system_tab(cx: &Cx) -> Stack {
 			rx_history,
 			tx_history,
 			FULL_INNER_W,
-			46.0,
+			32.0,
 		))
 		.child(
 			Row::new()
@@ -912,7 +912,7 @@ pub fn system_tab(cx: &Cx) -> Stack {
 		.child(title_row(RESOURCES_ICON, "Resources"))
 		.child(
 			Column::new()
-				.gap(8)
+				.gap(4)
 				.child(resource_row("CPU Load", move || {
 					let (one, five, fifteen) = load.get();
 					format!("{one:.2} / {five:.2} / {fifteen:.2}")
@@ -945,11 +945,15 @@ pub fn system_tab(cx: &Cx) -> Stack {
 	Stack::new().style(Style::new().width(EXPANDED_W).height(EXPANDED_H)).child(
 		Column::new()
 			.gap(8)
-			.padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
-			.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
+			.style(
+				Style::new()
+					.width(EXPANDED_W)
+					.height(EXPANDED_H)
+					.padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
+					.padding_bottom(TAB_MARGIN_BOTTOM as u32),
+			)
 			.child(top_row)
 			.child(network_row)
 			.child(bottom_row)
-			.child(Spacer::new().style(Style::new().height(6.0))),
 	)
 }

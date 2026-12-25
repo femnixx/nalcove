@@ -8,3 +8,7 @@ publish = false
 crabshell = { path = "/home/arch5/projects/references/crabshell/crates/crabshell" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+crabshell-ui = { path = "/home/arch5/projects/references/crabshell/crates/crabshell-ui" }
+crabshell-reactive = { path = "/home/arch5/projects/references/crabshell/crates/crabshell-reactive" }
+png = "0.18.1"
+zune-jpeg = "0.5.17"

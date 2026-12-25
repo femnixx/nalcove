@@ -2,6 +2,7 @@
 //! thumbnails, quick folders, filtering and applying via `feh`/`swaybg`.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crabshell::prelude::*;
 use crate::theme::*;
@@ -45,31 +46,73 @@ fn scan(dir: &str) -> Vec<WallEntry> {
 }
 
 fn apply_wallpaper(path: &str) {
-	let _ = std::fs::create_dir_all(format!("{}/.config/notch-niri", home()));
-	let _ = std::fs::write(format!("{}/.config/notch-niri/wallpaper", home()), path);
-	let uri = format!("file://{}", path);
-	let status = std::process::Command::new("feh")
-		.args(["--bg-fill", path])
-		.status();
-	if status.is_err() {
-		let _ = std::process::Command::new("swaybg")
+	let config_dir = format!("{}/.config/notch-niri", home());
+	let _ = std::fs::create_dir_all(&config_dir);
+	let _ = std::fs::write(format!("{}/wallpaper", config_dir), path);
+
+	if std::process::Command::new("swww")
+		.args(["img", path, "--transition-type", "fade", "--transition-duration", "0.4"])
+		.spawn()
+		.is_ok()
+	{
+		return;
+	}
+
+	SWAYBG.with(|cell| {
+		if let Some(mut old) = cell.borrow_mut().take() {
+			let _ = old.kill();
+		}
+		if let Ok(child) = std::process::Command::new("swaybg")
 			.args(["-i", path, "-m", "fill"])
-			.status();
-		let _ = std::process::Command::new("gsettings")
-			.args(["set", "org.gnome.desktop.background", "picture-uri", &uri])
-			.status();
-		let _ = std::process::Command::new("gsettings")
-			.args(["set", "org.gnome.desktop.background", "picture-uri-dark", &uri])
-			.status();
+			.spawn()
+		{
+			cell.borrow_mut().replace(child);
+		}
+	});
+}
+
+fn apply_with_anim(cx: &Cx, applying: Signal<Option<String>>, path: &str) {
+	applying.set(Some(path.to_string()));
+	apply_wallpaper(path);
+	let applying = applying;
+	cx.after(Duration::from_millis(400), move || {
+		applying.set(None);
+	});
+}
+
+/// Re-apply the wallpaper saved in `~/.config/notch-niri/wallpaper` so it
+/// survives restarts. Reads the persisted path and (if it is still an image)
+/// runs the same swww/swaybg apply; the write-back is idempotent.
+pub fn restore_wallpaper() {
+	let path = format!("{}/.config/notch-niri/wallpaper", home());
+	if let Ok(saved) = std::fs::read_to_string(&path) {
+		let saved = saved.trim();
+		if is_image(Path::new(saved)) {
+			apply_wallpaper(saved);
+		}
 	}
 }
 
+thread_local! {
+	static SWAYBG: std::cell::RefCell<Option<std::process::Child>> =
+		std::cell::RefCell::new(None);
+}
+
 pub fn wallpaper_tab(cx: &Cx) -> Column {
-	let current_dir = cx.signal(home());
-	let root = home();
+	let home_dir = home();
+	let pictures_dir = format!("{}/Pictures", home_dir);
+	let downloads_dir = format!("{}/Downloads", home_dir);
+	let start_dir = if std::path::Path::new(&pictures_dir).is_dir() {
+		pictures_dir.clone()
+	} else {
+		home_dir.clone()
+	};
+	let current_dir = cx.signal(start_dir.clone());
+	let root = start_dir;
 	let entries = cx.signal(scan(&root));
 	let filter = cx.signal(String::new());
 	let selected = cx.signal(Option::<String>::None);
+	let applying = cx.signal(Option::<String>::None);
 	
 
 	let filtered = cx.memo(move || {
@@ -108,7 +151,7 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 		let is_dir = entry.is_dir;
 		let name = entry.name.clone();
 		let choose = choose;
-		let selected_here = selected.with(|s| s.as_deref() == Some(path.as_str()));
+		let select_path = path.clone();
 		let content = if is_dir {
 			Column::new()
 				.align(Align::Center)
@@ -123,19 +166,39 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 				.gap(2)
 				.style(Style::new().width(140.0))
 				.child(Image::new(PathBuf::from(&path)).style(Style::new().width(140.0).height(100.0).radius(RADIUS_SM)))
-				.child(Text::new(name).elide(Elide::End).style(Style::new().color(if selected_here { TEXT } else { TEXT_MUTED }).font(type_label_small())))
+				.child(
+					Text::new(name)
+						.elide(Elide::End)
+						.style(move || Style::new()
+							.color(if selected.get().as_deref() == Some(select_path.as_str()) { TEXT } else { TEXT_MUTED })
+							.font(type_label_small())),
+				)
 		};
-		let path = entry.path.clone();
+		let memo_path = path.clone();
+	let is_applying = _cx.memo(move || applying.get().as_deref() == Some(memo_path.as_str()));
+	let style_path = path.clone();
+		let glow = fade(_cx, move || is_applying.get());
 		Button::new(content)
-			.style(Style::new().padding(0, 0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
+			.style(move || {
+				let selected = selected.get().as_deref() == Some(style_path.as_str());
+				let active = selected || is_applying.get();
+				let g = glow.get();
+				Style::new()
+					.padding(0, 0)
+					.background(Color::rgba(0, 0, 0, 0))
+					.border(if active { 1.5 + g * 2.0 } else { 0.0 }, if active { ACCENT } else { Color::rgba(0, 0, 0, 0) })
+					.radius(RADIUS_SM)
+			})
 			.cursor(CursorShape::Pointer)
 			.on_click(move |_| choose(entry.clone()))
-			.on_double_click(move |_| apply_wallpaper(&path))
+			.on_double_click(move |_cx| {
+				apply_with_anim(_cx, applying, &path);
+			})
 	};
 
 	let grid = Column::new()
 		.gap(PANE_GAP as u32)
-		.style(Style::new().grow(1.0))
+		.style(Style::new().width(TAB_CONTENT_W).grow(1.0))
 		.child(
 			Grid::new()
 				.columns(6)
@@ -152,13 +215,45 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 		.align(Align::Center)
 		.justify(Justify::Center)
 		.gap(PANE_GAP as u32)
-		.style(Style::new().grow(1.0).background(CARD_BG).border(1.0, CARD_BORDER).radius(RADIUS_LG))
+		.style(Style::new().width(TAB_CONTENT_W).grow(1.0).background(CARD_BG).border(1.0, CARD_BORDER).radius(RADIUS_LG))
 		.child(Text::new("No images here").style(Style::new().color(TEXT_MUTED).font(type_body_medium())));
 
+	let folder_button = {
+		let current_dir = current_dir.clone();
+		let navigate = navigate.clone();
+		move |label: &'static str, target: String| -> Button {
+			let target_style = target.clone();
+			let target_text = target.clone();
+			let target_click = target.clone();
+			Button::new(
+				Text::new(label)
+					.style(move || Style::new()
+						.color(if current_dir.get() == target_text { Color::hex("#050505") } else { TEXT_MUTED })
+						.font(type_label_small())),
+			)
+			.style(move || {
+				let active = current_dir.get() == target_style;
+				Style::new()
+					.height(28.0)
+					.padding(0, CARD_PADDING_COMPACT as u32)
+					.radius(RADIUS_SM)
+					.background(if active { ACCENT } else { Color::hex("#151519") })
+					.border(1.0, if active { ACCENT } else { Color::hex("#26262C") })
+			})
+			.cursor(CursorShape::Pointer)
+			.on_click(move |_| navigate(target_click.clone()))
+		}
+	};
+
 	Column::new()
-		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
 		.gap(PANE_GAP as u32)
-		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
+		.style(
+			Style::new()
+				.width(EXPANDED_W)
+				.height(EXPANDED_H)
+				.padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
+				.padding_bottom(TAB_MARGIN_BOTTOM as u32),
+		)
 		.child(
 			Row::new()
 				.gap(PANE_GAP as u32)
@@ -180,28 +275,36 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 						.placeholder("Filter images...")
 						.style(Style::new().width(200.0).height(30.0).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")).radius(RADIUS_SM).color(TEXT).font(type_body_small()).padding(0, CARD_PADDING_COMPACT as u32)),
 				)
-				.child(
-					Button::new(Text::new("Pictures").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
-						.style(Style::new().height(28.0).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_SM).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")))
-						.cursor(CursorShape::Pointer)
-						.on_click(move |_| navigate(format!("{}/Pictures", home()))),
-				)
-				.child(
-					Button::new(Text::new("Downloads").style(Style::new().color(Color::hex("#050505")).font(type_label_small())))
-						.style(Style::new().height(28.0).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_SM).background(ACCENT).border(1.0, ACCENT))
-						.cursor(CursorShape::Pointer)
-						.on_click(move |_| navigate(format!("{}/Downloads", home()))),
-				)
-				.child(
-					Button::new(Text::new("Home").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
-						.style(Style::new().height(28.0).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_SM).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")))
-						.cursor(CursorShape::Pointer)
-						.on_click(move |_| navigate(home())),
-				)
+				.child(folder_button("Pictures", pictures_dir.clone()))
+				.child(folder_button("Downloads", downloads_dir.clone()))
+				.child(folder_button("Home", home_dir.clone()))
 				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(
-					Text::new("Double-click image to apply").style(Style::new().color(TEXT_MUTED).font(type_label_small())),
+				.child(Text::new("Double-click or Apply").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
+				.child_when(
+					move || selected.get().is_some(),
+					move |_cx| {
+						let selected = selected.clone();
+						Button::new(
+							Text::new("Apply").style(Style::new().color(Color::hex("#050505")).font(type_label_small())),
+						)
+						.style(Style::new().height(28.0).padding(0, 12).radius(RADIUS_SM).background(ACCENT))
+						.cursor(CursorShape::Pointer)
+						.enabled(move || selected.get().is_some())
+						.on_click(move |_cx| {
+							if let Some(path) = selected.get() {
+								apply_with_anim(_cx, applying, &path);
+							}
+						})
+					},
 				),
 		)
-		.child(ScrollView::new(if filtered.with(|f| f.is_empty()) { empty } else { grid }))
+		.child(
+			ScrollView::new(
+				Column::new()
+					.gap(0)
+					.style(Style::new().width(TAB_CONTENT_W).grow(1.0))
+					.child(grid.visible(move || !filtered.get().is_empty()))
+					.child(empty.visible(move || filtered.get().is_empty())),
+			),
+		)
 }

@@ -8,6 +8,29 @@ use crate::theme::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+const MAX_WORDS: usize = 240;
+
+fn cap_words(text: &str, max: usize) -> String {
+	let mut out = String::new();
+	let mut count = 0;
+	let mut truncated = false;
+	for word in text.split_whitespace() {
+		if count == max {
+			truncated = true;
+			break;
+		}
+		if count > 0 {
+			out.push(' ');
+		}
+		out.push_str(word);
+		count += 1;
+	}
+	if truncated {
+		out.push('…');
+	}
+	out
+}
+
 #[derive(Clone, PartialEq)]
 struct Clip {
 	id: u64,
@@ -16,47 +39,12 @@ struct Clip {
 	image_path: Option<PathBuf>,
 }
 
-pub fn clipboard_tab(cx: &Cx) -> Column {
+pub fn clipboard_tab(
+	cx: &Cx,
+	ocr_texts: Signal<HashMap<u64, String>>,
+) -> Column {
 	let clipboard = cx.clipboard();
 	let search = cx.signal(String::new());
-	let ocr_texts = cx.signal(HashMap::<u64, String>::new());
-
-	// OCR newly copied images with tesseract so they become searchable and
-	// show extracted text instead of just "[image]". Runs once per image.
-	cx.effect(move || {
-		let entries = clipboard.history().get();
-		let ocr = ocr_texts.get();
-		let needs_ocr = entries.iter().any(|e| {
-			matches!(e.content, ClipboardContent::Image(_)) && !ocr.contains_key(&e.id)
-		});
-		if !needs_ocr {
-			return;
-		}
-		let mut updates = HashMap::new();
-		for entry in entries.iter() {
-			if let ClipboardContent::Image(path) = &entry.content {
-				if !ocr.contains_key(&entry.id) {
-					if let Ok(output) = std::process::Command::new("tesseract")
-						.arg(path)
-						.arg("stdout")
-						.output()
-					{
-						let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
-						if !text.is_empty() {
-							updates.insert(entry.id, text);
-						}
-					}
-				}
-			}
-		}
-		if !updates.is_empty() {
-			ocr_texts.update(|map| {
-				for (id, text) in updates {
-					map.insert(id, text);
-				}
-			});
-		}
-	});
 
 	let history = cx.memo(move || {
 		let entries = clipboard.history().get();
@@ -64,18 +52,22 @@ pub fn clipboard_tab(cx: &Cx) -> Column {
 		let ocr = ocr_texts.get();
 		let mut result: Vec<Clip> = Vec::new();
 		for entry in entries.iter().rev() {
+			let ocr_text = ocr
+				.get(&entry.id)
+				.map(|text| cap_words(text, MAX_WORDS))
+				.filter(|text| !text.is_empty())
+				.unwrap_or_default();
 			let preview = match &entry.content {
-				ClipboardContent::Text(text) => {
-					let t: String = text.chars().take(48).collect();
-					if text.len() > 48 { format!("{t}…") } else { t }
+				ClipboardContent::Text(text) => cap_words(text, MAX_WORDS),
+				ClipboardContent::Image(_) => {
+					if ocr_text.is_empty() {
+						"[image]".to_string()
+					} else {
+						ocr_text.clone()
+					}
 				}
-				ClipboardContent::Image(_) => ocr
-					.get(&entry.id)
-					.cloned()
-					.unwrap_or_else(|| "[image]".to_string()),
 				_ => "[item]".to_string(),
 			};
-			let ocr_text = ocr.get(&entry.id).cloned().unwrap_or_default();
 			if s.is_empty()
 				|| preview.to_lowercase().contains(&s.to_lowercase())
 				|| ocr_text.to_lowercase().contains(&s.to_lowercase())

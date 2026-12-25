@@ -10,6 +10,7 @@
 //! collapse restores KeyboardFocus::None.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -23,10 +24,125 @@ use crate::tabs::{
 			monitor_tab, network_tab, notifs_tab, notes_tab, power_tab, shelf_tab, settings_tab,
 	system_tab, timer_tab, wallpaper_tab, weather_tab,
 };
+use crate::tabs::load_config;
 use crate::theme::*;
 
 fn log(m: &str) {
 	eprintln!("[notch] {m}");
+}
+
+#[derive(Clone, Copy)]
+pub struct WindowPlacement {
+	pub window_layer: Signal<crate::tabs::settings::WindowLayer>,
+	pub hide_on_fullscreen: Signal<bool>,
+	pub exclusive_zone: Signal<bool>,
+	pub top_margin_px: Signal<i32>,
+	pub fullscreen: Signal<bool>,
+}
+
+#[derive(Clone)]
+pub struct BusySignals {
+	pub typing: Signal<bool>,
+	pub dragging: Signal<bool>,
+	pub popups: Signal<bool>,
+	pub inline_editor: Signal<bool>,
+}
+
+thread_local! {
+	static BUSY: RefCell<Option<BusySignals>> = const { RefCell::new(None) };
+	static LAUNCH_COLLAPSE: RefCell<Option<Rc<dyn Fn()>>> =
+		const { RefCell::new(None) };
+}
+
+pub fn set_busy(signals: BusySignals) {
+	BUSY.with(|busy| *busy.borrow_mut() = Some(signals));
+}
+
+pub fn busy() -> Option<BusySignals> {
+	BUSY.with(|busy| busy.borrow().clone())
+}
+
+pub fn set_dragging(active: bool) {
+	if let Some(busy) = busy() {
+		busy.dragging.set(active);
+	}
+}
+
+pub fn set_typing(active: bool) {
+	if let Some(busy) = busy() {
+		busy.typing.set(active);
+	}
+}
+
+pub fn set_popups(active: bool) {
+	if let Some(busy) = busy() {
+		busy.popups.set(active);
+	}
+}
+
+
+/// Keeps the hub open while a known text field is being edited. The UI has
+/// no global focus signal, so text changes are the practical hook; a short
+/// idle timer lets the shell collapse again after editing stops.
+pub fn track_text(cx: &Cx, signal: Signal<String>) {
+	if busy().is_none() {
+		return;
+	}
+	let cx = cx.clone();
+	let initial = signal.get_untracked();
+	let last = Rc::new(RefCell::new(Some(initial)));
+	let generation = cx.signal(0u32);
+	cx.effect({
+		let cx = cx.clone();
+		let last = Rc::clone(&last);
+		move || {
+			let value = signal.get();
+			let previous = last.borrow().clone();
+			match previous {
+				Some(previous) if previous == value => {}
+				Some(_) => {
+					*last.borrow_mut() = Some(value.clone());
+					let generation_value = generation.get() + 1;
+					generation.set(generation_value);
+					set_typing(true);
+					let cx = cx.clone();
+					cx.after(Duration::from_millis(1500), move || {
+						if generation.get() == generation_value {
+							set_typing(false);
+						}
+					});
+				}
+				None => *last.borrow_mut() = Some(value),
+			}
+		}
+	});
+}
+
+pub fn set_launch_collapse(callback: Rc<dyn Fn()>) {
+	LAUNCH_COLLAPSE.with(|slot| *slot.borrow_mut() = Some(callback));
+}
+
+pub fn collapse_on_launch() {
+	if let Some(callback) = LAUNCH_COLLAPSE.with(|slot| slot.borrow().clone()) {
+		callback();
+	}
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn suppress_auto_close(
+	smart: bool,
+	pinned: bool,
+	keep_typing: bool,
+	typing: bool,
+	keep_drag: bool,
+	dragging: bool,
+	popups: bool,
+	inline_editor: bool,
+) -> bool {
+	pinned
+		|| (smart
+			&& ((keep_typing && (typing || popups || inline_editor))
+				|| (keep_drag && dragging)))
 }
 
 pub fn window(
@@ -36,7 +152,10 @@ pub fn window(
 	expanded: Signal<bool>,
 	any_hovered: Signal<bool>,
 	hovereds: Rc<RefCell<Vec<Signal<bool>>>>,
+	ocr_texts: Signal<HashMap<u64, String>>,
+	placement: WindowPlacement,
 ) -> PanelWindow {
+	let cx_owned = cx.clone();
 	let hovered = cx.signal(false);
 	// Track whether *any* output's notch is hovered. The peek/expanded state
 	// is shared across outputs (one panel per output, one hover state), so
@@ -49,7 +168,31 @@ pub fn window(
 			any_hovered.set(any);
 		}
 	});
-	let pinned = cx.signal(false);
+	let pinned = cx.signal(load_config().general.pin_on_open);
+	let cfg0 = load_config();
+	let smart_auto_close = cx.signal(cfg0.general.smart_auto_close);
+	let auto_close_delay_ms = cx.signal(cfg0.general.auto_close_delay_ms);
+	let keep_open_while_typing = cx.signal(cfg0.general.keep_open_while_typing);
+	let keep_open_during_drag = cx.signal(cfg0.general.keep_open_during_drag);
+	let close_on_app_launch = cx.signal(cfg0.general.close_on_app_launch);
+	cx.interval(Duration::from_millis(250), move || {
+		let cfg = load_config();
+		smart_auto_close.set(cfg.general.smart_auto_close);
+		auto_close_delay_ms.set(cfg.general.auto_close_delay_ms);
+		keep_open_while_typing.set(cfg.general.keep_open_while_typing);
+		keep_open_during_drag.set(cfg.general.keep_open_during_drag);
+		close_on_app_launch.set(cfg.general.close_on_app_launch);
+	});
+	let typing = cx.signal(false);
+	let dragging = cx.signal(false);
+	let popups = cx.signal(false);
+	let inline_editor = cx.signal(false);
+	set_busy(BusySignals {
+		typing,
+		dragging,
+		popups,
+		inline_editor,
+	});
 	let more_expanded = cx.signal(true);
 	let header_h = cx.signal(if more_expanded.get() { 90.0 } else { 44.0 });
 	cx.effect(move || {
@@ -79,18 +222,55 @@ pub fn window(
 			just_expanded.set(false);
 		})
 		.stopped();
-	let grace = cx
-		.after(Duration::from_millis(HOVER_GRACE_MS), move || {
-			if !just_expanded.get()
-				&& !any_hovered.get_untracked()
-				&& !pinned.get_untracked()
-				&& !expanded.get_untracked()
-			{
-				log("grace fired -> peek=false (state 0 pill)");
-				peek.set(false);
+	let grace_slot: Rc<RefCell<Option<Timer>>> = Rc::new(RefCell::new(None));
+	let start_grace = {
+		let slot = Rc::clone(&grace_slot);
+		move || {
+			if let Some(timer) = *slot.borrow() {
+				timer.stop();
 			}
-		})
-		.stopped();
+			let busy = suppress_auto_close(
+				smart_auto_close.get_untracked(),
+				pinned.get_untracked(),
+				keep_open_while_typing.get_untracked(),
+				typing.get_untracked(),
+				keep_open_during_drag.get_untracked(),
+				dragging.get_untracked(),
+				popups.get_untracked(),
+				inline_editor.get_untracked(),
+			);
+			if busy {
+				return;
+			}
+			let timer = cx_owned.after(Duration::from_millis(auto_close_delay_ms.get_untracked()), move || {
+				let still_busy = suppress_auto_close(
+					smart_auto_close.get_untracked(),
+					pinned.get_untracked(),
+					keep_open_while_typing.get_untracked(),
+					typing.get_untracked(),
+					keep_open_during_drag.get_untracked(),
+					dragging.get_untracked(),
+					popups.get_untracked(),
+					inline_editor.get_untracked(),
+				);
+				if !just_expanded.get_untracked()
+					&& !any_hovered.get_untracked()
+					&& !pinned.get_untracked()
+					&& !expanded.get_untracked()
+					&& !still_busy
+				{
+					log("grace fired -> peek=false (state 0 pill)");
+					peek.set(false);
+				}
+			});
+			*slot.borrow_mut() = Some(timer);
+		}
+	};
+	let stop_grace = Rc::new(move || {
+		if let Some(timer) = *grace_slot.borrow() {
+			timer.stop();
+		}
+	});
 
 	let peek_on = move || peek.get();
 	let expanded_on = move || expanded.get();
@@ -120,27 +300,41 @@ pub fn window(
 			peek.set(true);
 		}
 	});
+	let stop_grace_effect = Rc::clone(&stop_grace);
 	cx.effect(move || {
 		// `peek_guard.running()` is a second layer: while the 300ms transition
 		// guard is armed we must not restart the grace collapse even if
 		// `just_expanded` was momentarily false during the reactive flush.
+		let inline_now = busy().map(|busy| busy.inline_editor.get()).unwrap_or(false);
+		let _delay_ms = auto_close_delay_ms.get();
+		let busy = suppress_auto_close(
+			smart_auto_close.get(),
+			pinned.get(),
+			keep_open_while_typing.get(),
+			typing.get(),
+			keep_open_during_drag.get(),
+			dragging.get(),
+			popups.get(),
+			inline_now,
+		);
 		let collapsing = !any_hovered.get()
 			&& peek.get()
 			&& !expanded.get()
-			&& !pinned.get()
-			&& !just_expanded.get()
-			&& !peek_guard.running();
+&& !pinned.get()
+		    && !just_expanded.get()
+		    && !busy;
 		if collapsing {
 			log("leave peek -> grace restart (will collapse to pill if still not hovered/pinned)");
-			grace.restart();
-		} else if any_hovered.get() || pinned.get() || expanded.get() || just_expanded.get() || peek_guard.running() {
-			grace.stop();
+			start_grace();
+		} else {
+			stop_grace_effect();
 		}
 	});
 
+	let stop_grace_open = Rc::clone(&stop_grace);
 	let open_state2 = move |_cx: &Cx| {
 		log("open_state2 -> state 2 (expanded hub)");
-		grace.stop();
+		stop_grace_open();
 		expanded.set(true);
 		peek.set(false);
 		just_expanded.set(true);
@@ -153,8 +347,9 @@ pub fn window(
 
 	// Collapse everything back to the pill (state 0), unless the peek is
 	// locked open: then just shrink the hub to the peek and keep it pinned.
+	let stop_grace_close = Rc::clone(&stop_grace);
 	let close = move |_cx: &Cx| {
-		grace.stop();
+		stop_grace_close();
 		if pinned.get_untracked() {
 			log("close -> state 1 (peek), stays pinned");
 			expanded.set(false);
@@ -170,25 +365,42 @@ pub fn window(
 		}
 	};
 
+	let stop_grace_launch = Rc::clone(&stop_grace);
+	let launch_collapse = Rc::new(move || {
+		if close_on_app_launch.get_untracked() {
+			stop_grace_launch();
+			pinned.set(false);
+			expanded.set(false);
+			peek.set(false);
+			just_expanded.set(true);
+		}
+	});
+	set_launch_collapse(launch_collapse);
+
 	// Collapse the hub to the hover peek (state 1) without closing the
 	// notifier entirely.
-	let collapse_to_peek = move |cx: &Cx| {
-		log("collapse_to_peek -> state 1 (preview); auto-collapses to pill if not pinned/hovered");
-		grace.stop();
-		expanded.set(false);
-		peek.set(true);
-		just_expanded.set(true);
-		let guard = just_expanded;
-		cx.after(Duration::from_millis(300), move || {
-
-			guard.set(false);
-		});
+	let make_collapse_to_peek = {
+		let stop_grace = Rc::clone(&stop_grace);
+		move || {
+			let stop = Rc::clone(&stop_grace);
+			move |cx: &Cx| {
+				log("collapse_to_peek -> state 1 (preview); auto-collapses to pill if not pinned/hovered");
+				stop();
+				expanded.set(false);
+				peek.set(true);
+				just_expanded.set(true);
+				let guard = just_expanded;
+				cx.after(Duration::from_millis(300), move || guard.set(false));
+			}
+		}
 	};
-
 	let toggle_pin = move || {
 		let new_val = !pinned.get_untracked();
 
 		pinned.update(|v| *v = new_val);
+		let mut cfg = load_config();
+		cfg.general.pin_on_open = new_val;
+		let _ = crate::tabs::settings::save_config(&cfg);
 	};
 
 	// Animated shape goals for the active state.
@@ -245,11 +457,40 @@ pub fn window(
 	let notch_left = cx.memo(move || (output_w.get() - canvas_w.get()) / 2.0);
 
 
+	let stop_grace_pill = Rc::clone(&stop_grace);
+	let stop_grace_background = Rc::clone(&stop_grace);
+	let window_layer = placement.window_layer;
+	let hide_on_fullscreen = placement.hide_on_fullscreen;
+	let exclusive_zone = placement.exclusive_zone;
+	let top_margin_px = placement.top_margin_px;
+	let fullscreen = placement.fullscreen;
+	let close_escape = Rc::new(close.clone());
 	PanelWindow::new(o)
 		.anchors(Edge::Top | Edge::Left | Edge::Right)
 		.height(move || (h_now.get() + MARGIN) as u32)
-		.layer(Layer::Top)
-		.exclusive_zone(0)
+		.layer(move || {
+			let base = match window_layer.get() {
+				crate::tabs::settings::WindowLayer::Overlay => Layer::Overlay,
+				crate::tabs::settings::WindowLayer::Top => Layer::Top,
+				crate::tabs::settings::WindowLayer::Bottom => Layer::Bottom,
+			};
+			if hide_on_fullscreen.get() && fullscreen.get() && base == Layer::Overlay {
+				Layer::Top
+			} else {
+				base
+			}
+		})
+		.exclusive_zone(move || {
+			if exclusive_zone.get() {
+				PILL_H as i32
+			} else {
+				0
+			}
+		})
+		.margins(move || Margins {
+			top: top_margin_px.get(),
+			..Default::default()
+		})
 		.namespace("nalcove-notch")
 		.keyboard_focus(move || {
 			if state() == 2 {
@@ -261,10 +502,9 @@ pub fn window(
 		.mask_content(true)
 		.on_key(move |_cx, e| {
 			if e.key == Key::Escape {
-				// Shrink to the preview (state 1); if it isn't pinned the
-				// grace timer then returns it to the pill (state 0).
-				// A pinned preview stays open.
-				collapse_to_peek(_cx);
+				// Collapse to the pill when unlocked, or keep the pinned peek
+				// open when locked.
+				(*close_escape)(_cx);
 				true
 			} else {
 				false
@@ -296,11 +536,12 @@ pub fn window(
 					move || state() == 0 || pill_a.get() > 0.003,
 					move |cx| {
 						let content = pill(cx);
+						let stop_grace_pill_click = Rc::clone(&stop_grace_pill);
 						Button::new(content)
 							.hovered(hovered)
 							.cursor(CursorShape::Pointer)
 							.on_click(move |_cx| {
-								grace.stop();
+								stop_grace_pill_click();
 								just_expanded.set(true);
 								peek_guard.restart();
 								peek.set(true);
@@ -356,20 +597,23 @@ pub fn window(
 				.child_when(
 					move || state() == 2 || hub_a.get() > 0.003,
 					move |cx| {
-						let current_tab = cx.signal("Home".to_string());
+						let current_tab = cx.signal(crate::tabs::default_hub_tab());
 						let on_select = move |label: &str| {
 							current_tab.set(label.to_string());
 						};
-						let header = header_widget(
+						let theme = cx.signal(crate::tabs::settings::saved_theme());
+						let collapse_to_peek_header = make_collapse_to_peek();
+					let header = header_widget(
 							cx,
 							current_tab,
 							on_select,
 							pinned,
 							toggle_pin,
-							collapse_to_peek,
+							collapse_to_peek_header,
 							close.clone(),
 							more_expanded,
 							move || header_h.get(),
+						theme,
 						);
 						let placeholder = |_cx: &Cx, label: &str| {
 							Stack::new()
@@ -414,13 +658,13 @@ pub fn window(
 										"Apps" => Column::new().child(apps_tab(cx)),
 										"Wallpaper" => Column::new().child(wallpaper_tab(cx)),
 										"System" => Column::new().child(system_tab(cx)),
-										"Clipboard" => Column::new().child(clipboard_tab(cx)),
+										"Clipboard" => Column::new().child(clipboard_tab(cx, ocr_texts)),
 										"Bluetooth" => Column::new().child(bluetooth_tab(cx)),
 										"Network" => Column::new().child(network_tab(cx)),
 										"Power" => Column::new().child(power_tab(cx)),
 										"Notifs" => Column::new().child(notifs_tab(cx)),
 										"Weather" => Column::new().child(weather_tab(cx)),
-										"Settings" => Column::new().child(settings_tab(cx)),
+										"Settings" => Column::new().child(settings_tab(cx, theme)),
 										_ => Column::new().child(placeholder(cx, &tab)),
 									}
 								},
@@ -433,23 +677,30 @@ pub fn window(
 									.width(w_now.get())
 									.height(h_now.get())
 									.clip(true)
+									.opacity(hub_a.get())
 							});
-						Button::new(content)
+						let stop_grace_background_click = Rc::clone(&stop_grace_background);
+						let close_bg = Rc::new(close.clone());
+						let background = Button::new(Spacer::new().style(Style::new().width(1.0).height(1.0)))
 							.hovered(hovered)
 							.cursor(CursorShape::Default)
 							.on_click(move |cx| {
 								// Click on the hub background (not a tab/control)
-								// shrinks the hub to the preview (state 1). If it
-								// isn't pinned the grace timer then returns it to
-								// the pill (state 0).
-								log("hub background/outside click -> collapse_to_peek");
-								grace.stop();
-								expanded.set(false);
-								peek.set(true);
-								just_expanded.set(true);
-								let guard = just_expanded;
-								cx.after(Duration::from_millis(300), move || guard.set(false));
+								// collapses to the pill when unlocked, or keeps
+								// the pinned peek open when locked.
+								log("hub background/outside click -> close");
+								stop_grace_background_click();
+								(*close_bg)(cx);
 							})
+							.style(move || {
+								Style::new()
+									.width(w_now.get())
+									.height(h_now.get())
+									.opacity(hub_a.get())
+									.background(Color::rgba(0, 0, 0, 0))
+									.border(0.0, Color::rgba(0, 0, 0, 0))
+							});
+						let hub = Stack::new()
 							.style(move || {
 								let left = notch_left.get() + FLARE;
 								let width = w_now.get();
@@ -461,8 +712,49 @@ pub fn window(
 									.height(height)
 									.opacity(hub_a.get())
 							})
-							.visible(move || state() == 2 || hub_a.get() > 0.003)
+							.child(background)
+							.child(content);
+						hub.visible(move || state() == 2 || hub_a.get() > 0.003)
 					},
 				),
 		)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn smart_auto_close_suppression_rules() {
+		assert!(suppress_auto_close(
+			true, true, false, false, false, false, false, false
+		));
+		assert!(!suppress_auto_close(
+			false, false, true, true, true, true, true, true
+		));
+		assert!(suppress_auto_close(
+			true, false, true, true, false, false, false, false
+		));
+		assert!(!suppress_auto_close(
+			true, false, false, true, false, false, false, false
+		));
+		assert!(suppress_auto_close(
+			true, false, false, false, true, true, false, false
+		));
+		assert!(!suppress_auto_close(
+			true, false, false, false, false, true, false, false
+		));
+		assert!(!suppress_auto_close(
+			true, false, false, false, false, false, true, false
+		));
+		assert!(!suppress_auto_close(
+			true, false, false, false, false, false, false, true
+		));
+		assert!(suppress_auto_close(
+			true, false, true, false, false, false, true, false
+		));
+		assert!(suppress_auto_close(
+			true, false, true, false, false, false, false, true
+		));
+	}
 }

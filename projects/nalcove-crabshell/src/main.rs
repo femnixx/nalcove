@@ -5,15 +5,21 @@
 mod header;
 mod ipc;
 mod notch;
+mod osd;
 mod peek;
 mod pill;
 mod shelf_store;
 mod shape;
 mod tabs;
 mod theme;
+#[allow(dead_code)]
+mod ui;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
+use std::process::{Command, Stdio};
 use std::rc::Rc;
+use std::time::Duration;
 
 use crabshell::prelude::*;
 use crate::ipc::register;
@@ -27,17 +33,106 @@ fn main() {
 		// it while another output is being hovered (that loop is the bug).
 		let any_hovered = cx.signal(false);
 		let hovereds: Rc<RefCell<Vec<Signal<bool>>>> = Rc::new(RefCell::new(Vec::new()));
+		// Clipboard history and OCR live for the shell, not the Clipboard tab:
+		// the service keeps recording and the shared OCR map stays valid after
+		// the tab closes. Recording starts after a short grace period so the
+		// clipboard already present at startup isn't logged as a copy.
+		let clipboard = cx.clipboard();
+		let ocr_texts = cx.signal(HashMap::<u64, String>::new());
+		let ocr_texts_for_ocr = ocr_texts;
+		let root = cx.clone();
+		cx.after(Duration::from_millis(500), move || {
+			let root = root.clone();
+			let ocr_texts = ocr_texts_for_ocr;
+			clipboard.history();
+			root.effect(move || {
+				let entries = clipboard.history().get();
+				let ocr = ocr_texts.get();
+				let mut updates = HashMap::new();
+				for entry in entries.iter() {
+					if let ClipboardContent::Image(path) = &entry.content
+						&& !ocr.contains_key(&entry.id)
+						&& let Ok(output) = Command::new("tesseract")
+							.arg(path)
+							.arg("stdout")
+							.arg("--oem")
+							.arg("1")
+							.arg("-l")
+							.arg("eng")
+							.stderr(Stdio::null())
+							.output()
+					{
+						let text = String::from_utf8_lossy(&output.stdout)
+							.split_whitespace()
+							.collect::<Vec<_>>()
+							.join(" ");
+						if !text.is_empty() {
+							updates.insert(entry.id, text);
+						}
+					}
+				}
+				if !updates.is_empty() {
+					ocr_texts.update(|map| {
+						for (id, text) in updates {
+							map.insert(id, text);
+						}
+					});
+				}
+			});
+		});
+		let osd = crate::osd::Osd::new(cx);
+		let osd_for_output = osd.clone();
 		register(cx, peek, expanded);
+		// Restore the persisted wallpaper after a short delay so the
+		// swww/swaybg daemon is ready and the desktop has a background from
+		// the start (it survives restarts via ~/.config/notch-niri/wallpaper).
+		let restore = crate::tabs::restore_wallpaper;
+		cx.after(Duration::from_millis(500), restore);
+		let cfg0 = crate::tabs::load_config();
+		let window_layer = cx.signal(cfg0.general.window_layer);
+		let hide_on_fullscreen = cx.signal(cfg0.general.hide_on_fullscreen);
+		let exclusive_zone = cx.signal(cfg0.general.exclusive_zone);
+		let top_margin_px = cx.signal(cfg0.general.top_margin_px);
+		let fullscreen = cx.signal(false);
+		cx.interval(Duration::from_millis(250), move || {
+			let cfg = crate::tabs::load_config();
+			window_layer.set(cfg.general.window_layer);
+			hide_on_fullscreen.set(cfg.general.hide_on_fullscreen);
+			exclusive_zone.set(cfg.general.exclusive_zone);
+			top_margin_px.set(cfg.general.top_margin_px);
+		});
+		cx.interval(Duration::from_millis(1000), move || {
+			if let Ok(output) = Command::new("niri")
+				.args(["msg", "-j", "windows"])
+				.output()
+			{
+				let text = String::from_utf8_lossy(&output.stdout);
+				fullscreen.set(text.contains("\"is_fullscreen\":true"));
+			}
+		});
 		let windows_hovereds = Rc::clone(&hovereds);
+		let placement = notch::WindowPlacement {
+			window_layer,
+			hide_on_fullscreen,
+			exclusive_zone,
+			top_margin_px,
+			fullscreen,
+		};
 		cx.per_output(move |cx, o| {
-			notch::window(
-				cx,
-				o,
-				peek,
-				expanded,
-				any_hovered,
-				Rc::clone(&windows_hovereds),
-			)
+			let placement = placement;
+			vec![
+				notch::window(
+					cx,
+					o,
+					peek,
+					expanded,
+					any_hovered,
+					Rc::clone(&windows_hovereds),
+					ocr_texts,
+					placement,
+				),
+				osd_for_output.window(cx, o),
+			]
 		});
 	})
 }

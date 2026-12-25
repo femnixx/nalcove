@@ -5,7 +5,8 @@
 //! group shows per-stream volume sliders and output/input-device selectors.
 
 use crabshell::prelude::*;
-use crate::tabs::{slider_w, watch_change};
+use crate::tabs::watch_change;
+use crate::ui::*;
 use crate::theme::*;
 use std::collections::HashMap;
 
@@ -26,69 +27,6 @@ struct AppGroup {
 	out_vol: u32,
 	has_out: bool,
 	expanded: bool,
-}
-
-fn device_popup(
-	title: &str,
-	items: &[(String, String)],
-	accent: Color,
-	on_pick: impl Fn(String) + Clone + 'static,
-) -> PopupWindow {
-	let items = items.to_vec();
-	let title = title.to_string();
-	let on_pick = on_pick.clone();
-	PopupWindow::new()
-		.style(Style::new().background(Color::hex("#14141A")).border(1.0, accent).radius(RADIUS_MD))
-		.child(
-			Column::new()
-				.padding(SPACE_SM as u32, SPACE_SM as u32)
-				.gap(SPACE_XS as u32)
-				.style(Style::new().width(250.0))
-				.child(Text::new(title).style(Style::new().color(TEXT_MUTED).font(type_label_small())))
-				.children_keyed(
-					move || items.clone(),
-					|(name, _)| name.clone(),
-					move |_cx, item| {
-						let (name, desc) = item.get();
-						let on_pick = on_pick.clone();
-						Button::new(Text::new(desc).elide(Elide::End).style(Style::new().color(TEXT).font(type_body_small())))
-							.style(Style::new().width(234.0).height(28.0).radius(RADIUS_SM).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
-							.cursor(CursorShape::Pointer)
-							.on_click(move |cx| {
-							on_pick(name.clone());
-							cx.close_popup();
-						})
-					},
-				),
-		)
-}
-
-fn device_button(
-	glyph: Option<&'static str>,
-	icon_color: Color,
-	label: impl Fn() -> String + 'static,
-	width: f32,
-	on_open: impl Fn(&Cx, Signal<bool>) + 'static,
-	open: Signal<bool>,
-) -> Button {
-	let mut row = Row::new().gap(8).align(Align::Center);
-	if let Some(g) = glyph {
-		row = row.child(Text::new(g).style(Style::new().font(icon(11.0)).color(icon_color)));
-	}
-	let row = row
-		.child(Text::new(label).elide(Elide::End).style(Style::new().color(TEXT).font(type_label_small()).width(width - 46.0)))
-		.child(Text::new("\u{f078}").style(Style::new().font(icon(9.0)).color(TEXT_MUTED)));
-	Button::new(row)
-		.style(Style::new().height(INPUT_H).padding(0, CARD_PADDING_COMPACT as u32).background(Color::hex("#131317")).border(1.0, Color::hex("#222228")).radius(RADIUS_MD))
-		.cursor(CursorShape::Pointer)
-		.on_click(move |cx| {
-			if open.get() {
-				cx.close_popup();
-			} else {
-				open.set(true);
-				on_open(cx, open.clone());
-			}
-		})
 }
 
 fn mute_btn(
@@ -218,6 +156,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 		out
 	});
 
+	let audio_for_out_slider = audio.clone();
 	let master_out = {
 		Row::new()
 			.gap(8)
@@ -233,12 +172,18 @@ pub fn audio_tab(cx: &Cx) -> Column {
 				ACCENT,
 				Color::hex("#4A4A55"),
 			))
-			.child(slider_w(out_vol, ACCENT, 170.0))
+			.child(m3_slider(out_vol, 0.0, 100.0, 170.0, ACCENT, move |v| {
+				let audio = audio_for_out_slider.clone();
+				if let Some(sink) = out_name.with(|s| s.clone()) {
+					audio.set_sink_volume(&sink.name, v as u32);
+				}
+			}))
 			.child(
 				Text::new(move || format!("{}%", out_vol.get().round() as u32))
 					.style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(30.0)),
 			)
 	};
+	let audio_for_in_slider = audio.clone();
 	let master_in = {
 		Row::new()
 			.gap(8)
@@ -254,58 +199,55 @@ pub fn audio_tab(cx: &Cx) -> Column {
 				Color::hex("#60A5FA"),
 				Color::hex("#4A4A55"),
 			))
-			.child(slider_w(in_vol, Color::hex("#60A5FA"), 170.0))
+			.child(m3_slider(in_vol, 0.0, 100.0, 170.0, Color::hex("#60A5FA"), move |v| {
+				let audio = audio_for_in_slider.clone();
+				if let Some(source) = in_name.with(|s| s.clone()) {
+					audio.set_source_volume(&source.name, v as u32);
+				}
+			}))
 			.child(
 				Text::new(move || format!("{}%", in_vol.get().round() as u32))
 					.style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(30.0)),
 			)
 	};
 
-	let sink_pill = {
-		let audio = audio.clone();
-		let streams = audio.streams();
-		let sink_open = cx.signal(false);
-		device_button(
-			None,
-			ACCENT,
-			sink_label,
-			210.0,
-			move |cx, open| {
-				let audio = audio.clone();
-				let streams = streams.clone();
-				cx.open_popup(move |_| {
-					let items = sink_items_fn();
-					device_popup("Output device", &items, ACCENT, move |n| {
-						audio.set_default_sink(&n);
-						for stream in streams.with(|s| s.clone()) {
-							audio.move_stream(stream.index, &n);
-						}
-					})
-					.on_close(move || open.set(false))
-				});
-			},
-			sink_open,
-		)
-	};
-	let source_pill = {
-		let audio = audio.clone();
-		let source_open = cx.signal(false);
-		device_button(
-			None,
-			Color::hex("#60A5FA"),
-			source_label,
-			190.0,
-			move |cx, open| {
-				let audio = audio.clone();
-				cx.open_popup(move |_| {
-					let items = source_items_fn();
-					device_popup("Input device", &items, Color::hex("#60A5FA"), move |n| audio.set_default_source(&n))
-						.on_close(move || open.set(false))
-				});
-			},
-			source_open,
-		)
-	};
+	let audio_for_sink_dropdown = audio.clone();
+	let sink_open = cx.signal(false);
+	let sink_dropdown = m3_dropdown(
+		sink_open,
+		sink_label,
+		{
+			let sinks = sinks.clone();
+			move || sinks.with(|list| list.iter().map(|s| (s.name.clone(), s.description.clone())).collect::<Vec<_>>())
+		},
+		210.0,
+		move |n| {
+			let audio = audio_for_sink_dropdown.clone();
+			let streams = audio.streams();
+			audio.set_default_sink(&n);
+			for stream in streams.with(|s| s.clone()) {
+				audio.move_stream(stream.index, &n);
+			}
+			sink_open.set(false);
+		},
+	);
+
+	let audio_for_source_dropdown = audio.clone();
+	let source_open = cx.signal(false);
+	let source_dropdown = m3_dropdown(
+		source_open,
+		source_label,
+		{
+			let sources = sources.clone();
+			move || sources.with(|list| list.iter().map(|s| (s.name.clone(), s.description.clone())).collect::<Vec<_>>())
+		},
+		190.0,
+		move |n| {
+			let audio = audio_for_source_dropdown.clone();
+			audio.set_default_source(&n);
+			source_open.set(false);
+		},
+	);
 
 	let empty_col = Column::new()
 		.style(Style::new().grow(1.0))
@@ -314,7 +256,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 				.align(Align::Center)
 				.justify(Justify::Center)
 				.gap(8)
-				.style(Style::new().width(TAB_CONTENT_W).background(CARD_BG).border(1.0, CARD_BORDER).radius(RADIUS_LG))
+				.style(Style::new().grow(1.0).background(CARD_BG).border(1.0, CARD_BORDER).radius(RADIUS_LG))
 				.child(Text::new("\u{f001}").style(Style::new().font(icon(24.0)).color(ACCENT)))
 				.child(Text::new("No applications currently using audio").style(Style::new().color(TEXT_MUTED).font(type_body_medium()))),
 		);
@@ -441,36 +383,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 							});
 
 							let sink_open = _row_cx.signal(false);
-							let stream_sink_btn = device_button(
-								None,
-								TEXT_MUTED,
-								move || sinks.with(|list| list.iter().find(|sink| sink.name == stream_sink).map(|sink| sink.description.clone())).unwrap_or_else(|| stream_sink.clone()),
-								150.0,
-								move |cx, open| {
-									let audio = cx.audio();
-									let items = sink_items_inner.clone();
-									cx.open_popup(move |_| device_popup("Route output to", &items, ACCENT, move |n| {
-										audio.move_stream(index, &n);
-									}).on_close(move || open.set(false)));
-								},
-								sink_open,
-							);
-
 							let source_open = _row_cx.signal(false);
-							let stream_source_btn = device_button(
-								None,
-								Color::hex("#60A5FA"),
-								move || default_source.with(|d| d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())),
-								150.0,
-								move |cx, open| {
-									let audio = cx.audio();
-									let items = source_items_inner.clone();
-									cx.open_popup(move |_| device_popup("Route input to", &items, Color::hex("#60A5FA"), move |n| {
-										audio.set_default_source(&n);
-									}).on_close(move || open.set(false)));
-								},
-								source_open,
-							);
 
 							Row::new()
 								.gap(8)
@@ -483,7 +396,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 								)
 								.child(
 									Text::new(title).elide(Elide::End).style(
-										Style::new().color(TEXT).font(text_bold(10.0)).grow(1.0),
+										Style::new().color(TEXT).font(text_bold(10.0)).width(130.0),
 									),
 								)
 								.child(
@@ -501,10 +414,22 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											ACCENT,
 											Color::hex("#4A4A55"),
 										))
-										.child(slider_w(stream_vol, ACCENT, 110.0))
+										.child(m3_slider(stream_vol, 0.0, 100.0, 110.0, ACCENT, move |_v| {}))
 										.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(28.0))),
 								)
-								.child(stream_sink_btn)
+								.child(m3_dropdown(
+									sink_open,
+									move || sinks.with(|list| list.iter().find(|sink| sink.name == stream_sink).map(|sink| sink.description.clone())).unwrap_or_else(|| stream_sink.clone()),
+									move || sink_items_inner.clone(),
+									150.0,
+									{
+										let audio_for_sink = audio_for_streams.clone();
+										move |n| {
+											let audio = audio_for_sink.clone();
+											audio.move_stream(index, &n);
+										}
+									},
+								))
 								.child(
 									Row::new()
 										.gap(8)
@@ -520,10 +445,22 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											Color::hex("#60A5FA"),
 											Color::hex("#4A4A55"),
 										))
-										.child(slider_w(stream_vol_in, Color::hex("#60A5FA"), 110.0))
+										.child(m3_slider(stream_vol_in, 0.0, 100.0, 110.0, Color::hex("#60A5FA"), move |_v| {}))
 										.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(28.0))),
 								)
-								.child(stream_source_btn)
+								.child(m3_dropdown(
+									source_open,
+									move || default_source.with(|d| d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())),
+									move || source_items_inner.clone(),
+									150.0,
+									{
+										let audio_for_source = audio_for_streams.clone();
+										move |n| {
+											let audio = audio_for_source.clone();
+											audio.set_default_source(&n);
+										}
+									},
+								))
 						},
 					);
 
@@ -566,35 +503,33 @@ pub fn audio_tab(cx: &Cx) -> Column {
 					});
 
 					let sink_open = row_cx.signal(false);
-					let stream_sink_btn = device_button(
-						None,
-						TEXT_MUTED,
-						move || sinks.with(|list| list.iter().find(|sink| sink.name == stream_sink).map(|sink| sink.description.clone())).unwrap_or_else(|| stream_sink.clone()),
-						150.0,
-						move |cx, open| {
-							let audio = cx.audio();
-							let items = sink_items_inner.clone();
-							cx.open_popup(move |_| device_popup("Route output to", &items, ACCENT, move |n| {
-								audio.move_stream(index, &n);
-							}).on_close(move || open.set(false)));
-						},
+					let stream_sink_btn = m3_dropdown(
 						sink_open,
+						move || sinks.with(|list| list.iter().find(|sink| sink.name == stream_sink).map(|sink| sink.description.clone())).unwrap_or_else(|| stream_sink.clone()),
+						move || sink_items_inner.clone(),
+						150.0,
+						{
+							let audio_for_sink = audio_single.clone();
+							move |n| {
+								let audio = audio_for_sink.clone();
+								audio.move_stream(index, &n);
+							}
+						},
 					);
 
 					let source_open = row_cx.signal(false);
-					let stream_source_btn = device_button(
-						None,
-						Color::hex("#60A5FA"),
-						move || default_source.with(|d| d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())),
-						150.0,
-						move |cx, open| {
-							let audio = cx.audio();
-							let items = source_items_inner.clone();
-							cx.open_popup(move |_| device_popup("Route input to", &items, Color::hex("#60A5FA"), move |n| {
-								audio.set_default_source(&n);
-							}).on_close(move || open.set(false)));
-						},
+					let stream_source_btn = m3_dropdown(
 						source_open,
+						move || default_source.with(|d| d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())),
+						move || source_items_inner.clone(),
+						150.0,
+						{
+							let audio_for_source = audio_single.clone();
+							move |n| {
+								let audio = audio_for_source.clone();
+								audio.set_default_source(&n);
+							}
+						},
 					);
 
 					Column::new()
@@ -621,7 +556,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 									Column::new()
 										.align(Align::Start)
 										.gap(1)
-										.style(Style::new().grow(1.0))
+										.style(Style::new().width(130.0))
 										.child(
 											Text::new(name.clone()).elide(Elide::End).style(
 												Style::new().color(TEXT).font(type_label_small()),
@@ -648,7 +583,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											ACCENT,
 											Color::hex("#4A4A55"),
 										))
-										.child(slider_w(stream_vol, ACCENT, 140.0))
+										.child(m3_slider(stream_vol, 0.0, 100.0, 110.0, ACCENT, move |_v| {}))
 										.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(28.0))),
 								)
 								.child(stream_sink_btn)
@@ -667,7 +602,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											Color::hex("#60A5FA"),
 											Color::hex("#4A4A55"),
 										))
-										.child(slider_w(stream_vol_in, Color::hex("#60A5FA"), 140.0))
+										.child(m3_slider(stream_vol_in, 0.0, 100.0, 110.0, Color::hex("#60A5FA"), move |_v| {}))
 										.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(28.0))),
 								)
 								.child(stream_source_btn)
@@ -755,59 +690,55 @@ pub fn audio_tab(cx: &Cx) -> Column {
 											ACCENT,
 											Color::hex("#4A4A55"),
 										))
-										.child(slider_w(out_vol, ACCENT, 95.0))
+										.child(m3_slider(out_vol, 0.0, 100.0, 95.0, ACCENT, move |_v| {}))
 										.child(Text::new(move || format!("{}%", out_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(26.0))),
 								)
-										.child(device_button(
-									None,
-									TEXT_MUTED,
-									move || sinks.with(|list| list.iter().find(|s| s.name == sink).map(|s| s.description.clone())).unwrap_or_else(|| sink.clone()),
-									100.0,
-									move |cx, open| {
-										let audio = cx.audio();
-										let items = _sink_items.clone();
-										let streams_inner = streams_vol_button.clone();
-										cx.open_popup(move |_| device_popup("Route output to", &items, ACCENT, move |n| {
-											for stream in &streams_inner {
-												audio.move_stream(stream.index, &n);
-											}
-										}).on_close(move || open.set(false)));
-									},
-									sink_open,
-								))
-								.child(
-									Row::new()
-										.gap(8)
-										.align(Align::Center)
-										.style(Style::new().height(20.0))
-										.child(mute_btn(
-											move || group_in_muted.get(),
-											move |m| {
-												group_in_muted.set(m);
+										.child(m3_dropdown(
+											sink_open,
+											move || sinks.with(|list| list.iter().find(|s| s.name == sink).map(|s| s.description.clone())).unwrap_or_else(|| sink.clone()),
+											move || _sink_items.clone(),
+											100.0,
+											{
+												let audio_for_sink = audio.clone();
+												move |n| {
+													let streams_inner = streams_vol_button.clone();
+													for stream in &streams_inner {
+														audio_for_sink.move_stream(stream.index, &n);
+													}
+												}
 											},
-											ICON_MICROPHONE,
-											ICON_MICROPHONE_MUTED,
-											Color::hex("#60A5FA"),
-											Color::hex("#4A4A55"),
 										))
-										.child(slider_w(group_in_vol, Color::hex("#60A5FA"), 95.0))
-										.child(Text::new(move || format!("{}%", group_in_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(26.0))),
+										.child(
+											Row::new()
+												.gap(8)
+												.align(Align::Center)
+												.style(Style::new().height(20.0))
+												.child(mute_btn(
+													move || group_in_muted.get(),
+													move |m| {
+														group_in_muted.set(m);
+													},
+													ICON_MICROPHONE,
+													ICON_MICROPHONE_MUTED,
+													Color::hex("#60A5FA"),
+													Color::hex("#4A4A55"),
+												))
+												.child(m3_slider(group_in_vol, 0.0, 100.0, 95.0, Color::hex("#60A5FA"), move |_v| {}))
+												.child(Text::new(move || format!("{}%", group_in_vol.get().round() as u32)).style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(26.0))),
 								)
-										.child(device_button(
-									None,
-									Color::hex("#60A5FA"),
-									move || default_source.with(|d| d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())),
-									100.0,
-									move |cx, open| {
-										let audio = cx.audio();
-										let items = source_items_vec.clone();
-										cx.open_popup(move |_| device_popup("Route input to", &items, Color::hex("#60A5FA"), move |n| {
-											audio.set_default_source(&n);
-										}).on_close(move || open.set(false)));
-									},
-									source_open,
-								))
-								.child(toggle_btn)
+										.child(m3_dropdown(
+											source_open,
+											move || default_source.with(|d| d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())),
+											move || source_items_vec.clone(),
+											100.0,
+											{
+												let audio_for_source = audio.clone();
+												move |n| {
+													audio_for_source.set_default_source(&n);
+												}
+											},
+										))
+										.child(toggle_btn)
 						)
 						.child(stream_list)
 				}
@@ -816,17 +747,18 @@ pub fn audio_tab(cx: &Cx) -> Column {
 
 	let show_empty = groups.with(|g| g.is_empty());
 
-	Column::new()
-		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
-		.gap(PANE_GAP as u32)
-		.style(Style::new().width(EXPANDED_W))
+	m3_tab_shell(
+		Column::new()
+			.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
+			.gap(PANE_GAP as u32)
+			.style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H))
 		.child(
 			Row::new()
 				.gap(PANE_GAP as u32)
 				.align(Align::Center)
 				.style(Style::new().height(LIST_ROW_H))
-				.child(sink_pill)
-				.child(source_pill)
+				.child(sink_dropdown)
+				.child(source_dropdown)
 				.child(
 					Column::new()
 						.gap(8)
@@ -850,4 +782,5 @@ pub fn audio_tab(cx: &Cx) -> Column {
 				),
 		)
 		.child(if show_empty { empty_col } else { list_col })
+	)
 }

@@ -7,6 +7,10 @@
 use crabshell::prelude::*;
 use crate::theme::*;
 
+const LEFT_CARD_W: f32 = 330.0;
+const RIGHT_CARD_W: f32 = TAB_CONTENT_W - LEFT_CARD_W - PANE_GAP;
+const WIFI_ROW_W: f32 = RIGHT_CARD_W - 2.0 * CARD_PADDING;
+
 pub fn network_tab(cx: &Cx) -> Column {
 	let network = cx.network();
 	let devices = network.devices();
@@ -18,9 +22,13 @@ pub fn network_tab(cx: &Cx) -> Column {
 
 	// --- UI state ---------------------------------------------------------
 	let scanning = cx.signal(false);
+	let auth_mode = cx.signal("PSK / Simple".to_string());
 	let selected_ssid = cx.signal(String::new());
+	let ssid_input = cx.signal(String::new());
+	crate::notch::track_text(cx, ssid_input.clone());
 	let password = cx.signal(String::new());
 	let show_password = cx.signal(false);
+	let show_static_ip = cx.signal(false);
 	let status_msg = cx.signal(String::new());
 
 	// Enterprise (802.1X) profile fields.
@@ -31,7 +39,6 @@ pub fn network_tab(cx: &Cx) -> Column {
 	let eap_password = cx.signal(String::new());
 	let show_eap_password = cx.signal(false);
 	let ca_cert = cx.signal(String::new());
-	let no_ca_cert = cx.signal(true);
 	let domain_suffix = cx.signal(String::new());
 	let client_cert = cx.signal(String::new());
 	let private_key = cx.signal(String::new());
@@ -67,18 +74,6 @@ pub fn network_tab(cx: &Cx) -> Column {
 		selected_network.with(|n| n.as_ref().map_or(false, |n| n.connected))
 	});
 
-	let is_saved = cx.memo(move || {
-		let sel = selected_ssid.get();
-		if sel.is_empty() {
-			false
-		} else {
-			saved_connections
-				.get()
-				.iter()
-				.any(|c| c.ssid.as_deref() == Some(&sel))
-		}
-	});
-
 	let security = cx.memo(move || {
 		selected_network.with(|n| n.as_ref().map(|n| n.security).unwrap_or(WifiSecurity::Unknown))
 	});
@@ -97,29 +92,6 @@ pub fn network_tab(cx: &Cx) -> Column {
 		)
 	});
 
-	let is_enterprise = cx.memo(move || {
-		matches!(
-			security.get(),
-			WifiSecurity::WpaEap | WifiSecurity::Wpa2Eap | WifiSecurity::Wpa3SuiteB192
-		)
-	});
-
-	let security_label = cx.memo(move || {
-		match security.get() {
-			WifiSecurity::Open => "Open".to_string(),
-			WifiSecurity::Owe => "Enhanced Open".to_string(),
-			WifiSecurity::Wep => "WEP".to_string(),
-			WifiSecurity::WpaPsk | WifiSecurity::Wpa2Psk | WifiSecurity::Sae => {
-				"WPA-Personal".to_string()
-			}
-			WifiSecurity::WpaEap | WifiSecurity::Wpa2Eap | WifiSecurity::Wpa3SuiteB192 => {
-				"WPA-Enterprise".to_string()
-			}
-			WifiSecurity::Unknown => "Unknown".to_string(),
-			_ => "Unknown".to_string(),
-		}
-	});
-
 	let active_network = cx.memo(move || {
 		wifi_networks.get().iter().find(|n| n.connected).cloned()
 	});
@@ -136,16 +108,38 @@ pub fn network_tab(cx: &Cx) -> Column {
 		})
 	});
 
-	let device_ip = cx.memo(move || {
-		wifi_device.with(|d| d.as_ref().map(|d| d.ipv4_address.clone()).unwrap_or_default())
-	});
-
-	let active_signal = cx.memo(move || {
-		active_network.with(|n| n.as_ref().map(|n| n.strength).unwrap_or(0))
-	});
-
 	let is_connecting = cx.memo(move || {
 		wifi_device.with(|d| d.as_ref().map_or(false, |d| d.state == NetworkState::Connecting))
+	});
+
+	let active_device = cx.memo(move || {
+		devices.with(|list| {
+			list.iter()
+				.find(|d| d.kind == NetworkKind::Wifi && d.state == NetworkState::Connected)
+				.or_else(|| list.iter().find(|d| d.state == NetworkState::Connected))
+				.cloned()
+		})
+	});
+
+	let active_title = cx.memo(move || {
+		if let Some(net) = active_network.get() {
+			net.ssid.clone()
+		} else {
+			active_device.with(|d| {
+				d.as_ref()
+					.map(|d| d.interface.clone())
+					.unwrap_or_else(|| "Not connected".to_string())
+			})
+		}
+	});
+
+	let active_detail = cx.memo(move || {
+		let ip = active_device.with(|d| d.as_ref().map(|d| d.ipv4_address.clone()).unwrap_or_default());
+		if !ip.is_empty() {
+			ip
+		} else {
+			current_connection.get().unwrap_or_else(|| "No active network".to_string())
+		}
 	});
 
 	// Clean up stale selection if the chosen SSID vanishes after a rescan.
@@ -188,6 +182,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 		let network = network.clone();
 		let selected_network = selected_network.clone();
 		let password = password.clone();
+		let auth_mode = auth_mode.clone();
 		let is_open = is_open.clone();
 		let is_personal = is_personal.clone();
 		let status_msg = status_msg.clone();
@@ -199,6 +194,8 @@ pub fn network_tab(cx: &Cx) -> Column {
 			let ssid = net.ssid.clone();
 			status_msg.set(format!("Connecting to {ssid}…"));
 			let password = if is_open.get() {
+				None
+			} else if auth_mode.get() == "Enterprise" {
 				None
 			} else if is_personal.get() {
 				let psk = password.get();
@@ -221,6 +218,29 @@ pub fn network_tab(cx: &Cx) -> Column {
 		let status_msg = status_msg.clone();
 		move |_cx: &Cx| {
 			let dev = device_path.get();
+			if !dev.is_empty() {
+				network.disconnect(&dev);
+			}
+			let ssid = selected_ssid.get();
+			if !ssid.is_empty() {
+				status_msg.set(format!("Disconnected from {ssid}"));
+			}
+			selected_ssid.set(String::new());
+		}
+	};
+
+	let disconnect_active = {
+		let network = network.clone();
+		let active_device = active_device.clone();
+		let selected_ssid = selected_ssid.clone();
+		let status_msg = status_msg.clone();
+		let device_path = device_path.clone();
+		move |_cx: &Cx| {
+			let dev = active_device.with(|d| {
+				d.as_ref()
+					.map(|d| d.path.clone())
+					.unwrap_or_else(|| device_path.get())
+			});
 			if !dev.is_empty() {
 				network.disconnect(&dev);
 			}
@@ -263,7 +283,6 @@ pub fn network_tab(cx: &Cx) -> Column {
 		let eap_password = eap_password.clone();
 		let eap_method = eap_method.clone();
 		let phase2 = phase2.clone();
-		let no_ca_cert = no_ca_cert.clone();
 		let domain_suffix = domain_suffix.clone();
 		let client_cert = client_cert.clone();
 		let private_key = private_key.clone();
@@ -275,8 +294,8 @@ pub fn network_tab(cx: &Cx) -> Column {
 		let ipv4_gateway = ipv4_gateway.clone();
 		let ipv4_dns = ipv4_dns.clone();
 		let mac_mode = mac_mode.clone();
+		let auth_mode = auth_mode.clone();
 		let is_open = is_open.clone();
-		let is_enterprise = is_enterprise.clone();
 		let status_msg = status_msg.clone();
 		move |_cx: &Cx| {
 			let net = match selected_network.get() {
@@ -316,7 +335,7 @@ pub fn network_tab(cx: &Cx) -> Column {
 
 			if is_open.get() {
 				// Open: no security block needed.
-			} else if is_enterprise.get() {
+			} else if auth_mode.get() == "Enterprise" {
 				let mut sec = serde_json::Map::new();
 				sec.insert("key-mgmt".to_string(), serde_json::Value::String("wpa-eap".to_string()));
 				let mut eap = serde_json::Map::new();
@@ -345,15 +364,15 @@ pub fn network_tab(cx: &Cx) -> Column {
 						serde_json::Value::String(eap_password.get()),
 					);
 				}
-				if no_ca_cert.get() {
-					eap.insert(
-						"system-ca-certs".to_string(),
-						serde_json::Value::Bool(true),
-					);
-				} else if !ca_cert.get().is_empty() {
+				if !ca_cert.get().is_empty() {
 					eap.insert(
 						"ca-cert".to_string(),
 						serde_json::Value::String(ca_cert.get()),
+					);
+				} else {
+					eap.insert(
+						"system-ca-certs".to_string(),
+						serde_json::Value::Bool(true),
 					);
 				}
 				if !domain_suffix.get().is_empty() {
@@ -440,12 +459,12 @@ pub fn network_tab(cx: &Cx) -> Column {
 		}
 	};
 
-	let submit_password = {
+let submit = {
 		let connect = connect.clone();
 		let save_profile = save_profile.clone();
-		let is_enterprise = is_enterprise.clone();
-		move |_cx: &Cx, _text: &str| {
-			if is_enterprise.get() {
+		let auth_mode = auth_mode.clone();
+		move |_cx: &Cx| {
+			if auth_mode.get() == "Enterprise" {
 				save_profile(_cx);
 			} else {
 				connect(_cx);
@@ -453,539 +472,169 @@ pub fn network_tab(cx: &Cx) -> Column {
 		}
 	};
 
-	let style_card = || {
-		Style::new()
-			.width(EXPANDED_W / 2.0 - 24.0)
-			.background(CARD_BG)
-			.border(1.0, CARD_BORDER)
-			.radius(RADIUS_LG)
-	};
-
-	let style_pill = move |active: bool| {
-		Style::new()
-			.background(if active { ACCENT } else { CARD_LIFT })
-			.border(1.0, if active { ACCENT } else { CARD_BORDER })
-			.radius(RADIUS_SM)
-			.color(if active { Color::hex("#050505") } else { TEXT })
-	};
-
-	// --- Header: interactive Wi-Fi toggle ---------------------------------
-	let wifi_header = {
-		let on = wifi_enabled.clone();
-		Row::new()
-			.gap(PANE_GAP as u32)
-			.align(Align::Center)
-			.style(Style::new().height(24.0))
-			.child(
-				Button::new(
-					Row::new()
-						.gap(8)
-						.align(Align::Center)
-						.child(
-							Text::glyph(move || {
-								if on.get() {
-									"\u{f023}".to_string()
-								} else {
-									"\u{f00d}".to_string()
-								}
-							})
-							.style(Style::new().font(icon(12.0))),
-						)
-						.child(
-							Text::new(move || {
-								if on.get() {
-									"Wi-Fi On".to_string()
-								} else {
-									"Wi-Fi Off".to_string()
-								}
-							})
-							.style(Style::new().color(TEXT).font(type_title_small())),
-						),
-				)
-				.style(move || style_pill(on.get()))
-				.cursor(CursorShape::Pointer)
-				.on_click(toggle_wifi.clone()),
-			)
-			.child(Spacer::new().style(Style::new().grow(1.0)))
-	};
-
-	// --- Status card ------------------------------------------------------
-	let status_card = {
-		let current_connection = current_connection.clone();
-		let security_label = security_label.clone();
-		let active_signal = active_signal.clone();
-		let device_ip = device_ip.clone();
-		let is_connected = is_connected.clone();
-		let network = network.clone();
-		let network2 = network.clone();
-		let device_path = device_path.clone();
-		let selected_ssid = selected_ssid.clone();
-		let status_msg = status_msg.clone();
-		let wifi_enabled = wifi_enabled.clone();
-
-		Column::new()
-			.gap(PANE_GAP as u32)
-			.child(
-				Row::new()
-					.gap(8)
-					.align(Align::Center)
-					.style(Style::new().height(64.0))
-					.child(
-						Column::new()
-							.align(Align::Center)
-							.justify(Justify::Center)
-							.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
-							.child(
-								Text::glyph(move || {
-									if is_connected.get() {
-										"\u{f1eb}".to_string()
-									} else {
-										"\u{f012}".to_string()
-									}
-								})
-								.style(Style::new().font(icon(14.0)).color(ACCENT)),
-							),
-					)
-					.child(
-						Column::new()
-							.gap(2)
-							.style(Style::new().grow(1.0))
-							.child(
-								Text::new(move || {
-									current_connection
-										.get()
-										.clone()
-										.unwrap_or_else(|| "Not connected".to_string())
-								})
-								.style(Style::new().color(TEXT).font(type_title_medium()))
-								.elide(Elide::End),
-							)
-							.child(
-								Text::new(move || {
-									if is_connected.get() {
-										format!(
-											"{} • {}% • {}",
-											security_label.get(),
-											active_signal.get(),
-											device_ip.get()
-										)
-									} else {
-										wifi_device.with(|d| {
-											d.as_ref().map_or("Wi-Fi radio".to_string(), |d| match d.state {
-												NetworkState::Connected => "Connected".to_string(),
-												NetworkState::Connecting => "Connecting…".to_string(),
-												_ => "Disconnected".to_string(),
-											})
-										})
-									}
-								})
-								.style(Style::new().color(TEXT_MUTED).font(type_label_small())),
-							),
-					)
-					.child(Spacer::new().style(Style::new().grow(1.0)))
-					.child(
-						Button::new(
-							Text::glyph(move || {
-								if is_connected.get() {
-									"\u{f012}".to_string()
-								} else {
-									"\u{f023}".to_string()
-								}
-							})
-							.style(Style::new().font(icon(14.0)).color(ACCENT)),
-						)
-						.style(Style::new().width(28.0).height(26.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
-						.cursor(CursorShape::Pointer)
-						.on_click(move |_cx| {
-							if is_connected.get() {
-								let dev = device_path.get();
-								if !dev.is_empty() {
-									network2.disconnect(&dev);
-								}
-								let ssid = selected_ssid.get();
-								if !ssid.is_empty() {
-									status_msg.set(format!("Disconnected from {ssid}"));
-								}
-								selected_ssid.set(String::new());
-							} else {
-								network2.set_wifi_enabled(!wifi_enabled.get());
-							}
-						}),
-					),
-			)
-			.child_when(
-				move || is_connected.get(),
-				move |_cx| {
-		let network = network.clone();
-		let device_path = device_path.clone();
-					let selected_ssid = selected_ssid.clone();
-					let status_msg = status_msg.clone();
-					Row::new()
-						.gap(8)
-						.align(Align::Center)
-						.style(Style::new().height(34.0).radius(RADIUS_MD).background(Color::hex("#151519")).border(1.0, Color::hex("#2C2C33")))
-						.child(
-							Button::new(Text::glyph("\u{f127}").style(Style::new().font(icon(11.0)).color(Color::hex("#FCA5A5"))))
-								.style(Style::new().width(28.0).height(26.0).radius(RADIUS_SM).background(Color::hex("#4A252B")).border(1.0, Color::hex("#F87171")))
-								.cursor(CursorShape::Pointer)
-								.on_click(move |_cx| {
-									let dev = device_path.get();
-									if !dev.is_empty() {
-										network.disconnect(&dev);
-									}
-									let ssid = selected_ssid.get();
-									if !ssid.is_empty() {
-										status_msg.set(format!("Disconnected from {ssid}"));
-									}
-									selected_ssid.set(String::new());
-								}),
-						)
-						.child(
-							Text::new("Disconnect").style(Style::new().color(TEXT_MUTED).font(type_label_small())),
-						)
-				},
-			)
-	};
-
-	// --- Editor card (selection-driven) -----------------------------------
-	let build_editor_empty = move |_cx: &Cx| {
-		Column::new()
-			.align(Align::Center)
-			.justify(Justify::Center)
-			.gap(8)
-			.style(Style::new().width(EXPANDED_W / 2.0 - 24.0).height(220.0))
-			.child(
-				Text::new("Select a network to connect or edit its profile")
-					.style(Style::new().color(TEXT_MUTED).font(type_body_medium())),
-			)
-	};
-
-	let build_editor_content = {
+	crate::notch::track_text(cx, password.clone());
+	crate::notch::track_text(cx, identity.clone());
+	crate::notch::track_text(cx, eap_password.clone());
+	let build_form_body = {
+		let auth_mode = auth_mode.clone();
+		let ssid_input = ssid_input.clone();
 		let password = password.clone();
 		let show_password = show_password.clone();
-		let submit_password = submit_password.clone();
-		let identity = identity.clone();
-		let anonymous_identity = anonymous_identity.clone();
-		let eap_password = eap_password.clone();
-		let show_eap_password = show_eap_password.clone();
-		let no_ca_cert = no_ca_cert.clone();
-		let domain_suffix = domain_suffix.clone();
 		let eap_method = eap_method.clone();
 		let phase2 = phase2.clone();
-		move |_cx: &Cx| {
-			// Password field with visibility toggle.
-			let password_row = Row::new()
-				.gap(8)
-				.align(Align::Center)
-				.style(Style::new().height(34.0))
+		let identity = identity.clone();
+		let eap_password = eap_password.clone();
+		let show_eap_password = show_eap_password.clone();
+		let ca_cert = ca_cert.clone();
+		let show_static_ip = show_static_ip.clone();
+		let ipv4_manual = ipv4_manual.clone();
+		let ipv4_ip = ipv4_ip.clone();
+		let ipv4_gateway = ipv4_gateway.clone();
+		let ipv4_dns = ipv4_dns.clone();
+		let disconnect = disconnect.clone();
+		let forget = forget.clone();
+		let is_connected = is_connected.clone();
+		let status_msg = status_msg.clone();
+		move || {
+			let auth_mode = auth_mode.clone();
+			let ssid_input = ssid_input.clone();
+			let password = password.clone();
+			let show_password = show_password.clone();
+			let eap_method = eap_method.clone();
+			let phase2 = phase2.clone();
+			let identity = identity.clone();
+			let eap_password = eap_password.clone();
+			let show_eap_password = show_eap_password.clone();
+			let ca_cert = ca_cert.clone();
+			let show_static_ip = show_static_ip.clone();
+			let ipv4_manual = ipv4_manual.clone();
+			let ipv4_ip = ipv4_ip.clone();
+			let ipv4_gateway = ipv4_gateway.clone();
+			let ipv4_dns = ipv4_dns.clone();
+			let disconnect = disconnect.clone();
+			let forget = forget.clone();
+			let is_connected = is_connected.clone();
+			let status_msg = status_msg.clone();
+			Column::new()
+				.gap(6)
+				.style(Style::new().min_height(0.0))
 				.child(
-					TextInput::new(password.clone())
-						.placeholder("Password…")
-						.password(move || !show_password.get())
-						.on_accept(submit_password.clone())
-						.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM)),
-				)
-				.child(
-					Button::new(Text::glyph(if show_password.get() { "\u{f070}" } else { "\u{f06e}" }))
-						.style(Style::new().width(34.0).height(34.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM))
-						.cursor(CursorShape::Pointer)
-						.on_click(move |_cx| {
-							let show_password = show_password.clone();
-							show_password.set(!show_password.get());
-						}),
-				);
-			// Scrollable editor body.
-			let body = Column::new().gap(PANE_GAP as u32)
-				.child(password_row)
-				.child(
-					Row::new()
-						.gap(8)
-						.align(Align::Center)
-						.style(Style::new().height(24.0))
-						.child(
-							Text::new(move || {
-								let net = selected_network.get();
-								match net {
-									Some(n) => format!("Connect to \"{}\"", n.ssid),
-									None => "Connect to network".to_string(),
-								}
-							})
-							.style(Style::new().color(TEXT).font(type_title_small()))
-							.style(Style::new().grow(1.0)),
-					),
-				)
-				.child(
-					Text::new(move || security_label.get())
-						.style(Style::new().color(ACCENT).font(type_label_small())),
+					TextInput::new(ssid_input.clone())
+						.placeholder("Network SSID...")
+						.style(Style::new()
+							.height(28.0)
+							.padding(0, 10)
+							.background(INPUT_BG)
+							.border(1.0, INPUT_BORDER)
+							.radius(RADIUS_SM)
+							.color(TEXT)
+							.font(type_body_small())),
 				)
 				.child_when(
-					move || !selected_ssid.get().is_empty() && is_saved.get(),
+					move || auth_mode.get() == "Enterprise",
 					move |_cx| {
-						Text::new("Saved network").style(Style::new().color(TEXT_MUTED).font(type_label_small()))
+						Column::new()
+							.gap(6)
+							.child(
+								Row::new()
+									.gap(6)
+									.align(Align::Center)
+									.style(Style::new().height(26.0))
+									.child(Text::new("EAP").style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(72.0)))
+									.child(selector_pill("PEAP", eap_method, "peap"))
+									.child(selector_pill("TTLS", eap_method, "ttls")),
+							)
+							.child(
+								Row::new()
+									.gap(6)
+									.align(Align::Center)
+									.style(Style::new().height(26.0))
+									.child(Text::new("Phase 2").style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(72.0)))
+									.child(selector_pill("MSCHAPv2", phase2, "mschapv2"))
+									.child(selector_pill("PAP", phase2, "pap"))
+									.child(selector_pill("GTC", phase2, "gtc")),
+							)
+							.child(labeled_input("Identity", identity.clone(), "Identity (e.g. user@domain)"))
+							.child(labeled_password_row("Password", eap_password.clone(), "EAP password…", show_eap_password.clone()))
+							.child(labeled_input("CA certificate", ca_cert.clone(), "CA cert path (optional)"))
 					},
 				)
-		// Enterprise (802.1X) fields.
-		.child_when(
-			move || is_enterprise.get(),
-			move |_cx| {
-				let eap_method = eap_method.clone();
-				let phase2 = phase2.clone();
-				let eap_password = eap_password.clone();
-				let show_eap_password = show_eap_password.clone();
-				Column::new().gap(PANE_GAP as u32)
-					.child(
+				.child_when(
+					move || auth_mode.get() != "Enterprise",
+					move |_cx| {
+						Column::new()
+							.gap(6)
+							.child(labeled_password_row("Password", password.clone(), "Password…", show_password.clone()))
+					},
+				)
+				.child_when(
+					move || show_static_ip.get(),
+					move |_cx| {
+						Column::new()
+							.gap(6)
+							.child(
+								Row::new()
+									.gap(6)
+									.align(Align::Center)
+									.style(Style::new().height(28.0))
+									.child(Text::new("IP").style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(72.0)))
+									.child(
+										Button::new(Text::new(move || if ipv4_manual.get() { "Manual" } else { "DHCP" }.to_string()))
+											.style(move || Style::new()
+												.height(24.0)
+												.padding(0, 8)
+												.radius(RADIUS_SM)
+												.background(if ipv4_manual.get() { ACCENT } else { CARD_LIFT })
+												.border(1.0, if ipv4_manual.get() { ACCENT } else { CARD_BORDER })
+												.color(if ipv4_manual.get() { Color::hex("#050505") } else { TEXT }))
+											.cursor(CursorShape::Pointer)
+											.on_click(move |_cx| ipv4_manual.update(|v| *v = !*v)),
+									),
+							)
+							.child(labeled_input("IPv4/CIDR", ipv4_ip.clone(), "192.168.1.50/24"))
+							.child(labeled_input("Gateway", ipv4_gateway.clone(), "192.168.1.1"))
+							.child(labeled_input("DNS", ipv4_dns.clone(), "1.1.1.1, 8.8.8.8"))
+					},
+				)
+				.child_when(
+					move || is_connected.get(),
+					move |_cx| {
 						Row::new()
 							.gap(8)
 							.align(Align::Center)
 							.style(Style::new().height(34.0))
 							.child(
-								Text::new("EAP method")
-									.style(Style::new().color(TEXT_MUTED).font(type_label_small()))
-									.style(Style::new().width(86.0)),
-							)
-							.child(
-								Button::new(Text::new(eap_method.get()))
-									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM))
+								Button::new(Text::new("Disconnect").style(Style::new().color(Color::hex("#FCA5A5")).font(type_label_small())))
+									.style(Style::new().grow(1.0).height(30.0).radius(RADIUS_SM).background(Color::hex("#4A252B")).border(1.0, Color::hex("#F87171")))
 									.cursor(CursorShape::Pointer)
-									.on_click(move |_cx| {
-										let eap_method = eap_method.clone();
-										let next = match eap_method.get().as_str() {
-											"peap" => "ttls",
-											"ttls" => "tls",
-											"tls" => "pwd",
-											_ => "peap",
-										};
-										eap_method.set(next.to_string());
-									}),
-							),
-					)
-					.child(
-						Row::new()
-							.gap(8)
-							.align(Align::Center)
-							.style(Style::new().height(34.0))
-							.child(
-								Text::new("Phase 2")
-									.style(Style::new().color(TEXT_MUTED).font(type_label_small()))
-									.style(Style::new().width(86.0)),
+									.on_click(disconnect.clone()),
 							)
 							.child(
-								Button::new(Text::new(phase2.get()))
-									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM))
+								Button::new(Text::new("Forget").style(Style::new().color(Color::hex("#F87171")).font(type_label_small())))
+									.style(Style::new().width(90.0).height(30.0).radius(RADIUS_SM).background(Color::hex("#2A161B")).border(1.0, Color::hex("#F87171")))
 									.cursor(CursorShape::Pointer)
-									.on_click(move |_cx| {
-										let phase2 = phase2.clone();
-										let next = match phase2.get().as_str() {
-											"mschapv2" => "pap",
-											"pap" => "gtc",
-											"gtc" => "mschap",
-											_ => "mschapv2",
-										};
-										phase2.set(next.to_string());
-									}),
+									.on_click(forget.clone()),
 							)
-							.visible(move || eap_method.get() == "peap" || eap_method.get() == "ttls"),
-					)
-					.child(
-						Row::new()
-							.gap(8)
-							.align(Align::Center)
-							.style(Style::new().height(34.0))
-							.child(
-								Text::new("Identity")
-									.style(Style::new().color(TEXT_MUTED).font(type_label_small()))
-									.style(Style::new().width(86.0)),
-							)
-							.child(
-								TextInput::new(identity.clone())
-									.placeholder("user@domain")
-									
-									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM)),
-							),
-					)
-					.child(
-						Row::new()
-							.gap(8)
-							.align(Align::Center)
-							.style(Style::new().height(34.0))
-							.child(
-								Text::new("Anonymous identity")
-									.style(Style::new().color(TEXT_MUTED).font(type_label_small()))
-									.style(Style::new().width(86.0)),
-							)
-							.child(
-								TextInput::new(anonymous_identity.clone())
-									.placeholder("anonymous@domain")
-									
-									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM)),
-							),
-					)
-					.child(
-						Row::new()
-							.gap(8)
-							.align(Align::Center)
-							.style(Style::new().height(34.0))
-							.child(
-								Text::new("EAP password")
-									.style(Style::new().color(TEXT_MUTED).font(type_label_small()))
-									.style(Style::new().width(86.0)),
-							)
-							.child(
-								TextInput::new(eap_password.clone())
-									.placeholder("EAP password…")
-									.password(move || !show_eap_password.get())
-									
-									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM)),
-							),
-					)
-					.child(
-						Row::new()
-							.gap(8)
-							.align(Align::Center)
-							.style(Style::new().height(34.0))
-							.child(
-								Text::new("CA certificate")
-									.style(Style::new().color(TEXT_MUTED).font(type_label_small()))
-									.style(Style::new().width(86.0)),
-							)
-							.child(
-								Button::new(Text::new(if no_ca_cert.get() { "No CA" } else { "Browse" }))
-									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM))
-									.cursor(CursorShape::Pointer)
-									.on_click(move |_cx| {
-										let no_ca_cert = no_ca_cert.clone();
-										no_ca_cert.set(!no_ca_cert.get());
-									}),
-							),
-					)
-					.child(
-						Row::new()
-							.gap(8)
-							.align(Align::Center)
-							.style(Style::new().height(34.0))
-							.child(
-								Text::new("Domain suffix")
-									.style(Style::new().color(TEXT_MUTED).font(type_label_small()))
-									.style(Style::new().width(86.0)),
-							)
-							.child(
-								TextInput::new(domain_suffix.clone())
-									.placeholder("example.edu")
-									
-									.style(Style::new().grow(1.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM)),
-							),
-					)
-					// Bottom padding so the last field is never clipped behind the action bar.
-					.child(Spacer::new().style(Style::new().height(64.0)))
-			},
-		);
-
-			// Action bar.
-			let action_bar = {
-				let connect = connect.clone();
-				let disconnect = disconnect.clone();
-				let forget = forget.clone();
-				let forget_connected = forget.clone();
-				let save_profile = save_profile.clone();
-				let is_connected = is_connected.clone();
-				let is_open = is_open.clone();
-				let is_enterprise = is_enterprise.clone();
-				let is_personal = is_personal.clone();
-				let is_connecting = is_connecting.clone();
-				let selected_ssid = selected_ssid.clone();
-				Row::new()
-					.gap(8)
-					.align(Align::Center)
-					.style(Style::new().height(38.0))
-					.child_when(
-						move || !is_connected.get(),
-						move |_cx| {
-							let forget = forget.clone();
-							let save_profile = save_profile.clone();
-							let connect = connect.clone();
-							Column::new().gap(8)
-								.child(
-									Button::new(
-										Text::new(move || {
-											if is_connecting.get() {
-												"Connecting…".to_string()
-											} else {
-												"Connect".to_string()
-											}
-										})
-										.style(Style::new().color(Color::hex("#050505")).font(type_label_small())),
-									)
-									.style(Style::new().grow(1.0).height(30.0).radius(RADIUS_SM).background(ACCENT))
-									.cursor(CursorShape::Pointer)
-									.enabled(move || {
-										!is_connecting.get()
-											&& !selected_ssid.get().is_empty()
-											&& (is_open.get() || is_personal.get() || is_enterprise.get())
-									})
-									.on_click(move |_cx| {
-										if is_enterprise.get() {
-											save_profile(_cx);
-										} else {
-											connect(_cx);
-										}
-									}),
-								)
-								.child_when(
-									move || is_saved.get(),
-									move |_cx| {
-										let forget = forget.clone();
-										Column::new().gap(8)
-											.child(
-												Button::new(Text::new("Edit Password").style(Style::new().color(TEXT).font(type_label_small())))
-													.style(Style::new().width(110.0).height(30.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
-													.cursor(CursorShape::Pointer)
-													.on_click(move |_cx| {}),
-											)
-											.child(
-												Button::new(Text::new("Forget").style(Style::new().color(Color::hex("#F87171")).font(type_label_small())))
-													.style(Style::new().width(90.0).height(30.0).radius(RADIUS_SM).background(Color::hex("#2A161B")).border(1.0, Color::hex("#F87171")))
-													.cursor(CursorShape::Pointer)
-													.on_click(forget.clone()),
-											)
-									},
-								)
-						},
-					)
-					.child_when(
-						move || is_connected.get(),
-						move |_cx| {
-							let disconnect = disconnect.clone();
-							let forget_connected = forget_connected.clone();
-							Column::new().gap(8)
-								.child(
-									Button::new(Text::new("Disconnect").style(Style::new().color(Color::hex("#FCA5A5")).font(type_label_small())))
-										.style(Style::new().grow(1.0).height(30.0).radius(RADIUS_SM).background(Color::hex("#4A252B")).border(1.0, Color::hex("#F87171")))
-										.cursor(CursorShape::Pointer)
-										.on_click(disconnect.clone()),
-								)
-								.child(
-									Button::new(Text::new("Forget").style(Style::new().color(Color::hex("#F87171")).font(type_label_small())))
-										.style(Style::new().width(90.0).height(30.0).radius(RADIUS_SM).background(Color::hex("#2A161B")).border(1.0, Color::hex("#F87171")))
-										.cursor(CursorShape::Pointer)
-										.on_click(forget_connected.clone()),
-								)
-						},
-					)
-			};
-
-			Column::new()
-				.gap(PANE_GAP as u32)
-				.child(body)
-				.child(action_bar)
+					},
+				)
+				.child_when(
+					move || !status_msg.get().is_empty(),
+					move |_cx| {
+						Text::new(status_msg.get())
+							.style(Style::new().color(ACCENT).font(type_label_small()))
+							.elide(Elide::End)
+					},
+				)
 		}
 	};
-	// --- Network list (scrollable, space-between rows) --------------------
+	// --- Network list (scrollable) -----------------------------------------
 	let build_network_list = {
 		let selected_ssid = selected_ssid.clone();
-		let saved_connections = saved_connections.clone();
+		let ssid_input = ssid_input.clone();
+		let auth_mode = auth_mode.clone();
 		move |_cx: &Cx| {
 			Column::new()
-				.gap(8)
+				.gap(6)
 				.style(Style::new().grow(1.0))
 				.children_keyed(
 					move || wifi_networks.get(),
@@ -993,198 +642,446 @@ pub fn network_tab(cx: &Cx) -> Column {
 					move |_cx, net| {
 						let n = net.get();
 						let ssid = n.ssid.clone();
-						let chosen = selected_ssid.get() == ssid;
-						let in_use = n.connected;
-						let security = n.security;
-						let signal = n.strength;
 						let ssid2 = ssid.clone();
-						let ssid_saved = saved_connections.with(|s| s.iter().any(|c| c.ssid.as_deref() == Some(&ssid)));
-
-						let badge: Option<(&'static str, Color)> = if in_use {
-							Some(("Connected", ACCENT))
-						} else if ssid_saved {
-							Some(("Saved", CHIP_ACTIVE_BORDER))
-						} else if is_enterprise_security(security) {
-							Some(("802.1X", TEXT_MUTED))
-						} else {
-							None
-						};
-
+						let secured = n.secured;
+						let enterprise = is_enterprise_security(n.security);
 						Button::new(
 							Row::new()
-								.gap(PANE_GAP as u32)
+								.gap(8)
 								.align(Align::Center)
-								.style(Style::new().height(40.0).padding(0, CARD_PADDING_COMPACT as u32))
-								// Left group: signal icon + SSID (+ badge).
+								.justify(Justify::SpaceBetween)
+								.style(Style::new().width(WIFI_ROW_W))
 								.child(
-									Row::new().gap(8).align(Align::Center)
-										.child(
-											Text::glyph(security_icon(security))
-												.style(Style::new().font(icon(12.0)).color(if in_use { ACCENT } else { TEXT })),
-										)
-										.child(
-											Text::new(ssid.clone()).elide(Elide::End).style(Style::new().color(TEXT).font(type_title_small())).style(Style::new().grow(1.0)),
-										)
-										.child_when(
-											move || badge.is_some(),
-											move |_cx| {
-												let (label, color) = badge.unwrap();
-												Text::new(label)
-													.style(Style::new().color(color).font(type_label_small()))
-													.style(Style::new().padding(1, 6).background(Color::hex("#1D1D24")).border(1.0, color).radius(RADIUS_XS))
-											},
-										),
+									Text::glyph("\u{f1eb}")
+										.style(Style::new().font(icon(12.0)).color(if n.connected { ACCENT } else { TEXT })),
 								)
-								// Spacer pushes the right group to the far edge.
-								.child(Spacer::new().style(Style::new().grow(1.0)))
-								// Right group: lock + signal + arrow.
+								.child(
+									Text::new(ssid.clone())
+										.elide(Elide::End)
+										.style(Style::new().color(TEXT).font(type_title_small()).grow(1.0)),
+								)
 								.child_when(
-									move || !matches!(security, WifiSecurity::Open | WifiSecurity::Owe | WifiSecurity::Unknown),
-									move |_cx| {
-										Text::glyph("\u{f023}").style(Style::new().font(icon(10.0)).color(TEXT_MUTED))
-									},
+									move || secured,
+									move |_cx| Text::glyph("\u{f023}").style(Style::new().font(icon(10.0)).color(TEXT_MUTED)),
 								)
 								.child(
-									Text::new(format!("{signal}%")).style(Style::new().color(TEXT_DIM).font(type_body_small())).style(Style::new().width(32.0)),
+									Text::new(format!("{}%", n.strength))
+										.style(Style::new().color(TEXT_MUTED).font(type_body_small()).width(32.0).text_align(TextAlign::End)),
 								)
-								.child(
-									Text::new("\u{f061}").style(Style::new().font(icon(10.0)).color(TEXT_MUTED)),
-								),
+								.child(Text::glyph("\u{f061}").style(Style::new().font(icon(10.0)).color(TEXT_MUTED))),
 						)
-						.style(move || {
-							let bg = if in_use {
-								"#211C30".to_string()
-							} else if chosen {
-								"#1C1B26".to_string()
-							} else {
-								"#141418".to_string()
-							};
-							let border = if in_use || chosen { ACCENT } else { Color::hex("#222228") };
-							Style::new().background(Color::hex(&bg)).border(1.0, border).radius(RADIUS_MD)
-						})
+						.style(Style::new().width(WIFI_ROW_W).height(40.0).padding(0, 12).background(CARD_LIFT).border(1.0, CARD_BORDER).radius(RADIUS_MD))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {
 							selected_ssid.set(ssid2.clone());
+							ssid_input.set(ssid2.clone());
+							if enterprise {
+								auth_mode.update(|v| *v = "Enterprise".to_string());
+							} else {
+								auth_mode.update(|v| *v = "PSK / Simple".to_string());
+							}
 						})
 					},
 				)
 		}
 	};
 
-	// --- Right header -----------------------------------------------------
-	let right_header = {
-		let scanning = scanning.clone();
-		let wifi_enabled = wifi_enabled.clone();
-		let rescan = rescan.clone();
-		Row::new()
-			.gap(PANE_GAP as u32)
-			.align(Align::Center)
-			.style(Style::new().height(24.0))
+	// --- Current connection card -------------------------------------------
+	let current_connection_card = {
+		let active_title = active_title.clone();
+		let active_detail = active_detail.clone();
+		let active_device = active_device.clone();
+		let disconnect_active = disconnect_active.clone();
+		Column::new()
+			.gap(8)
+			.style(
+				Style::new()
+					.height(82.0)
+					.background(CARD_BG)
+					.border(1.0, CARD_BORDER)
+					.radius(RADIUS_LG)
+					.padding(CARD_PADDING as u32, CARD_PADDING as u32),
+			)
+			.child(Text::new("Current Connection").style(Style::new().color(TEXT).font(type_title_small())))
 			.child(
-				Text::new("Wi-Fi Networks").style(Style::new().color(TEXT).font(type_title_medium())),
+				Row::new()
+					.gap(8)
+					.align(Align::Center)
+					.justify(Justify::SpaceBetween)
+					.child(
+						Row::new()
+							.gap(8)
+							.align(Align::Center)
+							.child(
+								Text::new(move || active_title.get())
+									.elide(Elide::End)
+									.style(Style::new().color(TEXT).font(type_title_small()).grow(1.0)),
+							)
+							.child(
+								Text::new(move || active_detail.get())
+									.style(Style::new().color(TEXT_MUTED).font(type_label_small())),
+							),
+					)
+					.child_when(
+						move || active_device.get().is_some(),
+						move |_cx| {
+							let disconnect_active = disconnect_active.clone();
+							Button::new(
+								Text::glyph("\u{f127}").style(Style::new().font(icon(12.0)).color(Color::hex("#FCA5A5"))),
+							)
+							.style(
+								Style::new()
+									.width(28.0)
+									.height(28.0)
+									.radius(RADIUS_SM)
+									.background(Color::hex("#2E151B"))
+									.border(1.0, Color::hex("#F87171")),
+							)
+							.cursor(CursorShape::Pointer)
+							.on_click(move |_cx| disconnect_active(_cx))
+						},
+					),
 			)
-			.child_when(
-				move || wifi_enabled.get(),
-				move |_cx| {
-					Column::new().gap(2)
-						.child(
-							Row::new().gap(8).align(Align::Center)
-								.child_when(
-									move || scanning.get(),
-									move |_cx| {
-										Text::new("Scanning…").style(Style::new().color(ACCENT).font(type_label_small()))
-									},
-								)
-								.child(
-									Button::new(Text::glyph("\u{f002}").style(Style::new().font(icon(11.0)).color(ACCENT)))
-										.style(Style::new().width(22.0).height(22.0).radius(RADIUS_XS).background(CARD_LIFT).border(1.0, CARD_BORDER))
-										.cursor(CursorShape::Pointer)
-										.on_click(rescan.clone()),
-								)
-						)
-					},
-			)
-			.child(Spacer::new().style(Style::new().grow(1.0)))
 	};
 
-	let subtitle = cx.memo(move || {
-		if wifi_enabled.get() {
-			let count = wifi_networks.get().len();
-			if count == 0 {
-				"No networks found".to_string()
-			} else {
-				format!("{count} networks")
-			}
-		} else {
-			"Wi-Fi is turned off".to_string()
-		}
-	});
+	// --- Network auth & editor card ----------------------------------------
+	let auth_editor_card = {
+		let auth_mode = auth_mode.clone();
+		let show_static_ip = show_static_ip.clone();
+		let submit = submit.clone();
+		let is_connecting = is_connecting.clone();
+		let is_connected = is_connected.clone();
+		let selected_ssid = selected_ssid.clone();
+		let is_open = is_open.clone();
+		let is_personal = is_personal.clone();
+		Column::new()
+			.gap(8)
+			.style(
+				Style::new()
+					.grow(1.0)
+					.background(CARD_BG)
+					.border(1.0, CARD_BORDER)
+					.radius(RADIUS_LG)
+					.min_height(0.0)
+					.clip(true)
+					.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING as u32),
+			)
+			.child(
+				Row::new()
+					.style(Style::new().height(26.0))
+					.gap(8)
+					.align(Align::Center)
+					.justify(Justify::SpaceBetween)
+					.child(Text::new("Network Auth & Editor").style(Style::new().color(TEXT).font(type_title_small())))
+					.child(
+						Row::new()
+							.gap(6)
+							.align(Align::Center)
+							.child(
+								Button::new(
+									Text::new(move || {
+										if auth_mode.get() == "Enterprise" {
+											"Enterprise ▾".to_string()
+										} else {
+											"PSK / Simple".to_string()
+										}
+									})
+									.style(move || {
+										Style::new()
+											.color(if auth_mode.get() == "Enterprise" { ACCENT } else { TEXT_MUTED })
+											.font(type_label_small())
+									}),
+								)
+								.style(Style::new().background(SURFACE_LITE).radius(RADIUS_SM).padding(4, 8))
+								.cursor(CursorShape::Pointer)
+								.on_click(move |_cx| {
+									let next = if auth_mode.get() == "Enterprise" {
+										"PSK / Simple"
+									} else {
+										"Enterprise"
+									};
+									auth_mode.update(|v| *v = next.to_string());
+								}),
+							)
+							.child(
+								Button::new(Text::glyph("\u{f013}").style(Style::new().font(icon(12.0)).color(TEXT_MUTED)))
+									.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
+									.cursor(CursorShape::Pointer)
+									.on_click(move |_cx| show_static_ip.update(|v| *v = !*v)),
+							),
+					),
+			)
+			.child(ScrollView::new(build_form_body()).style(Style::new().grow(1.0).min_height(0.0).clip(true)))
+			.child(
+				Button::new(
+					Text::new(move || if is_connecting.get() { "Connecting…".to_string() } else { "Connect".to_string() })
+						.style(Style::new().color(Color::hex("#050505")).font(type_label_small())),
+				)
+				.style(Style::new()
+					.align_self(Align::Stretch)
+					.height(30.0)
+					.radius(RADIUS_SM)
+					.background(ACCENT))
+				.cursor(CursorShape::Pointer)
+				.enabled(move || {
+					!is_connecting.get()
+						&& !is_connected.get()
+						&& !selected_ssid.get().is_empty()
+						&& (is_open.get() || is_personal.get() || auth_mode.get() == "Enterprise")
+				})
+				.on_click(move |_cx| submit(_cx)),
+			)
+	};
 
-	// --- Empty state (right, shown when Wi-Fi off) ------------------------
-	let build_empty_state = move |_cx: &Cx| {
+	// --- Wi-Fi card ---------------------------------------------------------
+	let toggle_wifi_empty = toggle_wifi.clone();
+	let toggle_wifi_card = toggle_wifi.clone();
+	let build_wifi_empty_off = move |_cx: &Cx| {
 		Column::new()
 			.align(Align::Center)
 			.justify(Justify::Center)
 			.gap(8)
 			.style(Style::new().grow(1.0))
 			.child(
-				Column::new().align(Align::Center).gap(8)
+				Column::new()
+					.align(Align::Center)
+					.gap(8)
 					.child(Text::glyph("\u{f00d}").style(Style::new().font(icon(32.0)).color(TEXT_DIM)))
 					.child(Text::new("Wi-Fi is turned off").style(Style::new().color(TEXT).font(type_title_medium())))
 					.child(
 						Button::new(Text::new("Enable Wi-Fi").style(Style::new().color(Color::hex("#050505")).font(type_label_small())))
 							.style(Style::new().width(110.0).height(30.0).radius(RADIUS_SM).background(ACCENT))
 							.cursor(CursorShape::Pointer)
-							.on_click(toggle_wifi.clone()),
+							.on_click(toggle_wifi_empty.clone()),
 					),
+			)
+	};
+
+	let build_wifi_empty_scan = {
+		let scanning = scanning.clone();
+		move |_cx: &Cx| {
+			Column::new()
+				.align(Align::Center)
+				.justify(Justify::Center)
+				.style(Style::new().grow(1.0))
+				.child(Text::new(
+					if scanning.get() { "Scanning…" } else { "No Wi-Fi networks found" },
+				)
+				.style(Style::new().color(TEXT_DIM).font(type_body_small())))
+		}
+	};
+
+	let wifi_card = {
+		let wifi_enabled = wifi_enabled.clone();
+		let rescan = rescan.clone();
+		Column::new()
+			.gap(8)
+			.style(
+				Style::new()
+					.grow(1.0)
+					.width(RIGHT_CARD_W)
+					.height(TAB_CONTENT_H)
+					.background(CARD_BG)
+					.border(1.0, CARD_BORDER)
+					.radius(RADIUS_LG)
+					.padding(CARD_PADDING as u32, CARD_PADDING as u32),
+			)
+			.child(
+				Row::new()
+					.gap(8)
+					.align(Align::Center)
+					.justify(Justify::SpaceBetween)
+					.child(Text::new("Wi-Fi").style(Style::new().color(TEXT).font(type_title_medium())))
+					.child(
+						Row::new()
+							.gap(8)
+							.align(Align::Center)
+							.child(
+								Button::new(Text::glyph("\u{f021}").style(Style::new().font(icon(12.0)).color(TEXT_MUTED)))
+									.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
+									.cursor(CursorShape::Pointer)
+									.on_click(rescan.clone()),
+							)
+							.child(
+								Button::new(
+									Column::new()
+										.gap(0)
+										.style(Style::new().width(44.0).height(24.0))
+										.child_when(
+											move || !wifi_enabled.get(),
+											move |_cx| {
+												Row::new()
+													.gap(0)
+													.align(Align::Center)
+													.style(Style::new().width(44.0).height(24.0))
+													.child(Row::new().style(Style::new().width(18.0).height(18.0).radius(9.0).background(Color::hex("#050505"))))
+													.child(Spacer::new().style(Style::new().grow(1.0)))
+											},
+										)
+										.child_when(
+											move || wifi_enabled.get(),
+											move |_cx| {
+												Row::new()
+													.gap(0)
+													.align(Align::Center)
+													.style(Style::new().width(44.0).height(24.0))
+													.child(Spacer::new().style(Style::new().grow(1.0)))
+													.child(Row::new().style(Style::new().width(18.0).height(18.0).radius(9.0).background(Color::hex("#050505"))))
+											},
+										),
+									)
+									.style(move || {
+										Style::new()
+											.width(44.0)
+											.height(24.0)
+											.radius(RADIUS_PILL)
+											.background(if wifi_enabled.get() { Color::hex("#E5E5EA") } else { Color::hex("#2E2E36") })
+									})
+									.cursor(CursorShape::Pointer)
+									.on_click(toggle_wifi_card.clone()),
+							),
+					),
+			)
+			.child_when(
+				move || wifi_enabled.get() && !wifi_networks.get().is_empty(),
+				move |_cx| {
+					Row::new()
+						.style(Style::new().background(SURFACE_LITE).radius(RADIUS_SM).padding(2, 8))
+						.child(Text::new("Available").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
+				},
+			)
+			.child_when(
+				move || wifi_enabled.get() && !wifi_networks.get().is_empty(),
+				move |_cx| ScrollView::new(build_network_list(_cx)).style(Style::new().grow(1.0).clip(true)),
+			)
+			.child_when(
+				move || !wifi_enabled.get(),
+				move |_cx| build_wifi_empty_off(_cx),
+			)
+			.child_when(
+				move || wifi_enabled.get() && wifi_networks.get().is_empty(),
+				move |_cx| build_wifi_empty_scan(_cx),
 			)
 	};
 
 	// --- Layout -----------------------------------------------------------
 	let left_column = Column::new()
-		.style(style_card())
-		.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
+		.style(Style::new().width(LEFT_CARD_W).height(TAB_CONTENT_H))
 		.gap(PANE_GAP as u32)
-		.child(status_card)
-		.child_when(move || selected_ssid.get().is_empty(), build_editor_empty)
-		.child_when(move || !selected_ssid.get().is_empty(), build_editor_content);
+		.child(current_connection_card)
+		.child(auth_editor_card);
 
-	let right_column = Column::new()
-		.style(style_card())
-		.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
-		.gap(8)
-		.child(right_header)
-		.child(
-			Text::new(move || subtitle.get())
-				.style(Style::new().color(TEXT_MUTED).font(type_label_small())),
+	Column::new()
+		.align(Align::Center)
+		.style(
+			Style::new()
+				.width(EXPANDED_W)
+				.height(EXPANDED_H)
+				.padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
+				.padding_bottom(TAB_MARGIN_BOTTOM as u32),
 		)
-		.child_when(move || !wifi_enabled.get(), build_empty_state)
-		.child_when(move || wifi_enabled.get(), move |_cx| {
-			ScrollView::new(build_network_list(_cx)).style(Style::new().grow(1.0))
-		});
-
-		Column::new()
-			.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
-			.gap(PANE_GAP as u32)
-			.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
-			.child(wifi_header)
-			.child(
-				Row::new()
-					.gap(PANE_GAP as u32)
-					.align(Align::Start)
-					.style(Style::new().grow(1.0))
-					.child(left_column)
-					.child(right_column),
-			)
+		.child(
+			Row::new()
+				.gap(PANE_GAP as u32)
+				.align(Align::Stretch)
+				.style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H))
+				.child(left_column)
+				.child(wifi_card),
+		)
 }
-
 // Helpers -----------------------------------------------------------------
 
-fn security_icon(security: WifiSecurity) -> &'static str {
-	match security {
-		WifiSecurity::Open | WifiSecurity::Owe | WifiSecurity::Unknown => "\u{f1eb}",
-		_ => "\u{f023}",
-	}
+fn labeled_input(
+	label: &'static str,
+	value: Signal<String>,
+	placeholder: &'static str,
+) -> Row {
+	Row::new()
+		.gap(8)
+		.align(Align::Center)
+		.style(Style::new().height(28.0))
+		.child(
+			Text::new(label)
+				.style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(86.0)),
+		)
+		.child(
+			TextInput::new(value)
+				.placeholder(placeholder)
+				.style(Style::new()
+					.grow(1.0)
+					.height(28.0)
+					.padding(0, 10)
+					.background(INPUT_BG)
+					.border(1.0, INPUT_BORDER)
+					.radius(RADIUS_SM)
+					.color(TEXT)
+					.font(type_body_small())),
+		)
+}
+
+fn labeled_password_row(
+	label: &'static str,
+	value: Signal<String>,
+	placeholder: &'static str,
+	show: Signal<bool>,
+) -> Row {
+	let toggle = show.clone();
+	Row::new()
+		.gap(8)
+		.align(Align::Center)
+		.style(Style::new().height(28.0))
+		.child(
+			Text::new(label)
+				.style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(86.0)),
+		)
+		.child(
+			TextInput::new(value)
+				.placeholder(placeholder)
+				.password(move || !show.get())
+				.style(Style::new()
+					.grow(1.0)
+					.height(28.0)
+					.padding(0, 10)
+					.background(INPUT_BG)
+					.border(1.0, INPUT_BORDER)
+					.radius(RADIUS_SM)
+					.color(TEXT)
+					.font(type_body_small())),
+		)
+		.child(
+			Button::new(Text::glyph(move || {
+				if show.get() {
+					"\u{f070}".to_string()
+				} else {
+					"\u{f06e}".to_string()
+				}
+			}))
+				.style(Style::new().width(28.0).height(28.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM))
+				.cursor(CursorShape::Pointer)
+				.on_click(move |_cx| toggle.update(|v| *v = !*v)),
+		)
+}
+
+fn selector_pill(
+	label: &'static str,
+	value: Signal<String>,
+	current: &'static str,
+) -> Button {
+	let check = value.clone();
+	let set = value.clone();
+	Button::new(Text::new(label))
+		.style(move || {
+			let active = check.get() == current;
+			Style::new()
+				.height(24.0)
+				.padding(0, 8)
+				.radius(RADIUS_SM)
+				.background(if active { ACCENT } else { CARD_LIFT })
+				.border(1.0, if active { ACCENT } else { CARD_BORDER })
+				.color(if active { Color::hex("#050505") } else { TEXT })
+		})
+		.cursor(CursorShape::Pointer)
+		.on_click(move |_cx| set.set(current.to_string()))
 }
 
 fn is_enterprise_security(security: WifiSecurity) -> bool {

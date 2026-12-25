@@ -20,24 +20,19 @@ fn stats_path() -> String {
 	format!("{}/{}", home(), STATS_PATH)
 }
 
-fn load_stats() -> Vec<(String, u32)> {
+fn parse_stats(text: &str) -> Vec<(String, u32)> {
 	let mut out = Vec::new();
-	if let Ok(text) = std::fs::read_to_string(stats_path()) {
-		for line in text.lines() {
-			let mut it = line.splitn(2, '=');
-			let (Some(day), Some(mins)) = (it.next(), it.next()) else { continue };
-			if let Ok(mins) = mins.trim().parse::<u32>() {
-				out.push((day.trim().to_string(), mins));
-			}
+	for line in text.lines() {
+		let mut it = line.splitn(2, '=');
+		let (Some(day), Some(mins)) = (it.next(), it.next()) else { continue };
+		if let Ok(mins) = mins.trim().parse::<u32>() {
+			out.push((day.trim().to_string(), mins));
 		}
 	}
 	out
 }
 
-fn save_stats(stats: &[(String, u32)]) {
-	if let Some(dir) = stats_path().rsplit_once('/') {
-		let _ = std::fs::create_dir_all(format!("{}/{}", home(), dir.0));
-	}
+fn format_stats(stats: &[(String, u32)]) -> String {
 	let mut text = String::new();
 	for (day, mins) in stats {
 		text.push_str(day);
@@ -45,17 +40,365 @@ fn save_stats(stats: &[(String, u32)]) {
 		text.push_str(&mins.to_string());
 		text.push('\n');
 	}
-	let _ = std::fs::write(stats_path(), text);
+	text
+}
+
+fn parse_stats_json(text: &str) -> Vec<(String, u32)> {
+	let mut out = Vec::new();
+	if let Ok(value) = serde_json::from_str::<serde_json::Value>(text) {
+		if let Some(map) = value.as_object() {
+			for (day, mins) in map {
+				if let Some(mins) = mins.as_u64() {
+					out.push((day.clone(), mins as u32));
+				}
+			}
+		}
+	}
+	out
+}
+
+fn summarize_stats(
+	stats: &[(String, u32)],
+	today_key: &str,
+	day_keys: &[String],
+	date_key: impl Fn(u32) -> String,
+) -> (u32, u32, u32) {
+	let today_minutes = stats
+		.iter()
+		.find(|(day, _)| day.as_str() == today_key)
+		.map(|(_, m)| *m)
+		.unwrap_or(0);
+	let week_minutes: u32 = day_keys
+		.iter()
+		.map(|key| stats.iter().find(|(day, _)| day.as_str() == key.as_str()).map(|(_, m)| *m).unwrap_or(0))
+		.sum();
+	let mut streak = 0u32;
+	for offset in 0..40 {
+		let key = date_key(offset);
+		let has = stats.iter().any(|(day, m)| day.as_str() == key && *m > 0);
+		if has {
+			streak += 1;
+		} else if offset > 0 {
+			break;
+		}
+	}
+	(today_minutes, week_minutes, streak)
+}
+
+fn load_stats_from(path: &str) -> Vec<(String, u32)> {
+	std::fs::read_to_string(path)
+		.map(|text| parse_stats(&text))
+		.unwrap_or_default()
+}
+
+fn save_stats_to(path: &str, stats: &[(String, u32)]) {
+	if let Some(parent) = std::path::Path::new(path).parent() {
+		let _ = std::fs::create_dir_all(parent);
+	}
+	let _ = std::fs::write(path, format_stats(stats));
+}
+
+fn merge_stats(base: Vec<(String, u32)>, extra: Vec<(String, u32)>) -> Vec<(String, u32)> {
+	let mut out = base;
+	for (day, mins) in extra {
+		if let Some(slot) = out.iter_mut().find(|(current, _)| current == &day) {
+			slot.1 = slot.1.max(mins);
+		} else {
+			out.push((day, mins));
+		}
+	}
+	out
+}
+
+fn load_stats() -> Vec<(String, u32)> {
+	let txt = load_stats_from(&stats_path());
+	let json_path = format!("{}/.config/notch-niri/focus-stats.json", home());
+	let json = std::fs::read_to_string(&json_path)
+		.ok()
+		.map(|text| parse_stats_json(&text))
+		.unwrap_or_default();
+	merge_stats(txt, json)
+}
+
+fn save_stats(stats: &[(String, u32)]) {
+	let json_path = format!("{}/.config/notch-niri/focus-stats.json", home());
+	let mut merged = stats.to_vec();
+	if let Ok(text) = std::fs::read_to_string(&json_path) {
+		merged = merge_stats(merged, parse_stats_json(&text));
+	}
+	merged = merge_stats(merged, load_stats_from(&stats_path()));
+	save_stats_to(&stats_path(), &merged);
+	if let Some(parent) = std::path::Path::new(&json_path).parent() {
+		let _ = std::fs::create_dir_all(parent);
+	}
+	let map: serde_json::Map<String, serde_json::Value> = merged
+		.iter()
+		.map(|(day, mins)| (day.clone(), serde_json::Value::from(*mins)))
+		.collect();
+	let _ = std::fs::write(&json_path, serde_json::to_string(&map).unwrap_or_default());
+}
+
+#[cfg(test)]
+mod stats_tests {
+	use super::*;
+
+	#[test]
+	fn text_roundtrip_and_filtering() {
+		let input = "2026-12-20=30\n2026-12-21=90\nnot a row\n2026-12-22=abc\n2026-12-23=0\n";
+		let parsed = parse_stats(input);
+		assert_eq!(parsed.len(), 3);
+		assert_eq!(parsed[0], ("2026-12-20".to_string(), 30));
+		assert_eq!(parsed[1], ("2026-12-21".to_string(), 90));
+		assert_eq!(parsed[2], ("2026-12-23".to_string(), 0));
+		assert_eq!(parse_stats(&format_stats(&parsed)), parsed);
+	}
+
+	#[test]
+	fn json_fallback_parses_object() {
+		let json = r#"{"2026-12-21": 90, "2026-12-20": 30}"#;
+		let mut parsed = parse_stats_json(json);
+		parsed.sort();
+		let mut expected = vec![
+			("2026-12-20".to_string(), 30),
+			("2026-12-21".to_string(), 90),
+		];
+		expected.sort();
+		assert_eq!(parsed, expected);
+	}
+
+	#[test]
+	fn stats_file_roundtrip() {
+		let path = std::env::temp_dir().join(format!("nalcove-stats-{}.txt", std::process::id()));
+		let _ = std::fs::remove_file(&path);
+		let stats = vec![
+			("2026-12-20".to_string(), 30),
+			("2026-12-21".to_string(), 90),
+		];
+		save_stats_to(path.to_str().unwrap(), &stats);
+		assert_eq!(load_stats_from(path.to_str().unwrap()), stats);
+		let _ = std::fs::remove_file(&path);
+	}
+
+	#[test]
+	fn summary_today_week_streak() {
+		let today = crabshell::jiff::Zoned::now().date();
+		let mut day_keys = Vec::new();
+		for offset in 0..7 {
+			let d = today
+				.checked_sub(crabshell::jiff::Span::new().days(offset as i64))
+				.unwrap_or(today);
+			day_keys.push(d.to_string());
+		}
+		let date_key = |offset: u32| {
+			let d = today
+				.checked_sub(crabshell::jiff::Span::new().days(offset as i64))
+				.unwrap_or(today);
+			d.to_string()
+		};
+		let mut stats = Vec::new();
+		stats.push((day_keys[0].clone(), 50));
+		stats.push((day_keys[1].clone(), 70));
+		stats.push((day_keys[3].clone(), 20));
+		let (today_m, week, streak) = summarize_stats(&stats, &day_keys[0], &day_keys, date_key);
+		assert_eq!(today_m, 50);
+		assert_eq!(week, 140);
+		assert_eq!(streak, 2);
+	}
+
+	#[test]
+	fn format_clock_uses_days_hours_minutes_seconds() {
+		assert_eq!(format_clock(0), "00:00:00:00");
+		assert_eq!(format_clock(59), "00:00:00:59");
+		assert_eq!(format_clock(60), "00:00:01:00");
+		assert_eq!(format_clock(3_600), "00:01:00:00");
+		assert_eq!(format_clock(86_400), "01:00:00:00");
+		assert_eq!(format_clock(90_061), "01:01:01:01");
+	}
+
+	#[test]
+	fn merge_stats_keeps_max_per_day() {
+		let base = vec![
+			("2026-12-24".to_string(), 30),
+			("2026-12-23".to_string(), 10),
+		];
+		let extra = vec![
+			("2026-12-24".to_string(), 45),
+			("2026-12-22".to_string(), 5),
+		];
+		let merged = merge_stats(base, extra);
+		assert_eq!(merged.len(), 3);
+		assert_eq!(merged.iter().find(|(d, _)| d == "2026-12-24").unwrap().1, 45);
+		assert_eq!(merged.iter().find(|(d, _)| d == "2026-12-23").unwrap().1, 10);
+		assert_eq!(merged.iter().find(|(d, _)| d == "2026-12-22").unwrap().1, 5);
+	}
+
+	#[test]
+	fn today_pct_is_clamped_to_goal() {
+		assert_eq!(today_pct(0) as u32, 0);
+		assert_eq!(today_pct(60) as u32, 50);
+		assert_eq!(today_pct(120) as u32, 100);
+		assert_eq!(today_pct(500) as u32, 100);
+	}
 }
 
 fn format_clock(secs: u32) -> String {
-	let s = secs;
-	let h = s / 3600;
-	let m = (s % 3600) / 60;
-	let r = s % 60;
-	let mm = if m < 10 { format!("0{m}") } else { m.to_string() };
-	let ss = if r < 10 { format!("0{r}") } else { r.to_string() };
-	if h > 0 { format!("{h}:{mm}:{ss}") } else { format!("{mm}:{ss}") }
+	let days = secs / 86_400;
+	let hours = (secs % 86_400) / 3_600;
+	let minutes = (secs % 3_600) / 60;
+	let seconds = secs % 60;
+	format!("{:02}:{:02}:{:02}:{:02}", days, hours, minutes, seconds)
+}
+
+fn today_pct(today: u32) -> f32 {
+	((today as f32 / GOAL_MINUTES as f32) * 100.0).clamp(0.0, 100.0)
+}
+
+fn custom_duration(days: u32, hours: u32, minutes: u32, seconds: u32) -> u32 {
+	let secs = days * 86_400 + hours * 3_600 + minutes * 60 + seconds;
+	if secs == 0 { 60 } else { secs }
+}
+
+fn apply_custom_duration(
+	total: Signal<u32>,
+	remaining: Signal<u32>,
+	days: u32,
+	hours: u32,
+	minutes: u32,
+	seconds: u32,
+) {
+	let secs = custom_duration(days, hours, minutes, seconds);
+	total.set(secs);
+	remaining.set(secs);
+}
+
+fn custom_stepper(
+	label: &'static str,
+	value: Signal<u32>,
+	max: u32,
+	apply: impl Fn() + Clone + 'static,
+) -> Column {
+	let apply_minus = apply.clone();
+	let apply_plus = apply;
+	Column::new()
+		.align(Align::Center)
+		.style(Style::new().height(28.0))
+		.child(
+			Row::new()
+				.align(Align::Center)
+				.justify(Justify::Center)
+				.gap(6)
+				.style(
+					Style::new()
+						.width(200.0)
+						.height(28.0)
+						.radius(RADIUS_SM)
+						.background(Color::hex("#18181E"))
+						.border(1.0, Color::hex("#2A2A34")),
+				)
+				.child(Text::new(label).style(Style::new().color(TEXT_MUTED).font(type_body_small()).width(56.0)))
+				.child(
+					Button::new(Text::new("\u{2212}").style(Style::new().font(text(12.0)).color(TEXT_MUTED)))
+						.style(
+							Style::new()
+								.width(24.0)
+								.height(24.0)
+								.radius(RADIUS_XS)
+								.background(Color::rgba(0, 0, 0, 0))
+								.border(0.0, Color::rgba(0, 0, 0, 0)),
+						)
+						.cursor(CursorShape::Pointer)
+						.on_click(move |_| {
+							value.set(value.get().saturating_sub(1));
+							apply_minus();
+						}),
+				)
+				.child(
+					Text::new(move || format!("{:02}", value.get()))
+						.style(
+							Style::new()
+								.color(ACCENT)
+								.font(text_bold(12.0))
+								.width(34.0)
+								.text_align(TextAlign::Center),
+						),
+				)
+				.child(
+					Button::new(Text::new("+").style(Style::new().font(text(12.0)).color(TEXT_MUTED)))
+						.style(
+							Style::new()
+								.width(24.0)
+								.height(24.0)
+								.radius(RADIUS_XS)
+								.background(Color::rgba(0, 0, 0, 0))
+								.border(0.0, Color::rgba(0, 0, 0, 0)),
+						)
+						.cursor(CursorShape::Pointer)
+						.on_click(move |_| {
+							value.set((value.get() + 1).min(max));
+							apply_plus();
+						}),
+				),
+		)
+}
+
+fn custom_popup(
+	custom_days: Signal<u32>,
+	custom_hours: Signal<u32>,
+	custom_minutes: Signal<u32>,
+	custom_seconds: Signal<u32>,
+	total: Signal<u32>,
+	remaining: Signal<u32>,
+) -> PopupWindow {
+	let apply = {
+		let custom_days = custom_days;
+		let custom_hours = custom_hours;
+		let custom_minutes = custom_minutes;
+		let custom_seconds = custom_seconds;
+		let total = total;
+		let remaining = remaining;
+		move || {
+			apply_custom_duration(
+				total,
+				remaining,
+				custom_days.get(),
+				custom_hours.get(),
+				custom_minutes.get(),
+				custom_seconds.get(),
+			);
+		}
+	};
+
+	let mut list = Column::new()
+		.align(Align::Center)
+		.padding(SPACE_MD as u32, SPACE_MD as u32)
+		.gap(SPACE_XS as u32)
+		.style(Style::new().width(240.0))
+		.child(Text::new("Custom duration").style(Style::new().color(TEXT_MUTED).font(type_label_small())));
+	list = list.child(custom_stepper("Days", custom_days, 99, apply.clone()));
+	list = list.child(custom_stepper("Hours", custom_hours, 23, apply.clone()));
+	list = list.child(custom_stepper("Minutes", custom_minutes, 59, apply.clone()));
+	list = list.child(custom_stepper("Seconds", custom_seconds, 59, apply.clone()));
+	list = list.child(
+		Button::new(Text::new("Done").style(Style::new().color(TEXT).font(text_bold(11.0))))
+			.style(
+				Style::new()
+					.height(28.0)
+					.radius(RADIUS_SM)
+					.background(SURFACE_LITE)
+					.border(1.0, Color::hex("#2E2E37")),
+			)
+			.cursor(CursorShape::Pointer)
+			.on_click(move |cx| cx.close_popup()),
+	);
+
+	PopupWindow::new()
+		.style(
+			Style::new()
+				.background(Color::hex("#14141A"))
+				.border(1.0, ACCENT)
+				.radius(RADIUS_MD),
+		)
+		.child(list)
 }
 
 fn mode_minutes(mode: &str) -> u32 {
@@ -75,6 +418,10 @@ pub fn timer_tab(cx: &Cx) -> Column {
 	let elapsed = cx.signal(0u32);
 	let sessions = cx.signal(0u32);
 	let stats = cx.signal(load_stats());
+	let custom_days = cx.signal(0u32);
+	let custom_hours = cx.signal(0u32);
+	let custom_minutes = cx.signal(10u32);
+	let custom_seconds = cx.signal(0u32);
 
 	cx.effect(move || {
 		let m = mode.get();
@@ -88,14 +435,13 @@ pub fn timer_tab(cx: &Cx) -> Column {
 
 	let today = crabshell::jiff::Zoned::now().date();
 	let today_key = today.to_string();
-	let days: Vec<(String, u32, bool)> = {
+	let days: Vec<(String, String, bool)> = {
 		let mut out = Vec::new();
 		for offset in (0..7).rev() {
 			let d = today
 				.checked_sub(crabshell::jiff::Span::new().days(offset as i64))
 				.unwrap_or(today);
 			let key = d.to_string();
-			let mins = stats.with(|s| s.iter().find(|(day, _)| *day == key).map(|(_, m)| *m).unwrap_or(0));
 			let label = match d.weekday().to_sunday_zero_offset() {
 				0 => "Su",
 				1 => "Mo",
@@ -105,26 +451,21 @@ pub fn timer_tab(cx: &Cx) -> Column {
 				5 => "Fr",
 				_ => "Sa",
 			};
-			out.push((label.to_string(), mins, key == today_key));
+			let is_today = key == today_key;
+			out.push((key, label.to_string(), is_today));
 		}
 		out
 	};
-	let week_minutes: u32 = days.iter().map(|(_, m, _)| *m).sum();
-	let today_minutes = stats
-		.with(|s| s.iter().find(|(day, _)| *day == today_key).map(|(_, m)| *m).unwrap_or(0));
-	let mut streak = 0u32;
-	for offset in 0..40 {
-		let d = today
-			.checked_sub(crabshell::jiff::Span::new().days(offset as i64))
-			.unwrap_or(today);
-		let key = d.to_string();
-		let has = stats.with(|s| s.iter().any(|(day, m)| *day == key && *m > 0));
-		if has {
-			streak += 1;
-		} else if offset > 0 {
-			break;
-		}
-	}
+	let today_key_memo = today_key.clone();
+	let day_keys: Vec<String> = days.iter().map(|(key, _, _)| key.clone()).collect();
+	let stats_summary = cx.memo(move || {
+		summarize_stats(&stats.get(), &today_key_memo, &day_keys, |offset| {
+			let d = today
+				.checked_sub(crabshell::jiff::Span::new().days(offset as i64))
+				.unwrap_or(today);
+			d.to_string()
+		})
+	});
 
 	let today_key_tick = today_key.clone();
 	let today_key_complete = today_key.clone();
@@ -138,7 +479,7 @@ pub fn timer_tab(cx: &Cx) -> Column {
 			remaining.set(remaining.get() - 1);
 		} else {
 			running.set(false);
-			if mode.get() == "Focus" {
+			if mode.get() != "Stopwatch" {
 				let mins = (total.get() / 60).max(1);
 				let mut list = stats.get();
 				if let Some(slot) = list.iter_mut().find(|(day, _)| *day == today_key_tick) {
@@ -162,18 +503,35 @@ pub fn timer_tab(cx: &Cx) -> Column {
 	});
 	let _ = tick;
 
+	let _ = cx.interval(Duration::from_secs(2), move || {
+		let loaded = load_stats();
+		if loaded != stats.get() {
+			stats.set(loaded);
+		}
+	});
+
 	let set_mode = {
 		let mode = mode;
 		let total = total;
 		let remaining = remaining;
 		let elapsed = elapsed;
 		let running = running;
+		let custom_days = custom_days;
+		let custom_hours = custom_hours;
+		let custom_minutes = custom_minutes;
+		let custom_seconds = custom_seconds;
 		move |m: String| {
 			running.set(false);
 			if m == "Custom" {
-				return;
-			}
-			if m == "Stopwatch" {
+				apply_custom_duration(
+					total,
+					remaining,
+					custom_days.get(),
+					custom_hours.get(),
+					custom_minutes.get(),
+					custom_seconds.get(),
+				);
+			} else if m == "Stopwatch" {
 				elapsed.set(0);
 				total.set(0);
 				remaining.set(0);
@@ -209,7 +567,7 @@ pub fn timer_tab(cx: &Cx) -> Column {
 		let mode = mode;
 		move || {
 			running.set(false);
-			if mode.get() == "Focus" {
+			if mode.get() != "Stopwatch" {
 				let mins = (total.get() / 60).max(1);
 				let mut list = stats.get();
 				if let Some(slot) = list.iter_mut().find(|(day, _)| *day == today_key_complete) {
@@ -236,20 +594,35 @@ pub fn timer_tab(cx: &Cx) -> Column {
 
 	let mut mode_row = Row::new().gap(8).align(Align::Center).style(Style::new().height(PILL_BTN_H));
 	for m in ["Focus", "Short", "Long", "Custom", "Stopwatch"] {
-		let active = mode.get() == m;
-		let m = m.to_string();
+		let label = m.to_string();
+		let pill_label = m.to_string();
+		let click_label = m.to_string();
 		mode_row = mode_row.child(
-			Button::new(Text::new(m.clone()).style(Style::new().color(if active { Color::hex("#050505") } else { TEXT_MUTED }).font(text_bold(11.0))))
-				.style(Style::new().height(PILL_BTN_H).padding(0, 12).radius(RADIUS_PILL).background(if active { ACCENT } else { SURFACE_LITE }))
-				.cursor(CursorShape::Pointer)
-				.on_click(move |_| set_mode(m.clone())),
+			Button::new(
+				Text::new(label.clone()).style(move || {
+					let active = mode.get() == label;
+					Style::new()
+						.color(if active { Color::hex("#050505") } else { TEXT_MUTED })
+						.font(text_bold(11.0))
+				}),
+			)
+			.style(move || {
+				let active = mode.get() == pill_label;
+				Style::new()
+					.height(PILL_BTN_H)
+					.padding(0, 12)
+					.radius(RADIUS_PILL)
+					.background(if active { ACCENT } else { SURFACE_LITE })
+			})
+			.cursor(CursorShape::Pointer)
+			.on_click(move |_| set_mode(click_label.clone())),
 		);
 	}
 
 	// ---- Left column: circular progress ring ----
 
-	let ring_size = 156.0;
-	let ring_stroke = 5.5;
+	let ring_size = 200.0;
+	let ring_stroke = 4.5;
 	let ring_radius = (ring_size - ring_stroke) / 2.0;
 
 	let ring = Canvas::new(move |pen| {
@@ -280,7 +653,7 @@ pub fn timer_tab(cx: &Cx) -> Column {
 			format_clock(remaining.get())
 		}
 	})
-	.style(Style::new().color(TEXT).font(text_bold(32.0)));
+	.style(Style::new().color(TEXT).font(text_bold(28.0)));
 	let sub_text = Text::new(move || format!("{} · {}", mode.get(), if running.get() { "running" } else { "paused" }))
 		.style(Style::new().color(TEXT_MUTED).font(type_body_small()));
 
@@ -309,10 +682,30 @@ pub fn timer_tab(cx: &Cx) -> Column {
 				.on_click(move |_| reset()),
 		)
 		.child(
-			Button::new(Text::new(if running.get() { "\u{f04c}" } else { "\u{f04b}" }).style(Style::new().font(icon(16.0)).color(if running.get() { Color::hex("#050505") } else { TEXT })))
-				.style(Style::new().width(34.0).height(34.0).radius(RADIUS_PILL).background(if running.get() { ACCENT } else { Color::hex("#1C1C22") }).border(1.0, Color::hex("#2E2E38")))
-				.cursor(CursorShape::Pointer)
-				.on_click(move |_| running.update(|v| *v = !*v)),
+			Button::new(
+				Text::new(move || {
+					if running.get() {
+						"\u{f04c}".to_string()
+					} else {
+						"\u{f04b}".to_string()
+					}
+				})
+				.style(move || {
+					Style::new()
+						.font(icon(16.0))
+						.color(if running.get() { Color::hex("#050505") } else { TEXT })
+				}),
+			)
+			.style(move || {
+				Style::new()
+					.width(34.0)
+					.height(34.0)
+					.radius(RADIUS_PILL)
+					.background(if running.get() { ACCENT } else { Color::hex("#1C1C22") })
+					.border(1.0, Color::hex("#2E2E38"))
+			})
+			.cursor(CursorShape::Pointer)
+			.on_click(move |_| running.update(|v| *v = !*v)),
 		)
 		.child(
 			Button::new(Text::new("\u{f051}").style(Style::new().font(icon(13.0)).color(TEXT_MUTED)))
@@ -321,72 +714,171 @@ pub fn timer_tab(cx: &Cx) -> Column {
 				.on_click(move |_| complete()),
 		);
 
+	const LEFT_W: f32 = 380.0;
+	const ROW_GAP: f32 = 24.0;
+
+	let custom_open = cx.signal(false);
+	let custom_button = Button::new(
+		Row::new()
+			.gap(6)
+			.align(Align::Center)
+			.child(
+				Text::new(move || format!("Custom · {}", format_clock(total.get())))
+					.style(Style::new().color(TEXT_MUTED).font(type_label_small())),
+			)
+			.child(Text::new("\u{f078}").style(Style::new().font(icon(9.0)).color(ACCENT))),
+	)
+	.style(
+		Style::new()
+			.height(28.0)
+			.padding(0, 10)
+			.radius(RADIUS_SM)
+			.background(SURFACE_LITE)
+			.border(1.0, Color::hex("#2E2E37")),
+	)
+	.cursor(CursorShape::Pointer)
+	.on_click(move |cx| {
+		if custom_open.get() {
+			cx.close_popup();
+			return;
+		}
+		custom_open.set(true);
+		let popup = custom_popup(custom_days, custom_hours, custom_minutes, custom_seconds, total, remaining)
+			.on_close(move || custom_open.set(false));
+		cx.open_popup(move |_| popup);
+	});
+	let custom_row = Stack::new()
+		.child(custom_button)
+		.visible(move || mode.get() == "Custom" && !running.get());
+
 	let left = Column::new()
 		.align(Align::Center)
 		.justify(Justify::SpaceBetween)
-		.style(Style::new().width(260.0).height(TAB_CONTENT_H))
+		.style(Style::new().width(LEFT_W).height(TAB_CONTENT_H))
 		.child(mode_row)
 		.child(ring_stack)
+		.child(custom_row)
 		.child(transport);
 
 	// ---- Right column: 7-day stats card ----
 
-	let mut chart = Row::new().gap(PANE_GAP as u32).justify(Justify::SpaceBetween);
-	for (label, _mins, _is_today) in &days {
-		let label = label.clone();
-		let mins = *_mins;
-		let fill_h = ((mins as f32 / GOAL_MINUTES as f32) * 88.0).clamp(0.0, 88.0);
-		chart = chart.child(
-			Column::new()
-				.align(Align::Center)
-				.gap(8)
-				.child(
-					Stack::new()
-						.child(
-							Column::new()
-								.style(Style::new().width(14.0).height(88.0).radius(RADIUS_SM).background(Color::hex("#24242C"))),
-						)
-						.child(
-							Column::new()
-								.style(Style::new().width(14.0).height(fill_h).radius(RADIUS_SM).background(ACCENT).align_self(Align::End).justify_self(Align::Center)),
-						),
-				)
-				.child(Text::new(label).style(Style::new().color(TEXT_MUTED).font(type_label_small()))),
+	let chart_w = (320.0 - 2.0 * CARD_PADDING).max(0.0);
+	let chart = Row::new()
+		.gap(16)
+		.justify(Justify::SpaceBetween)
+		.align(Align::Center)
+		.style(Style::new().width(chart_w).grow(1.0))
+		.children_keyed(
+			move || {
+				days
+					.iter()
+					.map(|(key, label, is_today)| {
+						let mins = stats
+							.with(|s| s.iter().find(|(day, _)| *day == *key).map(|(_, m)| *m).unwrap_or(0));
+						(key.clone(), label.clone(), *is_today, mins)
+					})
+					.collect()
+			},
+			|(key, _, _, _)| key.clone(),
+			move |_cx, item| {
+				Column::new()
+					.align(Align::Center)
+					.gap(8)
+					.child(
+						Column::new()
+					.style(Style::new().width(22.0).height(76.0).radius(RADIUS_SM).background(Color::hex("#24242C")))
+					.child(
+						Column::new().style(move || {
+							let mins = item.with(|d| d.3);
+							let fill_h = ((mins as f32 / GOAL_MINUTES as f32) * 76.0).clamp(0.0, 76.0);
+							Style::new()
+								.width(22.0)
+								.height(fill_h)
+								.radius(RADIUS_SM)
+								.background(ACCENT)
+								.align_self(Align::End)
+						}),
+					)
+					)
+					.child(
+						Text::new(move || item.with(|d| d.1.clone()))
+							.style(Style::new()
+								.color(if item.with(|d| d.2) { ACCENT } else { TEXT_MUTED })
+								.font(type_label_small()))
+					)
+			},
 		);
-	}
 
-	let goal_pct = ((today_minutes as f32 / GOAL_MINUTES as f32) * 100.0).clamp(0.0, 100.0);
 	let summary = Column::new()
+		.align(Align::Stretch)
 		.gap(4)
 		.child(
 			Row::new()
 				.align(Align::Center)
-				.child(Text::new(move || format!("Today: {} / {} min", today_minutes, GOAL_MINUTES)).style(Style::new().color(TEXT).font(text_bold(11.0))))
+				.child(
+					Text::new(move || {
+						let (today, _, _) = stats_summary.get();
+						format!("Today: {} / {} min", today, GOAL_MINUTES)
+					})
+					.style(Style::new().color(TEXT).font(text_bold(11.0))),
+				)
 				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(Text::new(move || format!("{}%", goal_pct as u32)).style(Style::new().color(ACCENT).font(text_bold(11.0))))
+				.child(
+					Text::new(move || {
+						let (today, _, _) = stats_summary.get();
+						let pct = today_pct(today);
+						format!("{}%", pct as u32)
+					})
+					.style(Style::new().color(ACCENT).font(text_bold(11.0))),
+				),
 		)
 		.child(
 			Row::new()
 				.align(Align::Center)
+				.style(Style::new().width(chart_w).grow(1.0))
 				.child(
 					Column::new()
-						.style(Style::new().width(180.0).height(4.0).radius(RADIUS_XS).background(Color::hex("#24242C")))
-						.child(Column::new().style(Style::new().width(goal_pct / 100.0 * 180.0).height(4.0).radius(RADIUS_XS).background(ACCENT))),
+						.align(Align::Start)
+						.style(Style::new().width(chart_w).height(4.0).radius(RADIUS_XS).background(Color::hex("#24242C")))
+						.child(Column::new().style(move || {
+							let (today, _, _) = stats_summary.get();
+							let pct = today_pct(today);
+							Style::new()
+								.width(chart_w * pct / 100.0)
+								.height(4.0)
+								.radius(RADIUS_XS)
+								.background(ACCENT)
+						})),
 				),
 		)
 		.child(
 			Row::new()
 				.align(Align::Center)
 				.child(Text::new("Streak: ").style(Style::new().color(TEXT_MUTED).font(type_body_small())))
-				.child(Text::new(move || format!("{}d", streak)).style(Style::new().color(TEXT).font(type_body_small())))
+				.child(Text::new(move || format!("{}d", stats_summary.get().2)).style(Style::new().color(TEXT).font(type_body_small())))
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(Text::new("Run: ").style(Style::new().color(TEXT_MUTED).font(type_body_small())))
-				.child(Text::new(move || format!("{} · Week: {:.1}h", sessions.get(), week_minutes as f32 / 60.0)).style(Style::new().color(TEXT).font(type_body_small()))),
+				.child(
+					Text::new(move || {
+						let (_, week, _) = stats_summary.get();
+						format!("{} · Week: {:.1}h", sessions.get(), week as f32 / 60.0)
+					})
+					.style(Style::new().color(TEXT).font(type_body_small())),
+				),
 		);
 
 	let right = Column::new()
-		.style(Style::new().width(320.0).height(TAB_CONTENT_H).grow(1.0).background(Color::hex("#0E0E11")).border(1.0, Color::hex("#1F1F24")).radius(RADIUS_PILL))
-		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
+		.align(Align::Stretch)
+		.style(
+			Style::new()
+				.width(320.0)
+				.height(TAB_CONTENT_H)
+				.grow(1.0)
+				.background(Color::hex("#0E0E11"))
+				.border(1.0, Color::hex("#1F1F24"))
+				.radius(RADIUS_LG),
+		)
+		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
 		.justify(Justify::SpaceBetween)
 		.child(
 			Row::new()
@@ -407,7 +899,7 @@ pub fn timer_tab(cx: &Cx) -> Column {
 						.style(Style::new().padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32).padding_bottom(TAB_MARGIN_BOTTOM as u32).width(EXPANDED_W).height(EXPANDED_H))
 						.child(
 							Row::new()
-								.gap(24)
+								.gap(ROW_GAP as u32)
 								.align(Align::Stretch)
 								.style(Style::new().grow(1.0))
 								.child(left)

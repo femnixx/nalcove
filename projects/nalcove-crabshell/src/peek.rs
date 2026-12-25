@@ -68,12 +68,15 @@ pub fn peek(
 	let peek_mode = cx.signal("Nook".to_string());
 	let tray_refresh = cx.signal(0u32);
 	let active_path = cx.signal(None::<String>);
-
-	let date = move || clock.with(|c| c.strftime("%a %-d").to_string());
+	let tray_index = cx.signal(0usize);
 
 	let _nook_on = move || peek_mode.get() == "Nook";
 	let toggle_pin = move || {
-		pinned.update(|v| *v = !*v);
+		let new_val = !pinned.get_untracked();
+		pinned.update(|v| *v = new_val);
+		let mut cfg = crate::tabs::load_config();
+		cfg.general.pin_on_open = new_val;
+		let _ = crate::tabs::settings::save_config(&cfg);
 	};
 
 	let mpris = cx.mpris();
@@ -183,10 +186,11 @@ pub fn peek(
 						match content {
 							DragContent::Uris(uris) => {
 								let list = add_shelf_uris(uris.clone());
-								if let Some(first) = list.last() {
+								if let Some(first) = list.first() {
 									active_path.set(Some(first.path.clone()));
 								}
 								tray_refresh.update(|t| *t += 1);
+								tray_index.set(0);
 							}
 							DragContent::Text(text) => {
 								let lines: Vec<String> = text
@@ -194,9 +198,12 @@ pub fn peek(
 									.filter(|s| !s.is_empty())
 									.map(|s| s.to_string())
 									.collect();
-								let _ = add_shelf_uris(lines.clone());
-								if let Some(p) = lines.last() { active_path.set(Some(p.clone())); }
+								let list = add_shelf_uris(lines.clone());
+								if let Some(first) = list.first() {
+									active_path.set(Some(first.path.clone()));
+								}
 								tray_refresh.update(|t| *t += 1);
+								tray_index.set(0);
 							}
 							_ => {}
 						}
@@ -252,11 +259,11 @@ pub fn peek(
 							previous,
 							next,
 						))
-						.child(calendar_column(date, today_reminders)),
+						.child(calendar_column(today_reminders)),
 				)
 				.child(
 					// Tray body: full-width drop-zone card
-					tray_column(cx, tray_refresh, active_path).visible(move || peek_mode.get() == "Tray"),
+					tray_column(cx, tray_refresh, active_path, tray_index).visible(move || peek_mode.get() == "Tray"),
 				),
 		)
 }
@@ -483,16 +490,48 @@ fn media_column(
 /// files from the shared shelf manifest. Cards show a thumbnail/file icon,
 /// elided name and size. Clicking the × removes only the shelf reference —
 /// never the real file on disk. Dropping files stages their path references.
-fn tray_column(cx: &Cx, tray_refresh: Signal<u32>, active_path: Signal<Option<String>>) -> Column {
+fn tray_column(
+	cx: &Cx,
+	tray_refresh: Signal<u32>,
+	active_path: Signal<Option<String>>,
+	tray_index: Signal<usize>,
+) -> Column {
 	let refresh = cx.signal(0u32);
-
+	let poll_tick = cx.signal(0u32);
+	let last_sig = cx.signal(serde_json::to_string(&load_shelf_items()).unwrap_or_default());
 	let items = cx.memo(move || {
 		let _ = refresh.get();
 		let _ = tray_refresh.get();
+		let _ = poll_tick.get();
 		load_shelf_items()
+	});
+	cx.interval(std::time::Duration::from_millis(500), move || {
+		let loaded = load_shelf_items();
+		let sig = serde_json::to_string(&loaded).unwrap_or_default();
+		if sig != last_sig.get() {
+			last_sig.set(sig);
+			poll_tick.update(|t| *t += 1);
+		}
+	});
+	cx.effect(move || {
+		let list = items.get();
+		let active = active_path.get();
+		let target = active
+			.as_ref()
+			.and_then(|ap| list.iter().position(|it| it.path == *ap))
+			.unwrap_or(0);
+		if !list.is_empty() && tray_index.get() != target {
+			tray_index.set(target);
+		} else if list.is_empty() && tray_index.get() != 0 {
+			tray_index.set(0);
+		}
 	});
 
 	const CHIP_W: f32 = 76.0;
+	const CHIP_H: f32 = 88.0;
+	const PREVIEW: f32 = 40.0;
+	const CONTENT_W: f32 = 64.0;
+	let tray_content_w = PEEK_W - 20.0 - 24.0;
 
 	let chips = move || {
 		let current = items.get();
@@ -500,126 +539,221 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>, active_path: Signal<Option<St
 			return None;
 		}
 		Some(
-			ListView::new(
-				move || items.get(),
-				|item| item.path.clone(),
-				move |_cx, item| {
-					let item = item.get();
-					let path_thumb = item.path.clone();
-					let path_btn_rm = item.path.clone();
-					let path_btn_open = item.path.clone();
-					let path_drag = item.path.clone();
-					let path_for_active = item.path.clone();
-					let is_img = item.is_image;
-					let is_zip = item.is_zip;
-
-					let thumb = Column::new()
-						.align(Align::Center)
-						.justify(Justify::Center)
-						.style(
-							Style::new()
-								.width(42.0)
-								.height(42.0)
-								.radius(RADIUS_MD)
-								.background(Color::hex("#101014"))
-								.border(1.0, RIM_LIGHT)
-								.clip(true),
-						)
-						.child_when(
-							move || is_img,
-							move |_cx| {
-								Image::new(PathBuf::from(path_thumb.clone()))
-									.fit(Fit::Cover)
-									.style(Style::new().width(42.0).height(42.0))
-							},
-						)
-						.child_when(
-							move || !is_img,
-							move |_cx| {
-								Text::glyph(if is_zip { "\u{f187}" } else { "\u{f016}" })
-									.style(Style::new().font(icon(18.0)).color(ACCENT))
-							},
-						);
-
-					let remove = Button::new(
-						Text::new("\u{f00d}")
-							.style(Style::new().font(icon(8.0)).color(Color::hex("#F87171"))),
-					)
-					.style(
-						Style::new()
-							.width(16.0)
-							.height(16.0)
-							.radius(RADIUS_SM)
-							.background(Color::hex("#2E151B"))
-							.border(1.0, Color::hex("#F87171")),
-					)
-					.cursor(CursorShape::Pointer)
-					.on_click(move |_cx| {
-						// Only removes the reference from the shelf — never deletes the real file
-						remove_shelf_path(&path_btn_rm);
-						tray_refresh.update(|t| *t += 1);
-					});
-
-					let chip = Column::new()
-						.align(Align::Center)
+			Button::new(
+				ScrollView::new(
+					Row::new()
 						.gap(8)
-						.child(thumb)
-						.child(
-							Text::new(item.name.clone())
-								.elide(Elide::Middle)
+						.align(Align::Center)
+						.style(move || {
+							let list = items.get();
+							let chips_w = list.len() as f32 * CHIP_W
+								+ (list.len().saturating_sub(1) as f32) * 8.0;
+							let w = tray_content_w.max(chips_w);
+							Style::new().width(w).height(CHIP_H)
+						})
+						.children_keyed(
+							move || items.get(),
+							|item: &ShelfItem| item.path.clone(),
+							move |_cx: &Cx, item| {
+								let item = item.get();
+								let index = items.get().iter().position(|it| it.path == item.path).unwrap_or(0);
+								let path = item.path.clone();
+								let path_image = path.clone();
+								let path_rm = path.clone();
+								let path_open = path.clone();
+								let path_drag = path.clone();
+								let path_active = path.clone();
+								let is_img = item.is_image;
+								let is_zip = item.is_zip;
+								let name = item.name.clone();
+								let size = item.size.clone();
+
+								let preview = Column::new()
+									.align(Align::Center)
+									.justify(Justify::Center)
+									.style(
+										Style::new()
+											.width(PREVIEW)
+											.height(PREVIEW)
+											.radius(RADIUS_SM)
+											.clip(true)
+											.background(Color::rgba(0, 0, 0, 0))
+											.border(0.0, Color::rgba(0, 0, 0, 0)),
+									)
+									.child_when(
+										move || is_img,
+										move |_cx| {
+											Image::new(PathBuf::from(&path_image))
+												.fit(Fit::Cover)
+												.style(Style::new().width(PREVIEW).height(PREVIEW))
+										},
+									)
+									.child_when(
+										move || !is_img,
+										move |_cx| {
+											Column::new()
+												.align(Align::Center)
+												.justify(Justify::Center)
+												.style(
+													Style::new()
+														.width(PREVIEW)
+														.height(PREVIEW)
+														.radius(RADIUS_SM)
+														.background(Color::hex("#1A1A22"))
+														.border(1.0, RIM_LIGHT),
+												)
+												.child(
+													Text::new(if is_zip { "\u{f187}" } else { "\u{f016}" })
+														.style(Style::new().font(icon(16.0)).color(ACCENT)),
+												)
+										},
+									);
+
+								let remove = Button::new(
+									Text::new("\u{f00d}")
+										.style(Style::new().font(icon(8.0)).color(Color::hex("#F87171"))),
+								)
 								.style(
 									Style::new()
-										.width(64.0)
-										.color(TEXT)
-										.font(type_label_small())
-										.line_height(0.85),
-								),
-						)
-						.child(
-							Text::new(item.size.clone())
-								.style(Style::new().color(TEXT_MUTED).font(type_label_small())),
-						);
+										.width(16.0)
+										.height(16.0)
+										.radius(RADIUS_PILL)
+										.background(Color::hex("#2E151B"))
+										.border(1.0, Color::hex("#F87171")),
+								)
+								.cursor(CursorShape::Pointer)
+								.on_click(move |_cx| {
+									remove_shelf_path(&path_rm);
+									tray_refresh.update(|t| *t += 1);
+								});
 
-					Button::new(
-						Stack::new()
-							.style(Style::new().width(CHIP_W))
-							.child(chip)
-							.child(
-								Column::new()
-									.align(Align::End)
-									.justify(Justify::Start)
-									.child(remove),
-							),
-					)
-					.style(move || {
-						let active = active_path.get().as_deref() == Some(path_for_active.as_str());
-						Style::new()
-							.padding(0, 0)
-							.background(if active { Color::hex("#171522") } else { Color::rgba(0, 0, 0, 0) })
-							.border(if active { 1.5 } else { 0.0 }, if active { ACCENT } else { Color::rgba(0,0,0,0) })
-					})
-					.cursor(CursorShape::Pointer)
-					.drag_content(Some(DragContent::Uris(vec![path_drag])))
-					.on_click(move |_cx| {
-						let _ = std::process::Command::new("xdg-open")
-							.arg(path_btn_open.clone())
-							.spawn();
-					})
-				},
+								let card = Column::new()
+									.align(Align::Center)
+									.justify(Justify::SpaceBetween)
+									.gap(2)
+									.style(move || {
+										let active = active_path.get().as_deref() == Some(path_active.as_str());
+										let focused = index == tray_index.get();
+										Style::new()
+											.width(CHIP_W)
+											.height(CHIP_H)
+											.padding(6u32, 6u32)
+											.radius(RADIUS_MD)
+											.background(if active || focused { CHIP_ACTIVE_BG } else { CARD_LIFT })
+											.border(
+												if active || focused { 1.5 } else { 1.0 },
+												if active || focused { ACCENT } else { CARD_BORDER },
+											)
+									})
+									.child(preview)
+									.child(
+										Text::new(name.clone())
+											.elide(Elide::Middle)
+											.style(
+												Style::new()
+													.width(CONTENT_W)
+													.height(12.0)
+													.color(TEXT)
+													.font(Font::new(UI_FONT, 10.0).weight(700))
+													.text_align(TextAlign::Center),
+											),
+									)
+									.child(
+										Text::new(size)
+											.style(
+												Style::new()
+													.width(CONTENT_W)
+													.height(10.0)
+													.color(TEXT_MUTED)
+													.font(Font::new(UI_FONT, 9.0))
+													.text_align(TextAlign::Center),
+											),
+									);
+
+								Button::new(
+									Stack::new()
+										.style(Style::new().width(CHIP_W).height(CHIP_H))
+										.child(card)
+										.child(
+											Column::new()
+												.align(Align::End)
+												.justify(Justify::Start)
+												.style(
+													Style::new()
+														.width(CHIP_W)
+														.height(CHIP_H)
+														.padding(4u32, 4u32),
+												)
+												.child(remove),
+										),
+								)
+								.style(
+									Style::new()
+										.padding(0, 0)
+										.background(Color::rgba(0, 0, 0, 0))
+										.border(0.0, Color::rgba(0, 0, 0, 0))
+										.width(CHIP_W)
+										.height(CHIP_H),
+								)
+								.cursor(CursorShape::Pointer)
+								.focus(move || index == tray_index.get())
+								.drag_content(Some(DragContent::Uris(vec![path_drag])))
+				.on_drag(move |_cx, drag| {
+					crate::notch::set_dragging(drag.phase != DragPhase::End);
+				})
+								.on_click(move |_cx| {
+									tray_index.set(index);
+									active_path.set(Some(path_open.clone()));
+									let _ = std::process::Command::new("xdg-open")
+										.arg(path_open.clone())
+										.spawn();
+								})
+								.on_key(move |_, e| {
+									let list = items.get();
+									let len = list.len();
+									if len == 0 {
+										return false;
+									}
+									let mut idx = tray_index.get();
+									match e.key {
+										Key::Left => idx = idx.saturating_sub(1),
+										Key::Right => idx = (idx + 1).min(len - 1),
+										Key::Up => idx = idx.saturating_sub(1),
+										Key::Down => idx = (idx + 1).min(len - 1),
+										Key::Home => idx = 0,
+										Key::End => idx = len - 1,
+										_ => return false,
+									}
+									tray_index.set(idx);
+									if let Some(it) = list.get(idx) {
+										active_path.set(Some(it.path.clone()));
+									}
+									true
+								})
+							},
+						),
+				)
+				.horizontal(true)
+				.style(Style::new().width(tray_content_w).height(CHIP_H)),
 			)
-			.row_height(CHIP_W as u32)
-			.horizontal(true)
-			.style(Style::new().grow(1.0)),
+			.style(
+				Style::new()
+					.padding(0, 0)
+					.background(Color::rgba(0, 0, 0, 0))
+					.border(0.0, Color::rgba(0, 0, 0, 0))
+					.width(tray_content_w)
+					.height(CHIP_H),
+			)
 		)
 	};
 
+	let tray_inner_h = PEEK_H - 46.0 - 16.0;
 	Column::new()
 		.style(
 			Style::new()
 				.width(PEEK_W - 20.0)
 				.height(PEEK_H - 46.0)
-				.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING as u32)
-				.padding_top(10)
+				.padding(8u32, 12u32)
 				.background(Color::hex("#0C0C0F"))
 				.border(1.0, Color::hex("#2A2A32"))
 				.radius(RADIUS_LG)
@@ -629,9 +763,9 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>, active_path: Signal<Option<St
 			move || items.get().is_empty(),
 			move |_cx| {
 				Column::new()
+					.style(Style::new().width(tray_content_w).height(tray_inner_h))
 					.align(Align::Center)
 					.justify(Justify::Center)
-					.style(Style::new().grow(1.0))
 					.child(
 						Row::new()
 							.align(Align::Center)
@@ -646,25 +780,26 @@ fn tray_column(cx: &Cx, tray_refresh: Signal<u32>, active_path: Signal<Option<St
 									.style(Style::new().color(Color::hex("#A1A1AA")).font(type_body_medium())),
 							),
 					)
-			},
+			}
 		)
 		.child_when(
 			move || !items.get().is_empty(),
 			move |_| {
 				Column::new()
-					.style(Style::new().grow(1.0))
+					.style(Style::new().width(tray_content_w).height(tray_inner_h))
+					.align(Align::Center)
+					.justify(Justify::Center)
 					.child(chips().unwrap())
-			},
+			}
 		)
 }
 
 /// Center column (Calendar): bold month beside a 5-day week strip, with
 /// today's reminders listed beneath Dec.
 fn calendar_column(
-	date: impl Fn() -> String + 'static,
 	reminders: Memo<Vec<(String, String, String)>>,
 ) -> Column {
-	let week = week_days(date);
+	let week = week_days();
 
 		Column::new()
 			.align(Align::Start)
@@ -673,9 +808,9 @@ fn calendar_column(
 		.child(
 			Row::new()
 				.gap(8)
-				.align(Align::Start)
+				.align(Align::Center)
 				.justify(Justify::Start)
-				.style(Style::new().height(30.0))
+				.style(Style::new().height(36.0))
 				.child(Text::new("Dec").style(Style::new().color(TEXT).font(type_display_small())))
 				.child(week_strip(week)),
 		)
@@ -755,78 +890,88 @@ fn calendar_column(
 		)
 }
 
-/// Week days for the strip: day name above, number below, active day
-/// highlighted in accent. Five days centered on today.
-fn week_days(date: impl Fn() -> String + 'static) -> Vec<(String, String, bool)> {
-	let today = date();
-	let now_day: u32 = today.split_whitespace().last().and_then(|s| s.parse().ok()).unwrap_or(22);
+/// Five days centered on today with their distance from today, where
+/// `0` is today. Day numbers are real calendar dates, so they roll over
+/// month boundaries correctly.
+fn week_days() -> Vec<(String, String, i32)> {
+	let today = crabshell::jiff::Zoned::now().date();
 	let names = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
-	let weekday = today_weekday_index(&today);
-	let mut out = Vec::new();
+	let mut out = Vec::with_capacity(5);
 	for offset in -2..=2i32 {
-		let d = now_day as i32 + offset;
-		let idx = (weekday as i32 + offset).rem_euclid(7) as usize;
-		out.push((names[idx].to_string(), d.to_string(), d == now_day as i32));
+		let d = if offset >= 0 {
+			today
+				.checked_add(crabshell::jiff::Span::new().days(offset as i64))
+				.unwrap_or(today)
+		} else {
+			today
+				.checked_sub(crabshell::jiff::Span::new().days(-offset as i64))
+				.unwrap_or(today)
+		};
+		let idx = d.weekday().to_sunday_zero_offset() as usize;
+		out.push((names[idx].to_string(), d.day().to_string(), offset));
 	}
 	out
 }
 
-/// Weekday index of today (0 = Sunday) parsed from the clock date string's
-/// "%a" abbreviation, e.g. "Tue 22". Falls back to Tuesday.
-fn today_weekday_index(today: &str) -> usize {
-	let abbr: &str = today.split_whitespace().next().unwrap_or("Tue");
-	match abbr {
-		"Sun" => 0,
-		"Mon" => 1,
-		"Tue" => 2,
-		"Wed" => 3,
-		"Thu" => 4,
-		"Fri" => 5,
-		_ => 6,
-	}
-}
-
-/// 5-day horizontal week strip: day name above, number below, active day
-/// highlighted in accent blue. Only the active day shows its weekday name
-/// above the number; inactive days show only the number.
-fn week_strip(week: Vec<(String, String, bool)>) -> Row {
-	let mut row = Row::new().gap(SPACE_XS as u32).align(Align::Start).justify(Justify::Start);
-	for (name, num, active) in week {
-		row = row.child(
-			Column::new()
+/// 5-day horizontal week strip: a tapered depth carousel around today.
+/// Today is a filled accent badge, adjacent days are smaller and dimmer,
+/// and the outer two days fade into shadow previews.
+fn week_strip(week: Vec<(String, String, i32)>) -> Row {
+	let mut row = Row::new()
+		.gap(4)
+		.align(Align::Center)
+		.style(Style::new().height(36.0));
+	for (name, num, offset) in week {
+		row = row.child(match offset {
+			0 => Column::new()
+				.justify(Justify::Center)
 				.align(Align::Center)
-				.gap(SPACE_XS as u32)
-				.style(Style::new().width(28.0).height(30.0))
+				.gap(2)
+				.style(
+					Style::new()
+						.width(32.0)
+						.height(36.0)
+						.radius(RADIUS_SM)
+						.background(ACCENT)
+						.padding(4, 2),
+				)
 				.child(
-					// Weekday name only for the active day.
-					Text::new(if active { name.clone() } else { "".to_string() }).style(
+					Text::new(name.clone()).style(
 						Style::new()
 							.color(Color::hex("#050505"))
-							.font(type_label_small())
-							.line_height(0.85)
-							.padding(SPACE_XS as u32, 8),
+							.font(text_bold(8.0)),
 					),
 				)
 				.child(
 					Text::new(num).style(
 						Style::new()
-							.color(if active { Color::hex("#050505") } else { TEXT_MUTED })
-							.font(text_bold(12.0))
-							.line_height(0.85),
+							.color(Color::hex("#050505"))
+							.font(text_bold(13.0)),
 					),
-				)
-				.style(move || {
-					if active {
+				),
+			_ if offset.abs() == 1 => Column::new()
+				.justify(Justify::Center)
+				.align(Align::Center)
+				.style(Style::new().width(24.0).height(30.0).opacity(0.75))
+				.child(
+					Text::new(num).style(
 						Style::new()
-							.background(ACCENT)
-							.radius(RADIUS_MD)
-							.width(28.0)
-							.height(32.0)
-					} else {
+							.color(TEXT_MUTED)
+							.font(text(11.5).weight(500)),
+					),
+				),
+			_ => Column::new()
+				.justify(Justify::Center)
+				.align(Align::Center)
+				.style(Style::new().width(20.0).height(26.0).opacity(0.45))
+				.child(
+					Text::new(num).style(
 						Style::new()
-					}
-				}),
-		);
+							.color(TEXT_DIM)
+							.font(text(9.5)),
+					),
+				),
+		});
 	}
 	row
 }

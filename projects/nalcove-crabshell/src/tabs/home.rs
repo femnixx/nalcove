@@ -2,20 +2,21 @@
 //!
 //! Clock/status, output+input sliders with device dropdowns and brightness,
 //! a recent-notes card, Bluetooth devices, and a right column with the
-//! 2x5 workspace grid plus the 2x3 quick-toggle grid.
+//! 2x5 workspace grid plus the 2x3 quick-toggle grid. Uses [`crate::ui`]
+//! primitives throughout so nothing can overflow `TAB_CONTENT_W × TAB_CONTENT_H`.
 
 use crabshell::prelude::*;
-use crate::tabs::{
-	notes_path, run, slider_w, small_icon_button, watch_change, dropdown_popup,
-};
+use crate::tabs::{notes_path, run, screenshot_capture_command, small_icon_button, watch_change};
 use crate::theme::*;
+use crate::ui::*;
 
-const GAP: u32 = 12;
+	const GAP: u32 = 10;
+#[allow(dead_code)]
 const CARD_RADIUS: f32 = RADIUS_LG;
 
 pub fn home_tab(
 	cx: &Cx,
-	on_select: impl Fn(&str) + 'static + Clone,
+	_on_select: impl Fn(&str) + 'static + Clone,
 ) -> Column {
 	let audio = cx.audio();
 	let niri = cx.niri();
@@ -23,7 +24,43 @@ pub fn home_tab(
 
 	let out_vol = cx.signal(50.0);
 	let in_vol = cx.signal(100.0);
-	let bright = cx.signal(50.0);
+	let brightness_service = cx.brightness();
+	let brightness_service_for_effect = brightness_service.clone();
+	let brightness_devices = brightness_service.devices();
+	let initial_brightness = brightness_devices
+		.get()
+		.first()
+		.map(|device| device.brightness as f32 * 100.0 / device.max_brightness.max(1) as f32)
+		.unwrap_or(50.0);
+	let bright = cx.signal(initial_brightness);
+	let mut brightness_seeded = false;
+	cx.effect(move || {
+		if !brightness_seeded {
+			if let Some(device) = brightness_devices.get().first() {
+				bright.set(
+					device.brightness as f32 * 100.0 / device.max_brightness.max(1) as f32,
+				);
+				brightness_seeded = true;
+			}
+		}
+	});
+	let last_brightness_apply = std::cell::Cell::new(None::<u32>);
+	cx.effect(move || {
+		let percent = bright.get().round().clamp(0.0, 100.0) as u32;
+		let previous = last_brightness_apply.get();
+		last_brightness_apply.set(Some(percent));
+		if previous.is_none() {
+			return;
+		}
+		if previous != Some(percent) {
+			if let Some(device) = brightness_devices.get_untracked().first() {
+				brightness_service_for_effect.set(
+					&device.name,
+					(percent as f32 / 100.0 * device.max_brightness as f32).round() as u32,
+				);
+			}
+		}
+	});
 	let caffeine = cx.signal(false);
 	let mic_muted = cx.signal(false);
 	let out_muted = cx.signal(false);
@@ -34,8 +71,6 @@ pub fn home_tab(
 	let sinks = audio.sinks();
 	let sources = audio.sources();
 
-	// Reactive volume memos that track the current default device so the
-	// sliders always show the system-wide default output/input volume.
 	let out_percent = cx.memo(move || {
 		out_default.with(|s| s.as_ref().map_or(50.0, |s| s.volume_percent as f32))
 	});
@@ -43,8 +78,6 @@ pub fn home_tab(
 		in_default.with(|s| s.as_ref().map_or(100.0, |s| s.volume_percent as f32))
 	});
 
-	// Seed the sliders from the live default devices (re-runs when default
-	// device changes).
 	cx.effect(move || {
 		out_vol.set(out_percent.get());
 	});
@@ -58,17 +91,16 @@ pub fn home_tab(
 		out_muted.set(out_default.with(|s| s.as_ref().map_or(false, |s| s.muted)));
 	});
 
-	// Apply slider changes to the current default device reactively.
 	let audio_out = audio.clone();
 	watch_change(cx, out_vol, move |v| {
 		if let Some(sink) = out_default.with(|s| s.clone()) {
-			audio_out.set_sink_volume(&sink.name, v);
+			audio_out.set_sink_volume(&sink.name, v as u32);
 		}
 	});
 	let audio_in = audio.clone();
 	watch_change(cx, in_vol, move |v| {
 		if let Some(source) = in_default.with(|s| s.clone()) {
-			audio_in.set_source_volume(&source.name, v);
+			audio_in.set_source_volume(&source.name, v as u32);
 		}
 	});
 	let audio_out_m = audio.clone();
@@ -109,17 +141,10 @@ pub fn home_tab(
 
 	// Clock + status.
 	let clock = cx.clock(Precision::Second);
-	let clock_card = Column::new()
+	let clock_card = m3_card()
+		.style(Style::new().width(140.0).height(TAB_CONTENT_H))
 		.padding(CARD_PADDING_COMPACT as u32, 8)
 		.gap(4)
-		.style(
-			Style::new()
-				.width(140.0)
-				.background(CARD_BG)
-				.height(TAB_CONTENT_H)
-				.border(1.0, CARD_BORDER)
-				.radius(CARD_RADIUS),
-		)
 		.child(
 			Row::new()
 				.gap(2)
@@ -127,17 +152,17 @@ pub fn home_tab(
 				.style(Style::new().height(30.0))
 				.child(
 					Text::new(move || clock.with(|c| c.strftime("%I:%M").to_string()))
-						.style(Style::new().color(TEXT).font(text_bold(18.0))),
+						.style(Style::new().color(TEXT).font(text_bold(22.0))),
 				)
 				.child(
 					Text::new(move || clock.with(|c| c.strftime("%p").to_string()))
-						.style(Style::new().color(ACCENT).font(text_bold(11.0))),
+						.style(Style::new().color(ACCENT).font(text_bold(14.0))),
 				),
 		)
 		.child(
 			Text::new(move || clock.with(|c| c.strftime("%A, %-d %b").to_string()))
 				.elide(Elide::End)
-				.style(Style::new().color(TEXT_MUTED).font(text(11.0))),
+				.style(Style::new().color(TEXT_MUTED).font(text(14.0))),
 		)
 		.child(
 			Row::new()
@@ -174,43 +199,55 @@ pub fn home_tab(
 				),
 		);
 
+	let audio_out = audio.clone();
+	let audio_in = audio.clone();
+	let brightness_service_for_bright = brightness_service.clone();
+
 	// Audio card: output/input sliders + device dropdowns + brightness.
 	let output_row = Row::new()
 		.gap(8)
 		.align(Align::Center)
 		.style(Style::new().width(200.0).height(20.0))
-	.child(
-		Button::new(
-			Text::new(move || if out_muted.get() { ICON_SPEAKER_MUTED.to_string() } else { ICON_SPEAKER.to_string() })
-				.style(move || Style::new().font(icon(11.0)).color(if out_muted.get() { Color::hex("#F87171") } else { TEXT_MUTED })),
+		.child(
+			Button::new(
+				Text::new(move || if out_muted.get() { ICON_SPEAKER_MUTED.to_string() } else { ICON_SPEAKER.to_string() })
+					.style(move || Style::new().font(icon(13.0)).color(if out_muted.get() { Color::hex("#F87171") } else { TEXT_MUTED })),
+			)
+			.style(Style::new().width(18.0).height(24.0).radius(4.0))
+			.cursor(CursorShape::Pointer)
+			.on_click(move |_| out_muted.update(|v| *v = !*v)),
 		)
-		.style(Style::new().width(14.0).height(20.0).radius(4.0))
-		.cursor(CursorShape::Pointer)
-		.on_click(move |_| out_muted.update(|v| *v = !*v)),
-	)
-	.child(slider_w(out_vol, ACCENT, 153.0))
+		.child(m3_slider(out_vol, 0.0, 100.0, 153.0, ACCENT, move |v| {
+			if let Some(sink) = out_default.with(|s| s.clone()) {
+				audio_out.set_sink_volume(&sink.name, v as u32);
+			}
+		}))
 		.child(
 			Text::new(move || format!("{}%", out_vol.get().round() as u32))
-				.style(Style::new().color(TEXT_MUTED).font(text(11.0)).width(30.0)),
+				.style(Style::new().color(TEXT_MUTED).font(text(13.0)).width(30.0)),
 		);
 
 	let mic_row = Row::new()
 		.gap(8)
 		.align(Align::Center)
 		.style(Style::new().width(200.0).height(20.0))
-	.child(
-		Button::new(
-			Text::new(move || if mic_muted.get() { ICON_MICROPHONE_MUTED.to_string() } else { ICON_MICROPHONE.to_string() })
-				.style(move || Style::new().font(icon(11.0)).color(if mic_muted.get() { Color::hex("#F87171") } else { TEXT_MUTED })),
+		.child(
+			Button::new(
+				Text::new(move || if mic_muted.get() { ICON_MICROPHONE_MUTED.to_string() } else { ICON_MICROPHONE.to_string() })
+					.style(move || Style::new().font(icon(13.0)).color(if mic_muted.get() { Color::hex("#F87171") } else { TEXT_MUTED })),
+			)
+			.style(Style::new().width(18.0).height(24.0).radius(4.0))
+			.cursor(CursorShape::Pointer)
+			.on_click(move |_| mic_muted.update(|v| *v = !*v)),
 		)
-		.style(Style::new().width(14.0).height(20.0).radius(4.0))
-		.cursor(CursorShape::Pointer)
-		.on_click(move |_| mic_muted.update(|v| *v = !*v)),
-	)
-	.child(slider_w(in_vol, ACCENT, 153.0))
+		.child(m3_slider(in_vol, 0.0, 100.0, 153.0, Color::hex("#60A5FA"), move |v| {
+			if let Some(source) = in_default.with(|s| s.clone()) {
+				audio_in.set_source_volume(&source.name, v as u32);
+			}
+		}))
 		.child(
 			Text::new(move || format!("{}%", in_vol.get().round() as u32))
-				.style(Style::new().color(TEXT_MUTED).font(text(11.0)).width(30.0)),
+				.style(Style::new().color(TEXT_MUTED).font(text(13.0)).width(30.0)),
 		);
 
 	let brightness_row = Row::new()
@@ -219,21 +256,24 @@ pub fn home_tab(
 		.style(Style::new().width(200.0).height(20.0))
 		.child(
 			Text::new("\u{f185}")
-				.style(Style::new().font(icon(11.0)).color(TEXT_MUTED)),
+				.style(Style::new().font(icon(13.0)).color(TEXT_MUTED)),
 		)
-		.child(slider_w(bright, ACCENT, 153.0))
+		.child(m3_slider(bright, 0.0, 100.0, 153.0, ACCENT, move |v| {
+			if let Some(device) = brightness_devices.get_untracked().first() {
+				brightness_service_for_bright.set(
+					&device.name,
+					(v as f32 / 100.0 * device.max_brightness as f32).round() as u32,
+				);
+			}
+		}))
 		.child(
 			Text::new(move || format!("{}%", bright.get().round() as u32))
-				.style(Style::new().color(TEXT_MUTED).font(text(11.0)).width(30.0)),
+				.style(Style::new().color(TEXT_MUTED).font(text(13.0)).width(30.0)),
 		);
 
-	// Dedicated clones so the popup closures and the quick grid each own an
-	// `Audio` handle (the `move` closures would otherwise consume `audio`).
+// Device pickers: true toggleable M3 dropdowns.
 	let sink_audio = audio.clone();
 	let source_audio = audio.clone();
-
-	// Device pickers are inline panels toggled by these signals so clicking
-	// the trigger closes an open picker instead of only reopening it.
 	let out_open = cx.signal(false);
 	let in_open = cx.signal(false);
 	let sink_items = {
@@ -259,90 +299,37 @@ pub fn home_tab(
 		move |n: String| audio.set_default_source(&n)
 	};
 
-	let audio_card = Column::new()
+	let sink_dropdown = m3_dropdown(
+		out_open,
+		sink_label,
+		sink_items,
+		200.0,
+		move |n| {
+			sink_pick(n);
+			out_open.set(false);
+		},
+	);
+
+	let source_dropdown = m3_dropdown(
+		in_open,
+		source_label,
+		source_items,
+		200.0,
+		move |n| {
+			source_pick(n);
+			in_open.set(false);
+		},
+	);
+
+	let audio_card = m3_card()
+		.style(Style::new().width(215.0).height(TAB_CONTENT_H))
 		.padding(CARD_PADDING_COMPACT as u32, 8)
 		.gap(PANE_GAP as u32)
 		.justify(Justify::Center)
-		.style(
-			Style::new()
-				.width(215.0)
-				.background(CARD_BG)
-				.height(TAB_CONTENT_H)
-				.border(1.0, CARD_BORDER)
-				.radius(CARD_RADIUS),
-		)
 		.child(output_row)
-		.child(
-			Button::new(
-				Row::new()
-					.gap(8)
-					.align(Align::Center)
-					.style(Style::new().height(28.0))
-					.child(
-						Text::new(move || sink_label())
-							.elide(Elide::End)
-							.style(Style::new().color(TEXT).font(text(11.0)).width(160.0)),
-					)
-					.child(
-						Text::new("\u{f078}")
-							.style(Style::new().font(icon(9.0)).color(TEXT_MUTED)),
-					),
-			)
-			.style(Style::new().width(200.0).height(28.0).radius(RADIUS_SM).background(SURFACE_ELEVATED).border(1.0, RIM_LIGHT))
-			.cursor(CursorShape::Pointer)
-			.on_click(move |cx| {
-				if out_open.get() {
-					cx.close_popup();
-					return;
-				}
-				out_open.set(true);
-				let sink_pick = sink_pick.clone();
-				let sink_items = sink_items.clone();
-				let close_out = out_open.clone();
-				let popup = dropdown_popup("Output device", sink_items(), ACCENT, 240.0, move |n| {
-					sink_pick(n);
-					close_out.set(false);
-				})
-				.on_close(move || close_out.set(false));
-				cx.open_popup(move |_| popup);
-			}),
-		)
+		.child(sink_dropdown)
 		.child(mic_row)
-		.child(
-			Button::new(
-				Row::new()
-					.gap(8)
-					.align(Align::Center)
-					.style(Style::new().height(28.0))
-					.child(
-						Text::new(move || source_label())
-							.elide(Elide::End)
-							.style(Style::new().color(TEXT).font(text(11.0)).width(160.0)),
-					)
-					.child(
-						Text::new("\u{f078}")
-							.style(Style::new().font(icon(9.0)).color(TEXT_MUTED)),
-					),
-			)
-			.style(Style::new().width(200.0).height(28.0).radius(RADIUS_SM).background(SURFACE_ELEVATED).border(1.0, RIM_LIGHT))
-			.cursor(CursorShape::Pointer)
-			.on_click(move |cx| {
-				if in_open.get() {
-					cx.close_popup();
-					return;
-				}
-				in_open.set(true);
-				let source_pick = source_pick.clone();
-				let source_items = source_items.clone();
-				let close_in = in_open.clone();
-				let popup = dropdown_popup("Input device", source_items(), Color::hex("#60A5FA"), 240.0, move |n| {
-					source_pick(n);
-					close_in.set(false);
-				})
-				.on_close(move || close_in.set(false));
-				cx.open_popup(move |_| popup);
-			}),
-		)
+		.child(source_dropdown)
 		.child(brightness_row);
 
 	// NOTES card with recent lines + quick-open.
@@ -361,17 +348,10 @@ pub fn home_tab(
 				.unwrap_or_default()
 		})
 	});
-	let notes_card = Column::new()
+	let notes_card = m3_card()
+		.style(Style::new().width(200.0).height(TAB_CONTENT_H))
 		.padding(CARD_PADDING as u32, 8)
 		.gap(PANE_GAP as u32)
-		.style(
-			Style::new()
-				.width(200.0)
-				.background(CARD_BG)
-				.height(TAB_CONTENT_H)
-				.border(1.0, CARD_BORDER)
-				.radius(CARD_RADIUS),
-		)
 		.child(
 			Row::new()
 				.gap(8)
@@ -383,7 +363,7 @@ pub fn home_tab(
 				)
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(
-					small_icon_button("\u{f08e}", move || on_select("Notes")),
+					small_icon_button("\u{f08e}", move || _on_select("Notes")),
 				),
 		)
 		.child(
@@ -406,9 +386,9 @@ pub fn home_tab(
 							.align(Align::Start)
 							.gap(1)
 							.child(
-								Text::new(note)
-									.elide(Elide::End)
-									.style(Style::new().color(TEXT).font(text(11.0))),
+									Text::new(note)
+										.elide(Elide::End)
+										.style(Style::new().color(TEXT).font(text(13.0))),
 							)
 					},
 				)
@@ -421,26 +401,19 @@ pub fn home_tab(
 
 	// Bluetooth card.
 	let bt_devices = bluetooth.devices();
-	let bt_card = Column::new()
+	let bt_card = m3_card()
+		.style(Style::new().width(140.0).height(TAB_CONTENT_H))
 		.padding(CARD_PADDING_COMPACT as u32, 8)
 		.gap(PANE_GAP as u32)
-		.style(
-			Style::new()
-				.width(140.0)
-				.background(CARD_BG)
-				.height(TAB_CONTENT_H)
-				.border(1.0, CARD_BORDER)
-				.radius(CARD_RADIUS),
-		)
 		.child(
 			Row::new()
 				.gap(4)
 				.align(Align::Center)
 				.style(Style::new().height(24.0))
 				.child(
-					Text::new("BLUETOOTH")
+					Text::new("NOTES")
 						.elide(Elide::End)
-						.style(Style::new().color(TEXT_MUTED).font(type_label_small())),
+						.style(Style::new().color(TEXT_MUTED).font(type_title_small())),
 				)
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(small_icon_button("\u{f021}", || {}))
@@ -462,10 +435,10 @@ pub fn home_tab(
 							Row::new()
 								.gap(8)
 								.align(Align::Center)
-								.style(Style::new().height(34.0).padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32))
+								.style(Style::new().height(40.0).padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32))
 								.child(
 									Text::new("\u{f294}")
-										.style(Style::new().font(icon(11.0)).color(if device.connected { ACCENT } else { TEXT_MUTED })),
+										.style(Style::new().font(icon(13.0)).color(if device.connected { ACCENT } else { TEXT_MUTED })),
 								)
 								.child(
 									Column::new()
@@ -475,7 +448,7 @@ pub fn home_tab(
 										.child(
 											Text::new(device.name.clone())
 												.elide(Elide::End)
-												.style(Style::new().color(TEXT).font(text(11.0))),
+												.style(Style::new().color(TEXT).font(text(13.0))),
 										)
 										.child(
 											Text::new(if device.connected {
@@ -486,7 +459,7 @@ pub fn home_tab(
 											} else {
 												"Paired".to_string()
 											})
-											.style(Style::new().color(if device.connected { ACCENT } else { TEXT_DIM }).font(text(8.0))),
+											.style(Style::new().color(if device.connected { ACCENT } else { TEXT_DIM }).font(text(10.0))),
 										),
 								),
 						)
@@ -518,8 +491,9 @@ pub fn home_tab(
 	let niri_grid = niri.clone();
 	let workspace_grid = Grid::new()
 		.columns(5)
-		.gap(4)
-		.style(Style::new().width(184.0).height(92.0))
+		.column_gap(2)
+		.row_gap(4)
+		.style(Style::new().width(184.0).height(56.0))
 		.children_keyed(
 			move || (1..=10u32).collect::<Vec<_>>(),
 			|id| *id,
@@ -529,13 +503,13 @@ pub fn home_tab(
 				let niri = niri_grid.clone();
 				Button::new(
 					Text::new(id.to_string())
-						.style(Style::new().color(if active { Color::hex("#050505") } else { TEXT_MUTED }).font(text_bold(13.0))),
-				)
-				.style(move || {
-					Style::new()
-						.width(31.0)
-						.height(30.0)
-						.radius(RADIUS_SM)
+				.style(Style::new().color(if active { Color::hex("#050505") } else { TEXT_MUTED }).font(text_bold(15.0))),
+			)
+			.style(move || {
+				Style::new()
+					.width(35.0)
+					.height(32.0)
+					.radius(RADIUS_SM)
 						.background(if active { ACCENT } else { CARD_LIFT })
 						.border(1.0, if active { ACCENT } else { CARD_BORDER })
 						.color(if active { Color::hex("#050505") } else { TEXT_MUTED })
@@ -550,17 +524,11 @@ pub fn home_tab(
 
 	let niri_prev = niri.clone();
 	let niri_next = niri.clone();
-	let workspace_card = Column::new()
+	let workspace_card = m3_card()
+		.style(Style::new().width(200.0).grow(1.0))
 		.padding(CARD_PADDING as u32, 8)
 		.gap(8)
-		.style(
-			Style::new()
-				.width(200.0)
-				.height(112.0)
-				.background(CARD_BG)
-				.border(1.0, CARD_BORDER)
-				.radius(CARD_RADIUS),
-		)
+		.justify(Justify::SpaceBetween)
 		.child(workspace_grid)
 		.child(
 			Row::new()
@@ -591,7 +559,8 @@ pub fn home_tab(
 	let quick_grid = Grid::new()
 		.columns(3)
 		.gap(8)
-		.style(Style::new().width(184.0))
+		.row_gap(6)
+		.style(Style::new().width(184.0).height(82.0))
 		.children_keyed(
 			move || (0..=5u32).collect::<Vec<_>>(),
 			|i| *i,
@@ -610,7 +579,7 @@ pub fn home_tab(
 				Button::new(
 					Text::new(move || glyph(i).to_string()).style(move || {
 						Style::new()
-							.font(icon(15.0))
+							.font(icon(18.0))
 							.line_height(0.85)
 							.color(if i == 0 && caffeine.get() {
 								ACCENT
@@ -644,8 +613,8 @@ pub fn home_tab(
 						TEXT
 					};
 					Style::new()
-						.width(53.0)
-						.height(44.0)
+						.width(56.0)
+						.height(38.0)
 						.radius(RADIUS_MD)
 						.background(bg)
 						.border(1.0, border)
@@ -655,26 +624,36 @@ pub fn home_tab(
 				.on_click(move |_| match i {
 					0 => caffeine.update(|v| *v = !*v),
 					1 => {}
-					3 => run("sh", &["-c", "grim -g \"$(slurp)\" - | wl-copy"]),
+					3 => {
+					let downloads = format!(
+						"{}/Downloads",
+						std::env::var("HOME").unwrap_or_else(|_| ".".to_string())
+					);
+					let filename = format!(
+						"Screenshot-{}.png",
+						std::time::SystemTime::now()
+							.duration_since(std::time::UNIX_EPOCH)
+							.map(|d| d.as_secs())
+							.unwrap_or(0)
+					);
+					let out = format!("{downloads}/{filename}");
+					let cmd = screenshot_capture_command(&filename, "~/Downloads", &out);
+					run("sh", &["-c", &cmd]);
+				}
 					_ => {}
 				})
 			},
 		);
 
-	let quick_card = Column::new()
+	let quick_card = m3_card()
+		.style(Style::new().width(200.0).grow(1.0))
 		.padding(CARD_PADDING as u32, 8)
 		.gap(8)
-		.style(
-			Style::new()
-				.width(200.0)
-				.background(CARD_BG)
-				.border(1.0, CARD_BORDER)
-				.radius(CARD_RADIUS),
-		)
+		.justify(Justify::Center)
 		.child(quick_grid);
 
-let right_column = Column::new()
-		.gap(2)
+	let right_column = Column::new()
+		.gap(4)
 		.justify(Justify::SpaceBetween)
 		.style(Style::new().width(200.0).height(TAB_CONTENT_H))
 		.child(workspace_card)
@@ -690,6 +669,5 @@ let right_column = Column::new()
 		.child(bt_card)
 		.child(right_column);
 
-	Column::new().child(grid_row)
+	m3_tab_shell(grid_row)
 }
-

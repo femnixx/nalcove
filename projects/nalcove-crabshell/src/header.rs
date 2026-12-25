@@ -52,6 +52,7 @@ fn is_functional(label: &str) -> bool {
 			| "Apps"
 			| "Wallpaper"
 			| "System"
+			| "Monitor"
 			| "Clipboard"
 			| "Bluetooth"
 			| "Network"
@@ -81,6 +82,7 @@ pub fn header(
 	collapse: impl Fn(&Cx) + 'static + Clone,
 	more_expanded: Signal<bool>,
 	header_h: impl Fn() -> f32 + Copy + 'static,
+	theme_signal: Signal<Theme>,
 ) -> Column {
 	let clock = cx.clock(Precision::Minute);
 	let date_time = move || clock.with(|c| c.strftime("%a %-d %b · %I:%M %p").to_string());
@@ -101,12 +103,50 @@ pub fn header(
 
 	let secondary_active = has_active_secondary(current_tab);
 	let toggle_more = move || more_expanded.update(|v| *v = !*v);
+	let theme = cx.memo(move || theme_signal.get());
 
-	let mut left = chips_row(&PRIMARY_TABS, current_tab, on_select.clone());
+	let visible = crate::tabs::visible_hub_tabs();
+	let visible_label = |label: &str| {
+		visible.is_empty() || visible.iter().any(|tab| tab == label)
+	};
+	let primary: Vec<(&'static str, &'static str)> = PRIMARY_TABS
+		.iter()
+		.copied()
+		.filter(|(label, _)| visible_label(label))
+		.collect();
+	let mut primary = if primary.is_empty() {
+		PRIMARY_TABS.to_vec()
+	} else {
+		primary
+	};
+	let mut secondary: Vec<(&'static str, &'static str)> = SECONDARY_TABS
+		.iter()
+		.copied()
+		.filter(|(label, _)| visible_label(label))
+		.collect();
+	let current = current_tab.get();
+	if !visible.iter().any(|tab| tab == &current) && is_functional(&current) {
+		if let Some((label, glyph)) = PRIMARY_TABS
+			.iter()
+			.copied()
+			.find(|(label, _)| *label == current)
+		{
+			primary.push((label, glyph));
+		} else if let Some((label, glyph)) = SECONDARY_TABS
+			.iter()
+			.copied()
+			.find(|(label, _)| *label == current)
+		{
+			secondary.push((label, glyph));
+		}
+	}
+
+	let mut left = chips_row(&primary, current_tab, on_select.clone(), theme);
 	left = left.child(more_chip(
 		more_expanded,
 		secondary_active,
 		toggle_more,
+		theme,
 	));
 
 	Column::new()
@@ -127,12 +167,13 @@ pub fn header(
 					toggle_pin,
 					collapse_to_peek,
 					collapse,
-				)),
+								theme,
+			)),
 		)
 		.child_when(
 			move || more_expanded.get(),
 			move |_cx| {
-				let mut row = chips_row(&SECONDARY_TABS, current_tab, on_select.clone());
+				let mut row = chips_row(&secondary, current_tab, on_select.clone(), theme);
 				row = row.style(Style::new().height(34.0));
 				row
 			},
@@ -144,14 +185,16 @@ fn chips_row(
 	tabs: &[(&'static str, &'static str)],
 	current_tab: Signal<String>,
 	select_tab: impl Fn(&str) + 'static + Clone,
+	theme: Memo<Theme>,
 ) -> Row {
 	let mut row = Row::new().gap(6).align(Align::Center);
 	for &(label, glyph) in tabs {
 		let active = move || current_tab.get() == label;
-		row = row.child(tab_chip(label, glyph, active, select_tab.clone()));
+		row = row.child(tab_chip(label, glyph, active, select_tab.clone(), theme));
 	}
 	row
 }
+
 
 /// One primary/secondary tab chip.
 fn tab_chip(
@@ -159,6 +202,7 @@ fn tab_chip(
 	glyph: &'static str,
 	active: impl Fn() -> bool + Copy + 'static,
 	select_tab: impl Fn(&str) + 'static + Clone,
+	theme: Memo<Theme>,
 ) -> Button {
 	let functional = is_functional(label);
 	Button::new(
@@ -167,39 +211,58 @@ fn tab_chip(
 			.justify(Justify::Center)
 			.gap(1)
 			.child(
-				Text::new(glyph.to_string()).style(move || Style::new()
-					.font(icon(10.0))
-					.color(if active() {
-						ACCENT
-					} else if functional {
-						TEXT
-					} else {
-						TEXT_DIM
-					})),
+				Text::new(glyph.to_string())
+				.selectable(false)
+				.style(move || {
+					let theme = theme.get();
+					Style::new()
+						.font(icon(10.0))
+						.color(if active() {
+							theme.palette.accent
+						} else if functional {
+							theme.palette.text
+						} else {
+							theme.palette.text_muted
+						})
+				}),
 			)
 			.child(
-				Text::new(label).style(move || Style::new()
-					.color(if active() {
-						ACCENT
-					} else if functional {
-						TEXT
-					} else {
-						TEXT_DIM
-					})
-					.font(type_label_small())),
+				Text::new(label)
+				.selectable(false)
+				.style(move || {
+					let theme = theme.get();
+					Style::new()
+						.color(if active() {
+							theme.palette.accent
+						} else if functional {
+							theme.palette.text
+						} else {
+							theme.palette.text_muted
+						})
+						.font(type_label_small())
+				}),
 			),
 	)
 	.style(move || {
+		let theme = theme.get();
 		let on = active();
 		Style::new()
 			.width(50.0)
+			.min_width(50.0)
+			.shrink(0.0)
 			.height(28.0)
 			.radius(RADIUS_SM)
-			.background(if on { Color::hex("#272438") } else { Color::hex("#00000000") })
-			.border(1.0, if on { Color::hex("#6B5A8C") } else { Color::hex("#00000000") })
-			.color(if on { ACCENT } else if functional { TEXT } else { TEXT_DIM })
+			.background(if on { theme.palette.surface_alt } else { Color::hex("#00000000") })
+			.border(1.0, if on { theme.palette.accent } else { Color::hex("#00000000") })
+			.color(if on {
+				theme.palette.accent
+			} else if functional {
+				theme.palette.text
+			} else {
+				theme.palette.text_muted
+			})
 	})
-	.hover_style(Style::new().background(Color::hex("#17171C")))
+	.hover_style(Style::new().background(theme.get().palette.surface_alt))
 	.cursor(if functional { CursorShape::Pointer } else { CursorShape::Default })
 	.on_click(move |_| {
 		if functional {
@@ -208,11 +271,13 @@ fn tab_chip(
 	})
 }
 
+
 /// The More toggle that reveals/hides the secondary overflow row.
 fn more_chip(
 	more_expanded: Signal<bool>,
 	has_active: impl Fn() -> bool + Copy + 'static,
 	toggle: impl Fn() + 'static + Clone,
+	theme: Memo<Theme>,
 ) -> Button {
 	Button::new(
 		Row::new()
@@ -221,43 +286,52 @@ fn more_chip(
 			.justify(Justify::Center)
 			.style(Style::new().height(24.0))
 			.child(
-				Text::new(if more_expanded.get() {
-					"\u{f078}"
-				} else {
-					"\u{f077}"
-				})
-				.style(move || Style::new()
-					.font(icon(12.0))
-					.color(if more_expanded.get() || has_active() {
-						ACCENT
-					} else {
-						TEXT_MUTED
-					})),
+				Text::new(if more_expanded.get() { "\u{f078}" } else { "\u{f077}" })
+					.selectable(false)
+					.style(move || {
+						let theme = theme.get();
+						Style::new()
+							.font(icon(12.0))
+							.color(if more_expanded.get() || has_active() {
+								theme.palette.accent
+							} else {
+								theme.palette.text_muted
+							})
+					}),
 			)
 			.child(
-				Text::new("More").style(move || Style::new()
-					.color(if more_expanded.get() || has_active() {
-						ACCENT
-					} else {
-						TEXT_MUTED
-					})
-					.font(type_label_small())),
+				Text::new("More")
+				.selectable(false)
+				.style(move || {
+					let theme = theme.get();
+					Style::new()
+						.color(if more_expanded.get() || has_active() {
+							theme.palette.accent
+						} else {
+							theme.palette.text_muted
+						})
+						.font(type_label_small())
+				}),
 			),
 	)
 	.style(move || {
+		let theme = theme.get();
 		let on = more_expanded.get() || has_active();
 		Style::new()
 			.width(50.0)
+			.min_width(50.0)
+			.shrink(0.0)
 			.height(28.0)
 			.radius(RADIUS_SM)
-			.background(if on { Color::hex("#2A2534") } else { Color::hex("#00000000") })
-			.border(1.0, if on { Color::hex("#5A4A78") } else { Color::hex("#00000000") })
-			.color(if on { ACCENT } else { TEXT_MUTED })
+			.background(if on { theme.palette.surface_alt } else { Color::hex("#00000000") })
+			.border(1.0, if on { theme.palette.accent } else { Color::hex("#00000000") })
+			.color(if on { theme.palette.accent } else { theme.palette.text_muted })
 	})
-	.hover_style(Style::new().background(Color::hex("#1A1A20")))
+	.hover_style(Style::new().background(theme.get().palette.surface_alt))
 	.cursor(CursorShape::Pointer)
 	.on_click(move |_| toggle())
 }
+
 
 /// Top-right status cluster: date/time, light-gray battery pill, and the
 /// pin / collapse-to-peek / close actions.
@@ -268,6 +342,7 @@ fn header_right(
 	toggle_pin: impl Fn() + 'static + Clone,
 	collapse_to_peek: impl Fn(&Cx) + 'static + Clone,
 	close: impl Fn(&Cx) + 'static + Clone,
+	theme: Memo<Theme>,
 ) -> Row {
 	Row::new()
 		.gap(PANE_GAP as u32)
@@ -275,10 +350,10 @@ fn header_right(
 		.style(Style::new().height(26.0))
 		.child(
 			Text::new(move || date_time()).style(
-				Style::new().color(TEXT_MUTED).font(text(11.0)),
+				Style::new().color(theme.get().palette.text_muted).font(text(11.0)),
 			),
 		)
-		.child(battery_pill(battery))
+		.child(battery_pill(battery, theme))
 		.child(
 			Row::new()
 				.gap(4)
@@ -289,24 +364,23 @@ fn header_right(
 						.height(28.0)
 						.padding(0, 4)
 						.radius(14.0)
-						.background(Color::hex("#1A1A1F"))
-						.border(1.0, Color::hex("#34343C")),
+						.background(theme.get().palette.surface_alt)
+						.border(1.0, theme.get().palette.border),
 				)
-				// Pushpin: pins the hub/peek open, never collapses.
 				.child(action_button(
 					"\u{f0ac}",
 					move || pinned.get(),
 					move |_| toggle_pin(),
+					theme,
 				))
-				// Collapse: State 2 -> State 1 (hover peek).
-				.child(action_button("\u{f078}", move || false, collapse_to_peek))
-				// Close: State 2 -> State 0 (pill) and unpins.
-				.child(action_button("\u{f00d}", move || false, close)),
+				.child(action_button("\u{f078}", move || false, collapse_to_peek, theme))
+				.child(action_button("\u{f00d}", move || false, close, theme)),
 		)
 }
 
+
 /// Light-gray battery percentage pill. Shows a bolt while charging.
-fn battery_pill(battery: Memo<(u32, bool)>) -> Row {
+fn battery_pill(battery: Memo<(u32, bool)>, theme: Memo<Theme>) -> Row {
 	let (pct, charging) = battery.get();
 	Row::new()
 		.gap(8)
@@ -317,52 +391,59 @@ fn battery_pill(battery: Memo<(u32, bool)>) -> Row {
 				.height(26.0)
 				.padding(0, CARD_PADDING_COMPACT as u32)
 				.radius(RADIUS_PILL)
-				.background(Color::hex("#A1A1AA"))
-				.color(Color::hex("#050505")),
+				.background(theme.get().palette.text_muted)
+				.color(theme.get().palette.bg),
 		)
 		.child(
 			Text::new(battery_glyph(pct, charging).to_string()).style(
 				Style::new()
 					.font(icon(11.0))
-					.color(Color::hex("#050505")),
+					.color(theme.get().palette.bg),
 			),
 		)
 		.child(
 			Text::new(move || format!("{}%", battery.get().0)).style(
 				Style::new()
 					.font(type_label_small())
-					.color(Color::hex("#050505")),
+					.color(theme.get().palette.bg),
 			),
 		)
 }
+
 
 /// One circular utility button in the header action pill.
 fn action_button(
 	glyph: &'static str,
 	active: impl Fn() -> bool + Copy + 'static,
 	on_click: impl Fn(&Cx) + 'static + Clone,
+	theme: Memo<Theme>,
 ) -> Button {
-	Button::new(Text::new(glyph).style(move || Style::new()
-		.font(icon(10.0))
-		.line_height(0.85)
-		.color(if active() {
-			Color::hex("#050505")
-		} else {
-			TEXT_MUTED
-		})))
-	.style(move || {
-		let on = active();
-		Style::new()
-			.width(24.0)
-			.height(24.0)
-			.radius(RADIUS_PILL)
-			.background(if on { ACCENT } else { Color::hex("#1E1E22") })
-			.border(1.0, if on { ACCENT } else { Color::hex("#34343C") })
-			.color(if on { Color::hex("#050505") } else { TEXT_MUTED })
-	})
+	Button::new(
+		Text::new(glyph)
+		.selectable(false)
+		.style(move || {
+			let theme = theme.get();
+			Style::new()
+				.font(icon(10.0))
+				.line_height(0.85)
+				.color(if active() { theme.on_accent() } else { theme.palette.text_muted })
+		})
+		.style(move || {
+			let theme = theme.get();
+			let on = active();
+			Style::new()
+				.width(24.0)
+				.height(24.0)
+				.radius(RADIUS_PILL)
+				.background(if on { theme.palette.accent } else { theme.palette.surface_alt })
+				.border(1.0, if on { theme.palette.accent } else { theme.palette.border })
+				.color(if on { theme.on_accent() } else { theme.palette.text_muted })
+		}),
+	)
 	.cursor(CursorShape::Pointer)
 	.on_click(move |cx| on_click(cx))
 }
+
 
 fn battery_glyph(pct: u32, charging: bool) -> &'static str {
 	if charging {
@@ -377,5 +458,33 @@ fn battery_glyph(pct: u32, charging: bool) -> &'static str {
 		"\u{f243}"
 	} else {
 		"\u{f244}"
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{is_functional, PRIMARY_TABS, SECONDARY_TABS};
+
+	#[test]
+	fn monitor_tab_is_functional() {
+		assert!(is_functional("Monitor"));
+		assert!(is_functional("Home"));
+		assert!(!is_functional("NotATab"));
+	}
+
+	#[test]
+	fn all_tabs_are_listed_and_functional() {
+		let mut tabs: Vec<&str> = PRIMARY_TABS.iter().map(|(label, _)| *label).collect();
+		tabs.extend(SECONDARY_TABS.iter().map(|(label, _)| *label));
+		assert_eq!(tabs.len(), 18);
+		tabs.sort_unstable();
+		tabs.dedup();
+		assert_eq!(tabs.len(), 18, "tab lists should not duplicate labels");
+		for label in &tabs {
+			assert!(is_functional(label), "{label} should be functional");
+		}
+		for required in ["Audio", "Media", "Notes", "Calendar", "Clipboard"] {
+			assert!(tabs.contains(&required), "{required} should be listed");
+		}
 	}
 }

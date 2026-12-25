@@ -1,230 +1,3276 @@
-//! Tab 18 — Settings. Toggles for hub behavior (auto-collapse, DND,
-//! pin persistence) plus quick actions (restart shell, open config).
-//! Values live in `~/.config/nalcove/settings.txt` (key=value, one per
-//! line). No crabshell settings service exists; no session-lock or
-//! screen-lock APIs.
+//! Settings tab: strict M3 card layout inside the expanded hub.
+//!
+//! The outer container is transparent so the `#050505` notch background shows
+//! through; the left category card and right settings card use the dark M3
+//! tokens (`CARD_BG`, `CARD_LIFT`, `CARD_BORDER`, `ACCENT`, ...). Every row is
+//! a 48px row with a 40x22 pill switch. Config changes are written atomically
+//! to `~/.config/nalcove/settings.json`; the legacy `settings.txt` format is
+//! migrated on load. The header seeds from [`saved_theme`] and updates its
+//! reactive theme when appearance toggles change.
 
-use crabshell::prelude::*;
-use crate::tabs::run;
-use crate::theme::*;
-use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
-#[derive(Clone, PartialEq)]
-struct Setting {
-	key: &'static str,
-	label: &'static str,
-	desc: &'static str,
-	glyph: &'static str,
+use crabshell_reactive::Signal;
+use crabshell_ui::prelude::*;
+use crabshell_ui::{ScrollView, TextInput};
+use serde::{Deserialize, Serialize};
+
+use crate::theme::{
+  atomic_write, build_theme, wallpaper_palette, Theme,
+  Tone, Polarity, WallpaperMode, DEFAULT_THEME, ACCENT_DEEP, palette_by_id, palettes,
+  safe_palette,
+  // M3 tokens used by the card layout.
+  ACCENT, CARD_BG, CARD_BORDER, CARD_LIFT, CARD_PADDING, CARD_PADDING_COMPACT, CHIP_ACTIVE_BG,
+  EXPANDED_H, EXPANDED_W, INPUT_BG, INPUT_BORDER, NOTCH_FILL, PANE_GAP, RADIUS_LG, RADIUS_MD,
+  RADIUS_SM, RADIUS_PILL, TAB_CONTENT_H, TAB_CONTENT_W, TAB_MARGIN_BOTTOM, TAB_MARGIN_TOP,
+  TAB_MARGIN_X, TEXT, TEXT_MUTED, TRACK, type_body_small, type_title_medium, type_title_small,
+  icon,
+};
+
+pub const CONFIG_VERSION: u32 = 2;
+
+// ---------------------------------------------------------------------------
+// Config schema
+// ---------------------------------------------------------------------------
+
+fn default_version() -> u32 {
+  CONFIG_VERSION
 }
 
-const SETTINGS: [Setting; 6] = [
-	Setting {
-		key: "auto_collapse",
-		label: "Auto-collapse hub",
-		desc: "Close the expanded hub when you click away.",
-		glyph: "\u{f065}",
-	},
-	Setting {
-		key: "do_not_disturb",
-		label: "Do Not Disturb",
-		desc: "Suppress notification popups until dismissed.",
-		glyph: "\u{f1f6}",
-	},
-	Setting {
-		key: "pin_on_open",
-		label: "Pin peek on open",
-		desc: "Keep the hover peek open instead of auto-closing.",
-		glyph: "\u{f023}",
-	},
-	Setting {
-		key: "blurry_bg",
-		label: "Blurry background",
-		desc: "Blur content behind the hub panel.",
-		glyph: "\u{f043}",
-	},
-	Setting {
-		key: "compact_chips",
-		label: "Compact tab chips",
-		desc: "Smaller tabs in the header row.",
-		glyph: "\u{f00a}",
-	},
-	Setting {
-		key: "show_seconds",
-		label: "Show seconds in clock",
-		desc: "Display seconds in the hub date/time.",
-		glyph: "\u{f017}",
-	},
+fn default_theme() -> String {
+  DEFAULT_THEME.to_owned()
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Config {
+  #[serde(default = "default_version")]
+  pub version: u32,
+  #[serde(default)]
+  pub general: GeneralSettings,
+  #[serde(default)]
+  pub appearance: AppearanceSettings,
+  #[serde(default)]
+  pub modules: ModuleSettings,
+  #[serde(default)]
+  pub keybinds: KeybindSettings,
+  #[serde(default)]
+  pub about: AboutSettings,
+}
+
+impl Default for Config {
+  fn default() -> Self {
+    Config {
+      version: CONFIG_VERSION,
+      general: GeneralSettings::default(),
+      appearance: AppearanceSettings::default(),
+      modules: ModuleSettings::default(),
+      keybinds: KeybindSettings::default(),
+      about: AboutSettings::default(),
+    }
+  }
+}
+
+fn default_auto_collapse_delay_ms() -> u32 {
+  500
+}
+
+fn default_smart_auto_close() -> bool {
+  true
+}
+
+fn default_auto_close_delay_ms() -> u64 {
+  450
+}
+
+fn default_keep_open_while_typing() -> bool {
+  true
+}
+
+fn default_keep_open_during_drag() -> bool {
+  true
+}
+
+fn default_close_on_app_launch() -> bool {
+  true
+}
+
+fn default_window_layer() -> WindowLayer {
+  WindowLayer::Overlay
+}
+
+fn default_default_peek_tab() -> String {
+  "Nook".to_owned()
+}
+
+fn default_visible_hub_tabs() -> Vec<String> {
+  vec![
+    "Home".to_owned(),
+    "Shelf".to_owned(),
+    "Timer".to_owned(),
+    "Apps".to_owned(),
+    "System".to_owned(),
+    "Monitor".to_owned(),
+    "Network".to_owned(),
+    "Bluetooth".to_owned(),
+    "Power".to_owned(),
+    "Weather".to_owned(),
+    "Wallpaper".to_owned(),
+    "Notifs".to_owned(),
+    "Settings".to_owned(),
+  ]
+}
+
+const HUB_TABS: &[&str] = &[
+  "Home",
+  "Media",
+  "Shelf",
+  "Notes",
+  "Calendar",
+  "Audio",
+  "Timer",
+  "Apps",
+  "Wallpaper",
+  "System",
+  "Monitor",
+  "Clipboard",
+  "Bluetooth",
+  "Network",
+  "Power",
+  "Notifs",
+  "Weather",
+  "Settings",
 ];
 
-fn settings_path() -> std::path::PathBuf {
-	std::env::home_dir()
-		.unwrap_or_default()
-		.join(".config/nalcove/settings.txt")
+const DEFAULT_PEEK_OPTIONS: &[(&str, &str)] = &[
+  ("Nook", "Nook"),
+  ("Home", "Home"),
+  ("Shelf", "Shelf"),
+  ("Timer", "Timer"),
+  ("Apps", "Apps"),
+  ("System", "System"),
+  ("Monitor", "Monitor"),
+  ("Network", "Network"),
+  ("Bluetooth", "Bluetooth"),
+  ("Power", "Power"),
+  ("Weather", "Weather"),
+  ("Wallpaper", "Wallpaper"),
+  ("Notifs", "Notifs"),
+  ("Settings", "Settings"),
+];
+
+const ACCENT_CHOICES: &[&str] = &[
+  "#89b4fa", "#c4a7e7", "#f38ba8", "#f9e2af", "#a6e3a1", "#88c0d0", "#fabd2f", "#7aa2f7",
+  "#e0af68", "#9ece6a", "#ff5555", "#00ffff",
+];
+
+fn default_hover_trigger() -> String {
+  "hover".to_owned()
 }
 
-fn load_settings() -> HashMap<String, bool> {
-	let path = settings_path();
-	let text = std::fs::read_to_string(&path).unwrap_or_default();
-	let mut map: HashMap<String, bool> = HashMap::new();
-	for line in text.lines() {
-		let line = line.trim();
-		if line.is_empty() || line.starts_with('#') {
-			continue;
-		}
-		if let Some((k, v)) = line.split_once('=') {
-			map.insert(k.trim().to_string(), v.trim() == "1");
-		}
-	}
-	map
+fn default_hover_delay_ms() -> u32 {
+  300
 }
 
-fn save_settings(map: &HashMap<String, bool>) {
-	let path = settings_path();
-	if let Some(parent) = path.parent() {
-		let _ = std::fs::create_dir_all(parent);
-	}
-	let text: String = map.iter().map(|(k, v)| format!("{}={}\n", k, if *v { "1" } else { "0" })).collect();
-	let _ = std::fs::write(&path, text);
+fn default_click_outside() -> String {
+  "collapse_to_peek".to_owned()
 }
 
-pub fn settings_tab(cx: &Cx) -> Column {
-	let initial = load_settings();
-	let states: HashMap<String, Signal<bool>> = SETTINGS.iter()
-		.map(|s| (s.key.to_string(), cx.signal(initial.get(s.key).copied().unwrap_or(false))))
-		.collect();
+fn default_wheel_scroll() -> String {
+  "disabled".to_owned()
+}
 
-	let states_for_effect = states.clone();
-	cx.effect(move || {
-		let map: HashMap<String, bool> = SETTINGS.iter().filter_map(|s| {
-			states_for_effect.get(s.key).map(|sig| (s.key.to_string(), sig.get()))
-		}).collect();
-		save_settings(&map);
-	});
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowLayer {
+  Overlay,
+  Top,
+  Bottom,
+}
 
-	let restart_shell = move || {
-		run("niri", &["msg", "action", "quit"]);
-	};
+impl Default for WindowLayer {
+  fn default() -> Self {
+    WindowLayer::Overlay
+  }
+}
 
-	let open_config = move || {
-		run("sh", &["-c", "xdg-open ~/.config/nalcove 2>/dev/null || true"]);
-	};
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GeneralSettings {
+  #[serde(default)]
+  pub auto_collapse: bool,
+  #[serde(default)]
+  pub do_not_disturb: bool,
+  #[serde(default)]
+  pub pin_on_open: bool,
+  #[serde(default)]
+  pub blurry_bg: bool,
+  #[serde(default)]
+  pub compact_chips: bool,
+  #[serde(default)]
+  pub show_seconds: bool,
+  #[serde(default = "default_auto_collapse_delay_ms")]
+  pub auto_collapse_delay_ms: u32,
+  #[serde(default)]
+  pub clock_24h: bool,
+  #[serde(default = "default_default_peek_tab")]
+  pub default_peek_tab: String,
+  #[serde(default = "default_smart_auto_close")]
+  pub smart_auto_close: bool,
+  #[serde(default = "default_auto_close_delay_ms")]
+  pub auto_close_delay_ms: u64,
+  #[serde(default = "default_keep_open_while_typing")]
+  pub keep_open_while_typing: bool,
+  #[serde(default = "default_keep_open_during_drag")]
+  pub keep_open_during_drag: bool,
+  #[serde(default = "default_close_on_app_launch")]
+  pub close_on_app_launch: bool,
+  #[serde(default = "default_window_layer")]
+  pub window_layer: WindowLayer,
+  #[serde(default)]
+  pub hide_on_fullscreen: bool,
+  #[serde(default)]
+  pub exclusive_zone: bool,
+  #[serde(default)]
+  pub top_margin_px: i32,
+}
 
-	Column::new()
-		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
-		.gap(PANE_GAP as u32)
-		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
-		.child(
-			Row::new()
-				.gap(PANE_GAP as u32)
-				.align(Align::Start)
-				.style(Style::new().height(34.0))
-				.child(Text::new("Settings").style(Style::new().color(TEXT).font(type_display_small())))
-				.child(Spacer::new().style(Style::new().grow(1.0))),
-		)
-		.child(
-			Column::new()
-				.style(
-					Style::new()
-						.grow(1.0)
-						.background(CARD_BG)
-						.border(1.0, CARD_BORDER)
-						.radius(RADIUS_PILL),
-				)
-				.padding(CARD_PADDING as u32, CARD_PADDING as u32)
-				.gap(PANE_GAP as u32)
-				.children_keyed(
-					move || SETTINGS.to_vec(),
-					|s| s.key.to_string(),
-					move |_cx, setting| {
-						let s = setting.get();
-						let sig = states.get(s.key).copied().expect("setting signal must exist");
-						let desc = s.desc.to_string();
-						let toggled = move || sig.get();
-						Column::new()
-							.style(
-								Style::new()
-									.grow(1.0)
-									.background(CARD_LIFT)
-									.border(1.0, CARD_BORDER)
-									.radius(RADIUS_MD),
-							)
-							.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
-							.gap(8)
-							.child(
-								Row::new()
-									.gap(PANE_GAP as u32)
-									.align(Align::Start)
-									.style(Style::new().height(36.0))
-									.child(Text::new(s.glyph).style(Style::new().font(icon(14.0)).color(ACCENT)))
-									.child(
-										Column::new()
-											.gap(1)
-											.style(Style::new().grow(1.0))
-											.child(Text::new(s.label).style(Style::new().color(TEXT).font(type_title_medium())))
-											.child(Text::new(desc).style(Style::new().color(TEXT_DIM).font(type_label_small()))),
-									)
-									.child(
-										Button::new(Text::glyph(if toggled() { "\u{f00c}" } else { "\u{f00d}" }).style(Style::new().font(icon(11.0)).color(if toggled() { Color::hex("#050505") } else { TEXT_MUTED })))
-											.style(move || {
-												Style::new()
-													.width(30.0)
-													.height(30.0)
-													.radius(RADIUS_SM)
-													.background(if toggled() { ACCENT } else { CARD_BG })
-													.border(1.0, if toggled() { ACCENT } else { CARD_BORDER })
-											})
-											.cursor(CursorShape::Pointer)
-											.on_click(move |_| {
-												sig.update(|v| *v = !*v);
-											})
-									)
-							)
-					},
-				),
-		)
-		.child(
-			Column::new()
-				.style(
-					Style::new()
-						.grow(1.0)
-						.background(CARD_BG)
-						.border(1.0, CARD_BORDER)
-						.radius(RADIUS_PILL),
-				)
-				.padding(CARD_PADDING as u32, CARD_PADDING as u32)
-				.gap(PANE_GAP as u32)
-				.child(Text::new("Actions").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
-				.child(
-					Row::new()
-						.gap(8)
-						.align(Align::Start)
-						.style(Style::new().height(40.0))
-						.child(
-							Button::new(
-								Row::new()
-									.gap(8)
-									.align(Align::Center)
-									.style(Style::new().height(24.0))
-									.child(Text::new("\u{f0e7}").style(Style::new().font(icon(12.0)).color(Color::hex("#F87171"))))
-									.child(Text::new("Restart Shell").style(Style::new().color(TEXT).font(type_title_small()))),
-							)
-							.style(Style::new().grow(1.0).height(40.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
-							.cursor(CursorShape::Pointer)
-							.on_click(move |_| restart_shell()),
-						)
-						.child(
-							Button::new(
-								Row::new()
-									.gap(8)
-									.align(Align::Center)
-									.style(Style::new().height(24.0))
-									.child(Text::new("\u{f013}").style(Style::new().font(icon(12.0)).color(ACCENT)))
-									.child(Text::new("Open Config").style(Style::new().color(TEXT).font(type_title_small()))),
-							)
-							.style(Style::new().grow(1.0).height(40.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
-							.cursor(CursorShape::Pointer)
-							.on_click(move |_| open_config()),
-						),
-				),
-		)
+impl Default for GeneralSettings {
+  fn default() -> Self {
+    GeneralSettings {
+      auto_collapse: false,
+      do_not_disturb: false,
+      pin_on_open: false,
+      blurry_bg: false,
+      compact_chips: false,
+      show_seconds: false,
+      auto_collapse_delay_ms: default_auto_collapse_delay_ms(),
+      clock_24h: false,
+      default_peek_tab: default_default_peek_tab(),
+      smart_auto_close: default_smart_auto_close(),
+      auto_close_delay_ms: default_auto_close_delay_ms(),
+      keep_open_while_typing: default_keep_open_while_typing(),
+      keep_open_during_drag: default_keep_open_during_drag(),
+      close_on_app_launch: default_close_on_app_launch(),
+      window_layer: default_window_layer(),
+      hide_on_fullscreen: false,
+      exclusive_zone: false,
+      top_margin_px: 0,
+    }
+  }
+}
+
+fn default_wallpaper_mode() -> WallpaperMode {
+  WallpaperMode::Preset
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AppearanceSettings {
+  #[serde(default = "default_theme")]
+  pub theme: String,
+  #[serde(default)]
+  pub wallpaper_path: String,
+  #[serde(default = "default_wallpaper_mode")]
+  pub wallpaper_mode: WallpaperMode,
+  #[serde(default)]
+  pub tone: Tone,
+  #[serde(default)]
+  pub polarity: Polarity,
+  #[serde(default)]
+  pub accent: Option<String>,
+  #[serde(default)]
+  pub high_contrast: bool,
+  #[serde(default)]
+  pub reduce_motion: bool,
+  #[serde(default)]
+  pub blur: f32,
+}
+
+impl Default for AppearanceSettings {
+  fn default() -> Self {
+    AppearanceSettings {
+      theme: DEFAULT_THEME.to_owned(),
+      wallpaper_path: String::new(),
+      wallpaper_mode: WallpaperMode::Preset,
+      tone: Tone::Auto,
+      polarity: Polarity::Normal,
+      accent: None,
+      high_contrast: false,
+      reduce_motion: false,
+      blur: 0.0,
+    }
+  }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ModuleSettings {
+  #[serde(default)]
+  pub hub: bool,
+  #[serde(default)]
+  pub peek: bool,
+  #[serde(default)]
+  pub notifications: bool,
+  #[serde(default)]
+  pub shelf: bool,
+  #[serde(default = "default_visible_hub_tabs")]
+  pub visible_hub_tabs: Vec<String>,
+}
+
+impl Default for ModuleSettings {
+  fn default() -> Self {
+    ModuleSettings {
+      hub: false,
+      peek: false,
+      notifications: false,
+      shelf: false,
+      visible_hub_tabs: default_visible_hub_tabs(),
+    }
+  }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KeybindSettings {
+  #[serde(default)]
+  pub click_outside_collapse: bool,
+  #[serde(default)]
+  pub hover_peek: bool,
+  #[serde(default)]
+  pub wheel_scrolls: bool,
+  #[serde(default)]
+  pub swipe_down: bool,
+  #[serde(default = "default_hover_trigger")]
+  pub hover_trigger: String,
+  #[serde(default = "default_hover_delay_ms")]
+  pub hover_delay_ms: u32,
+  #[serde(default = "default_click_outside")]
+  pub click_outside: String,
+  #[serde(default = "default_wheel_scroll")]
+  pub wheel_scroll: String,
+}
+
+impl Default for KeybindSettings {
+  fn default() -> Self {
+    KeybindSettings {
+      click_outside_collapse: false,
+      hover_peek: false,
+      wheel_scrolls: false,
+      swipe_down: false,
+      hover_trigger: default_hover_trigger(),
+      hover_delay_ms: default_hover_delay_ms(),
+      click_outside: default_click_outside(),
+      wheel_scroll: default_wheel_scroll(),
+    }
+  }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AboutSettings {
+  #[serde(default)]
+  pub crash_reports: bool,
+  #[serde(default)]
+  pub usage_stats: bool,
+  #[serde(default)]
+  pub update_indicator: bool,
+}
+
+fn parse_bool(value: &str) -> bool {
+  matches!(value.trim(), "1" | "true" | "yes" | "on")
+}
+
+/// Migrates the legacy `key=value` settings file. Unknown keys are ignored.
+pub fn migrate_old_text(text: &str) -> Option<Config> {
+  let mut cfg = Config::default();
+  let mut saw_key = false;
+  for raw in text.lines() {
+    let line = raw.trim();
+    if line.is_empty() || line.starts_with('#') {
+      continue;
+    }
+    let Some((key, value)) = line.split_once('=') else {
+      continue;
+    };
+    saw_key = true;
+    let key = key.trim();
+    let value = value.trim();
+    match key {
+      "auto_collapse" => cfg.general.auto_collapse = parse_bool(value),
+      "do_not_disturb" => cfg.general.do_not_disturb = parse_bool(value),
+      "pin_on_open" => cfg.general.pin_on_open = parse_bool(value),
+      "blurry_bg" => cfg.general.blurry_bg = parse_bool(value),
+      "compact_chips" => cfg.general.compact_chips = parse_bool(value),
+      "show_seconds" => cfg.general.show_seconds = parse_bool(value),
+      "auto_collapse_delay_ms" => {
+        cfg.general.auto_collapse_delay_ms = value.parse().unwrap_or(default_auto_collapse_delay_ms())
+      }
+      "clock_24h" => cfg.general.clock_24h = parse_bool(value),
+      "default_peek_tab" => cfg.general.default_peek_tab = value.to_owned(),
+      "smart_auto_close" => cfg.general.smart_auto_close = parse_bool(value),
+      "auto_close_delay_ms" => {
+        cfg.general.auto_close_delay_ms = value.parse().unwrap_or(default_auto_close_delay_ms())
+      }
+      "keep_open_while_typing" => cfg.general.keep_open_while_typing = parse_bool(value),
+      "keep_open_during_drag" => cfg.general.keep_open_during_drag = parse_bool(value),
+      "close_on_app_launch" => cfg.general.close_on_app_launch = parse_bool(value),
+      "window_layer" => {
+        cfg.general.window_layer = match value {
+          "overlay" => WindowLayer::Overlay,
+          "top" => WindowLayer::Top,
+          "bottom" => WindowLayer::Bottom,
+          _ => WindowLayer::Overlay,
+        }
+      }
+      "hide_on_fullscreen" => cfg.general.hide_on_fullscreen = parse_bool(value),
+      "exclusive_zone" => cfg.general.exclusive_zone = parse_bool(value),
+      "top_margin_px" => {
+        cfg.general.top_margin_px = value.parse().unwrap_or(0)
+      }
+      "hover_trigger" => cfg.keybinds.hover_trigger = value.to_owned(),
+      "hover_delay_ms" => {
+        cfg.keybinds.hover_delay_ms = value.parse().unwrap_or(default_hover_delay_ms())
+      }
+      "click_outside" => cfg.keybinds.click_outside = value.to_owned(),
+      "wheel_scroll" => cfg.keybinds.wheel_scroll = value.to_owned(),
+      "visible_hub_tabs" => {
+        let tabs: Vec<String> = value
+          .split(',')
+          .map(|tab| tab.trim().to_owned())
+          .filter(|tab| !tab.is_empty())
+          .collect();
+        if !tabs.is_empty() {
+          cfg.modules.visible_hub_tabs = tabs;
+        }
+      }
+      _ => {}
+    }
+  }
+  saw_key.then_some(cfg)
+}
+
+fn home_dir() -> Option<PathBuf> {
+  std::env::var_os("HOME")
+    .map(PathBuf::from)
+    .or_else(std::env::home_dir)
+}
+
+pub fn config_path() -> PathBuf {
+  let base = std::env::var_os("XDG_CONFIG_HOME")
+    .map(PathBuf::from)
+    .or_else(|| home_dir().map(|h| h.join(".config")))
+    .unwrap_or_else(|| PathBuf::from("."));
+  base.join("nalcove/settings.json")
+}
+
+/// Loads the JSON config, migrating a v1 file or a legacy text file. A broken
+/// JSON file falls back to the text migration and then defaults.
+pub fn load_config_at(path: &Path) -> Config {
+  let Ok(text) = std::fs::read_to_string(path) else {
+    return Config::default();
+  };
+  let trimmed = text.trim_start();
+  if trimmed.starts_with('{') {
+    match serde_json::from_str::<Config>(text.as_str()) {
+      Ok(mut cfg) => {
+        if cfg.version < CONFIG_VERSION {
+          cfg.version = CONFIG_VERSION;
+        }
+        cfg
+      }
+      Err(_) => migrate_old_text(&text).unwrap_or_default(),
+    }
+  } else {
+    migrate_old_text(&text).unwrap_or_default()
+  }
+}
+
+pub fn load_config() -> Config {
+  load_config_at(&config_path())
+}
+
+/// Writes the config atomically: a temp file in the same directory, `fsync`,
+/// then rename over the target.
+pub fn save_config_at(config: &Config, path: &Path) -> Result<(), String> {
+  let text = serde_json::to_string_pretty(config).map_err(|e| e.to_string())?;
+  atomic_write(path, text.as_bytes()).map_err(|e| e.to_string())
+}
+
+pub fn save_config(config: &Config) -> Result<(), String> {
+  save_config_at(config, &config_path())
+}
+
+pub fn visible_hub_tabs() -> Vec<String> {
+  load_config().modules.visible_hub_tabs
+}
+
+pub fn default_hub_tab() -> String {
+  let configured = load_config().general.default_peek_tab;
+  match configured.as_str() {
+    "Nook" | "" => "Home".to_owned(),
+    label
+      if matches!(
+        label,
+        "Home"
+          | "Shelf"
+          | "Timer"
+          | "Apps"
+          | "System"
+          | "Monitor"
+          | "Network"
+          | "Bluetooth"
+          | "Power"
+          | "Weather"
+          | "Wallpaper"
+          | "Notifs"
+          | "Settings"
+      ) =>
+      {
+        label.to_owned()
+      }
+    _ => "Home".to_owned(),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Theme resolution (the header seeds from this and live-updates on toggles).
+// ---------------------------------------------------------------------------
+
+fn resolve_theme(appearance: &AppearanceSettings) -> (Theme, Option<String>) {
+  let extracted = if appearance.wallpaper_mode == WallpaperMode::Extract
+    && !appearance.wallpaper_path.is_empty()
+  {
+    wallpaper_palette(Path::new(&appearance.wallpaper_path))
+  } else {
+    None
+  };
+  let warning = if appearance.wallpaper_mode == WallpaperMode::Extract {
+    if appearance.wallpaper_path.is_empty() {
+      Some("No wallpaper path; using preset".to_owned())
+    } else if extracted.is_none() {
+      Some("Wallpaper unreadable; using preset".to_owned())
+    } else {
+      None
+    }
+  } else {
+    None
+  };
+  let theme = build_theme(
+    &appearance.theme,
+    extracted.as_ref(),
+    appearance.accent.as_deref(),
+    appearance.tone,
+    appearance.polarity,
+    appearance.high_contrast,
+  );
+  (theme, warning)
+}
+
+/// The theme persisted in the config, used to seed the shell so the header
+/// does not fall back to the default after a collapse/reopen.
+pub fn saved_theme() -> Theme {
+  let config = load_config();
+  resolve_theme(&config.appearance).0
+}
+
+// ---------------------------------------------------------------------------
+// Catalog: five M3 categories, all rows are toggles.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Setting {
+  pub key: &'static str,
+  pub label: &'static str,
+  pub desc: &'static str,
+  pub keywords: &'static str,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Category {
+  pub id: &'static str,
+  pub label: &'static str,
+  pub icon: &'static str,
+  pub desc: &'static str,
+  pub settings: &'static [Setting],
+}
+
+const GENERAL_SETTINGS: &[Setting] = &[
+  Setting {
+    key: "auto_collapse",
+    label: "Auto-collapse hub",
+    desc: "Close the expanded hub when you click away.",
+    keywords: "collapse close hub peek idle",
+  },
+  Setting {
+    key: "do_not_disturb",
+    label: "Do Not Disturb",
+    desc: "Suppress notification popups until dismissed.",
+    keywords: "dnd notifications silence mute alerts",
+  },
+  Setting {
+    key: "pin_on_open",
+    label: "Pin peek on open",
+    desc: "Keep the hover peek open instead of auto-closing.",
+    keywords: "pin pushpin peek stay open",
+  },
+  Setting {
+    key: "blurry_bg",
+    label: "Blurry background",
+    desc: "Blur content behind the hub panel.",
+    keywords: "blur blurriness background backdrop",
+  },
+  Setting {
+    key: "compact_chips",
+    label: "Compact tab chips",
+    desc: "Smaller tabs in the header row.",
+    keywords: "compact header tabs chips density",
+  },
+  Setting {
+    key: "show_seconds",
+    label: "Show seconds in clock",
+    desc: "Display seconds in the hub date/time.",
+    keywords: "clock time seconds date",
+  },
+];
+
+const APPEARANCE_SETTINGS: &[Setting] = &[
+  Setting {
+    key: "high_contrast",
+    label: "High contrast",
+    desc: "Maximize text and border contrast for busy wallpapers.",
+    keywords: "contrast accessibility legible readable",
+  },
+  Setting {
+    key: "reduce_motion",
+    label: "Reduce motion",
+    desc: "Disable decorative animations and spring motion.",
+    keywords: "motion animation reduce accessibility",
+  },
+  Setting {
+    key: "use_wallpaper",
+    label: "Use wallpaper palette",
+    desc: "Extract a palette from the wallpaper instead of the preset.",
+    keywords: "wallpaper palette extract background theme",
+  },
+];
+
+const MODULES_SETTINGS: &[Setting] = &[
+  Setting {
+    key: "modules_hub",
+    label: "Enable hub modules",
+    desc: "Show module cards in the expanded hub.",
+    keywords: "modules hub cards enabled",
+  },
+  Setting {
+    key: "modules_peek",
+    label: "Enable peek modules",
+    desc: "Show module content in the hover peek.",
+    keywords: "modules peek hover enabled",
+  },
+  Setting {
+    key: "modules_notifications",
+    label: "Enable notification modules",
+    desc: "Show notification modules in the hub.",
+    keywords: "modules notifications enabled",
+  },
+  Setting {
+    key: "modules_shelf",
+    label: "Enable shelf modules",
+    desc: "Show module content on the shelf.",
+    keywords: "modules shelf enabled",
+  },
+];
+
+const KEYBINDS_SETTINGS: &[Setting] = &[
+  Setting {
+    key: "keybind_click_outside",
+    label: "Click outside collapses hub",
+    desc: "Close the hub when clicking outside its bounds.",
+    keywords: "click outside close dismiss behavior",
+  },
+  Setting {
+    key: "keybind_hover_peek",
+    label: "Hover peek",
+    desc: "Show the hover peek after the delay.",
+    keywords: "hover peek show delay behavior",
+  },
+  Setting {
+    key: "keybind_wheel",
+    label: "Mouse wheel scrolls hub",
+    desc: "Route wheel events to the hub scroll.",
+    keywords: "wheel scroll behavior mouse",
+  },
+  Setting {
+    key: "keybind_swipe_down",
+    label: "Swipe down opens hub",
+    desc: "Open the hub from a downward swipe.",
+    keywords: "swipe down open gesture behavior",
+  },
+];
+
+const ABOUT_SETTINGS: &[Setting] = &[
+  Setting {
+    key: "about_crash_reports",
+    label: "Show crash reports",
+    desc: "Write crash reports to the config folder.",
+    keywords: "crash reports diagnostics bugs",
+  },
+  Setting {
+    key: "about_usage_stats",
+    label: "Send usage stats",
+    desc: "Send anonymous usage statistics.",
+    keywords: "usage stats analytics telemetry",
+  },
+  Setting {
+    key: "about_update_indicator",
+    label: "Show update indicator",
+    desc: "Show the update badge when an update is available.",
+    keywords: "update badge indicator version",
+  },
+];
+
+const CATEGORIES: &[Category] = &[
+  Category {
+    id: "general",
+    label: "General",
+    icon: "\u{f015}",
+    desc: "Core hub behavior and notification control.",
+    settings: GENERAL_SETTINGS,
+  },
+  Category {
+    id: "appearance",
+    label: "Appearance",
+    icon: "\u{f1c5}",
+    desc: "Contrast, motion and wallpaper palette mode.",
+    settings: APPEARANCE_SETTINGS,
+  },
+  Category {
+    id: "modules",
+    label: "Modules",
+    icon: "\u{f0ec}",
+    desc: "Enable or disable hub modules.",
+    settings: MODULES_SETTINGS,
+  },
+  Category {
+    id: "keybinds",
+    label: "Keybinds / Behavior",
+    icon: "\u{f11c}",
+    desc: "Pointer, hover and swipe behavior.",
+    settings: KEYBINDS_SETTINGS,
+  },
+  Category {
+    id: "about",
+    label: "About",
+    icon: "\u{f05a}",
+    desc: "nalcove-crabshell diagnostics and preferences.",
+    settings: ABOUT_SETTINGS,
+  },
+];
+
+fn setting_matches(setting: &Setting, query: &str) -> bool {
+  let query = query.trim().to_lowercase();
+  if query.is_empty() {
+    return true;
+  }
+  setting.label.to_lowercase().contains(&query)
+    || setting.desc.to_lowercase().contains(&query)
+    || setting.keywords.to_lowercase().contains(&query)
+}
+
+#[allow(dead_code)]
+fn setting_category(setting: &Setting) -> &'static str {
+  match setting.key {
+    "auto_collapse"
+    | "do_not_disturb"
+    | "pin_on_open"
+    | "blurry_bg"
+    | "compact_chips"
+    | "show_seconds"
+    | "clock_24h"
+    | "default_peek_tab"
+    | "auto_collapse_delay_ms"
+    | "smart_auto_close"
+    | "auto_close_delay_ms"
+    | "keep_open_while_typing"
+    | "keep_open_during_drag"
+    | "close_on_app_launch"
+    | "window_layer"
+    | "hide_on_fullscreen"
+    | "exclusive_zone"
+    | "top_margin_px" => "general",
+    "theme"
+    | "accent"
+    | "high_contrast"
+    | "reduce_motion"
+    | "use_wallpaper"
+    | "wallpaper_path"
+    | "tone"
+    | "polarity"
+    | "blur" => "appearance",
+    "modules_hub"
+    | "modules_peek"
+    | "modules_notifications"
+    | "modules_shelf"
+    | "visible_hub_tabs" => "modules",
+    "keybind_click_outside"
+    | "keybind_hover_peek"
+    | "keybind_wheel"
+    | "keybind_swipe_down"
+    | "hover_trigger"
+    | "hover_delay_ms"
+    | "click_outside"
+    | "wheel_scroll" => "keybinds",
+    "about_crash_reports"
+    | "about_usage_stats"
+    | "about_update_indicator" => "about",
+    _ => "general",
+  }
+}
+
+#[allow(dead_code)]
+fn rows_for(category_id: &str, query: &str) -> Vec<Setting> {
+  let query = query.trim();
+  if query.is_empty() {
+    let cat = active_category(category_id);
+    return cat.settings.to_vec();
+  }
+  CATEGORIES
+    .iter()
+    .flat_map(|cat| cat.settings.iter())
+    .filter(|setting| setting_matches(setting, query))
+    .cloned()
+    .collect()
+}
+
+fn search_rows(query: &str) -> Vec<(&'static Category, Setting)> {
+  let query = query.trim();
+  if query.is_empty() {
+    let cat = active_category("general");
+    return cat
+      .settings
+      .iter()
+      .map(|setting| (cat, setting.clone()))
+      .collect();
+  }
+  let mut rows = Vec::new();
+  for cat in CATEGORIES {
+    for setting in cat.settings {
+      if setting_matches(setting, query) {
+        rows.push((cat, setting.clone()));
+      }
+    }
+  }
+  rows
+}
+
+fn active_category(id: &str) -> &'static Category {
+  CATEGORIES
+    .iter()
+    .find(|cat| cat.id == id)
+    .unwrap_or(&CATEGORIES[0])
+}
+
+/// Single source of truth for row -> config field mapping. `Draft::set` uses
+/// this and the unit test walks every catalog key through it.
+fn apply_toggle(cfg: &mut Config, key: &str, value: bool) -> bool {
+  match key {
+    "auto_collapse" => cfg.general.auto_collapse = value,
+    "do_not_disturb" => cfg.general.do_not_disturb = value,
+    "pin_on_open" => cfg.general.pin_on_open = value,
+    "blurry_bg" => cfg.general.blurry_bg = value,
+    "compact_chips" => cfg.general.compact_chips = value,
+    "show_seconds" => cfg.general.show_seconds = value,
+    "high_contrast" => cfg.appearance.high_contrast = value,
+    "reduce_motion" => cfg.appearance.reduce_motion = value,
+    "use_wallpaper" => {
+      cfg.appearance.wallpaper_mode = if value {
+        WallpaperMode::Extract
+      } else {
+        WallpaperMode::Preset
+      }
+    }
+    "modules_hub" => cfg.modules.hub = value,
+    "modules_peek" => cfg.modules.peek = value,
+    "modules_notifications" => cfg.modules.notifications = value,
+    "modules_shelf" => cfg.modules.shelf = value,
+    "keybind_click_outside" => cfg.keybinds.click_outside_collapse = value,
+    "keybind_hover_peek" => cfg.keybinds.hover_peek = value,
+    "keybind_wheel" => cfg.keybinds.wheel_scrolls = value,
+    "keybind_swipe_down" => cfg.keybinds.swipe_down = value,
+    "about_crash_reports" => cfg.about.crash_reports = value,
+    "about_usage_stats" => cfg.about.usage_stats = value,
+    "about_update_indicator" => cfg.about.update_indicator = value,
+    "clock_24h" => cfg.general.clock_24h = value,
+    "smart_auto_close" => cfg.general.smart_auto_close = value,
+    "keep_open_while_typing" => cfg.general.keep_open_while_typing = value,
+    "keep_open_during_drag" => cfg.general.keep_open_during_drag = value,
+    "close_on_app_launch" => cfg.general.close_on_app_launch = value,
+    "hide_on_fullscreen" => cfg.general.hide_on_fullscreen = value,
+    "exclusive_zone" => cfg.general.exclusive_zone = value,
+    "hover_peek" => cfg.keybinds.hover_peek = value,
+    "wheel_scrolls" => cfg.keybinds.wheel_scrolls = value,
+    "click_outside_collapse" => cfg.keybinds.click_outside_collapse = value,
+    _ => return false,
+  }
+  true
+}
+
+// ---------------------------------------------------------------------------
+// Live draft: one boolean signal per row, atomic config persistence.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone)]
+struct GeneralSignals {
+  auto_collapse: Signal<bool>,
+  do_not_disturb: Signal<bool>,
+  pin_on_open: Signal<bool>,
+  blurry_bg: Signal<bool>,
+  compact_chips: Signal<bool>,
+  show_seconds: Signal<bool>,
+  auto_collapse_delay_ms: Signal<u32>,
+  clock_24h: Signal<bool>,
+  default_peek_tab: Signal<String>,
+  smart_auto_close: Signal<bool>,
+  auto_close_delay_ms: Signal<u64>,
+  keep_open_while_typing: Signal<bool>,
+  keep_open_during_drag: Signal<bool>,
+  close_on_app_launch: Signal<bool>,
+  window_layer: Signal<WindowLayer>,
+  hide_on_fullscreen: Signal<bool>,
+  exclusive_zone: Signal<bool>,
+  top_margin_px: Signal<i32>,
+}
+
+impl AppearanceSignals {
+  fn to_config(&self) -> AppearanceSettings {
+    AppearanceSettings {
+      theme: self.theme.get(),
+      wallpaper_path: self.wallpaper_path.get(),
+      wallpaper_mode: self.wallpaper_mode.get(),
+      tone: self.tone.get(),
+      polarity: self.polarity.get(),
+      accent: self.accent.get(),
+      blur: self.blur.get(),
+      high_contrast: self.high_contrast.get(),
+      reduce_motion: self.reduce_motion.get(),
+    }
+  }
+}
+
+impl GeneralSignals {
+  fn to_config(&self) -> GeneralSettings {
+    GeneralSettings {
+      auto_collapse: self.auto_collapse.get(),
+      do_not_disturb: self.do_not_disturb.get(),
+      pin_on_open: self.pin_on_open.get(),
+      blurry_bg: self.blurry_bg.get(),
+      compact_chips: self.compact_chips.get(),
+      show_seconds: self.show_seconds.get(),
+      auto_collapse_delay_ms: self.auto_collapse_delay_ms.get(),
+      clock_24h: self.clock_24h.get(),
+      default_peek_tab: self.default_peek_tab.get(),
+      smart_auto_close: self.smart_auto_close.get(),
+      auto_close_delay_ms: self.auto_close_delay_ms.get(),
+      keep_open_while_typing: self.keep_open_while_typing.get(),
+      keep_open_during_drag: self.keep_open_during_drag.get(),
+      close_on_app_launch: self.close_on_app_launch.get(),
+      window_layer: self.window_layer.get(),
+      hide_on_fullscreen: self.hide_on_fullscreen.get(),
+      exclusive_zone: self.exclusive_zone.get(),
+      top_margin_px: self.top_margin_px.get(),
+    }
+  }
+}
+
+#[derive(Clone)]
+struct AppearanceSignals {
+  theme: Signal<String>,
+  wallpaper_path: Signal<String>,
+  wallpaper_mode: Signal<WallpaperMode>,
+  tone: Signal<Tone>,
+  polarity: Signal<Polarity>,
+  accent: Signal<Option<String>>,
+  blur: Signal<f32>,
+  high_contrast: Signal<bool>,
+  reduce_motion: Signal<bool>,
+  use_wallpaper: Signal<bool>,
+}
+
+
+#[derive(Clone)]
+struct ModuleSignals {
+  hub: Signal<bool>,
+  peek: Signal<bool>,
+  notifications: Signal<bool>,
+  shelf: Signal<bool>,
+  visible_hub_tabs: Signal<Vec<String>>,
+}
+
+impl ModuleSignals {
+  fn to_config(&self) -> ModuleSettings {
+    ModuleSettings {
+      hub: self.hub.get(),
+      peek: self.peek.get(),
+      notifications: self.notifications.get(),
+      shelf: self.shelf.get(),
+      visible_hub_tabs: self.visible_hub_tabs.get(),
+    }
+  }
+}
+
+#[derive(Clone)]
+struct KeybindSignals {
+  click_outside_collapse: Signal<bool>,
+  hover_peek: Signal<bool>,
+  wheel_scrolls: Signal<bool>,
+  swipe_down: Signal<bool>,
+  hover_trigger: Signal<String>,
+  hover_delay_ms: Signal<u32>,
+  click_outside: Signal<String>,
+  wheel_scroll: Signal<String>,
+}
+
+impl KeybindSignals {
+  fn to_config(&self) -> KeybindSettings {
+    KeybindSettings {
+      click_outside_collapse: self.click_outside_collapse.get(),
+      hover_peek: self.hover_peek.get(),
+      wheel_scrolls: self.wheel_scrolls.get(),
+      swipe_down: self.swipe_down.get(),
+      hover_trigger: self.hover_trigger.get(),
+      hover_delay_ms: self.hover_delay_ms.get(),
+      click_outside: self.click_outside.get(),
+      wheel_scroll: self.wheel_scroll.get(),
+    }
+  }
+}
+
+#[derive(Clone)]
+struct AboutSignals {
+  crash_reports: Signal<bool>,
+  usage_stats: Signal<bool>,
+  update_indicator: Signal<bool>,
+}
+
+impl AboutSignals {
+  fn to_config(&self) -> AboutSettings {
+    AboutSettings {
+      crash_reports: self.crash_reports.get(),
+      usage_stats: self.usage_stats.get(),
+      update_indicator: self.update_indicator.get(),
+    }
+  }
+}
+
+#[derive(Clone)]
+struct Draft {
+  general: GeneralSignals,
+  appearance: AppearanceSignals,
+  modules: ModuleSignals,
+  keybinds: KeybindSignals,
+  about: AboutSignals,
+  theme_signal: Signal<Theme>,
+  path: PathBuf,
+}
+
+impl Draft {
+  fn new(cx: &crabshell_ui::Cx, config: Config, theme_signal: Signal<Theme>) -> Self {
+    let (theme, _) = resolve_theme(&config.appearance);
+    theme_signal.set(theme);
+    let general = GeneralSignals {
+      auto_collapse: cx.signal(config.general.auto_collapse),
+      do_not_disturb: cx.signal(config.general.do_not_disturb),
+      pin_on_open: cx.signal(config.general.pin_on_open),
+      blurry_bg: cx.signal(config.general.blurry_bg),
+      compact_chips: cx.signal(config.general.compact_chips),
+      show_seconds: cx.signal(config.general.show_seconds),
+      auto_collapse_delay_ms: cx.signal(config.general.auto_collapse_delay_ms),
+      clock_24h: cx.signal(config.general.clock_24h),
+      default_peek_tab: cx.signal(config.general.default_peek_tab.clone()),
+      smart_auto_close: cx.signal(config.general.smart_auto_close),
+      auto_close_delay_ms: cx.signal(config.general.auto_close_delay_ms),
+      keep_open_while_typing: cx.signal(config.general.keep_open_while_typing),
+      keep_open_during_drag: cx.signal(config.general.keep_open_during_drag),
+      close_on_app_launch: cx.signal(config.general.close_on_app_launch),
+      window_layer: cx.signal(config.general.window_layer),
+      hide_on_fullscreen: cx.signal(config.general.hide_on_fullscreen),
+      exclusive_zone: cx.signal(config.general.exclusive_zone),
+      top_margin_px: cx.signal(config.general.top_margin_px),
+    };
+    let appearance = AppearanceSignals {
+      theme: cx.signal(config.appearance.theme.clone()),
+      wallpaper_path: cx.signal(config.appearance.wallpaper_path.clone()),
+      wallpaper_mode: cx.signal(config.appearance.wallpaper_mode),
+      tone: cx.signal(config.appearance.tone),
+      polarity: cx.signal(config.appearance.polarity),
+      accent: cx.signal(config.appearance.accent.clone()),
+      blur: cx.signal(config.appearance.blur),
+      high_contrast: cx.signal(config.appearance.high_contrast),
+      reduce_motion: cx.signal(config.appearance.reduce_motion),
+      use_wallpaper: cx.signal(config.appearance.wallpaper_mode == WallpaperMode::Extract),
+    };
+    let modules = ModuleSignals {
+      hub: cx.signal(config.modules.hub),
+      peek: cx.signal(config.modules.peek),
+      notifications: cx.signal(config.modules.notifications),
+      shelf: cx.signal(config.modules.shelf),
+      visible_hub_tabs: cx.signal(config.modules.visible_hub_tabs.clone()),
+    };
+    let keybinds = KeybindSignals {
+      click_outside_collapse: cx.signal(config.keybinds.click_outside_collapse),
+      hover_peek: cx.signal(config.keybinds.hover_peek),
+      wheel_scrolls: cx.signal(config.keybinds.wheel_scrolls),
+      swipe_down: cx.signal(config.keybinds.swipe_down),
+      hover_trigger: cx.signal(config.keybinds.hover_trigger.clone()),
+      hover_delay_ms: cx.signal(config.keybinds.hover_delay_ms),
+      click_outside: cx.signal(config.keybinds.click_outside.clone()),
+      wheel_scroll: cx.signal(config.keybinds.wheel_scroll.clone()),
+    };
+    let about = AboutSignals {
+      crash_reports: cx.signal(config.about.crash_reports),
+      usage_stats: cx.signal(config.about.usage_stats),
+      update_indicator: cx.signal(config.about.update_indicator),
+    };
+    Draft {
+      general,
+      appearance,
+      modules,
+      keybinds,
+      about,
+      theme_signal,
+      path: config_path(),
+    }
+  }
+
+  fn snapshot(&self) -> Config {
+    Config {
+      version: CONFIG_VERSION,
+      general: self.general.to_config(),
+      appearance: self.appearance.to_config(),
+      modules: self.modules.to_config(),
+      keybinds: self.keybinds.to_config(),
+      about: self.about.to_config(),
+    }
+  }
+
+  fn signal(&self, key: &str) -> Signal<bool> {
+    match key {
+      "auto_collapse" => self.general.auto_collapse,
+      "do_not_disturb" => self.general.do_not_disturb,
+      "pin_on_open" => self.general.pin_on_open,
+      "blurry_bg" => self.general.blurry_bg,
+      "compact_chips" => self.general.compact_chips,
+      "show_seconds" => self.general.show_seconds,
+      "high_contrast" => self.appearance.high_contrast,
+      "reduce_motion" => self.appearance.reduce_motion,
+      "use_wallpaper" => self.appearance.use_wallpaper,
+      "modules_hub" => self.modules.hub,
+      "modules_peek" => self.modules.peek,
+      "modules_notifications" => self.modules.notifications,
+      "modules_shelf" => self.modules.shelf,
+      "keybind_click_outside" => self.keybinds.click_outside_collapse,
+      "keybind_hover_peek" => self.keybinds.hover_peek,
+      "keybind_wheel" => self.keybinds.wheel_scrolls,
+      "keybind_swipe_down" => self.keybinds.swipe_down,
+      "about_crash_reports" => self.about.crash_reports,
+      "about_usage_stats" => self.about.usage_stats,
+      "about_update_indicator" => self.about.update_indicator,
+      "clock_24h" => self.general.clock_24h,
+      "smart_auto_close" => self.general.smart_auto_close,
+      "keep_open_while_typing" => self.general.keep_open_while_typing,
+      "keep_open_during_drag" => self.general.keep_open_during_drag,
+      "close_on_app_launch" => self.general.close_on_app_launch,
+      "hide_on_fullscreen" => self.general.hide_on_fullscreen,
+      "exclusive_zone" => self.general.exclusive_zone,
+      "hover_peek" => self.keybinds.hover_peek,
+      "wheel_scrolls" => self.keybinds.wheel_scrolls,
+      "click_outside_collapse" => self.keybinds.click_outside_collapse,
+      _ => self.general.auto_collapse,
+    }
+  }
+
+  fn sync_from_config(&self, cfg: &Config) {
+    self.general.auto_collapse.set(cfg.general.auto_collapse);
+    self.general.do_not_disturb.set(cfg.general.do_not_disturb);
+    self.general.pin_on_open.set(cfg.general.pin_on_open);
+    self.general.blurry_bg.set(cfg.general.blurry_bg);
+    self.general.compact_chips.set(cfg.general.compact_chips);
+    self.general.show_seconds.set(cfg.general.show_seconds);
+    self.general
+      .auto_collapse_delay_ms
+      .set(cfg.general.auto_collapse_delay_ms);
+    self.general.clock_24h.set(cfg.general.clock_24h);
+    self.general
+      .default_peek_tab
+      .set(cfg.general.default_peek_tab.clone());
+    self.general.smart_auto_close.set(cfg.general.smart_auto_close);
+    self.general
+      .auto_close_delay_ms
+      .set(cfg.general.auto_close_delay_ms);
+    self.general
+      .keep_open_while_typing
+      .set(cfg.general.keep_open_while_typing);
+    self.general
+      .keep_open_during_drag
+      .set(cfg.general.keep_open_during_drag);
+    self.general
+      .close_on_app_launch
+      .set(cfg.general.close_on_app_launch);
+    self.general.window_layer.set(cfg.general.window_layer);
+    self.general
+      .hide_on_fullscreen
+      .set(cfg.general.hide_on_fullscreen);
+    self.general
+      .exclusive_zone
+      .set(cfg.general.exclusive_zone);
+    self.general.top_margin_px.set(cfg.general.top_margin_px);
+    self.appearance
+      .high_contrast
+      .set(cfg.appearance.high_contrast);
+    self.appearance
+      .reduce_motion
+      .set(cfg.appearance.reduce_motion);
+    self.appearance
+      .theme
+      .set(cfg.appearance.theme.clone());
+    self.appearance
+      .wallpaper_path
+      .set(cfg.appearance.wallpaper_path.clone());
+    self.appearance.wallpaper_mode.set(cfg.appearance.wallpaper_mode);
+    self.appearance.tone.set(cfg.appearance.tone);
+    self.appearance.polarity.set(cfg.appearance.polarity);
+    self.appearance.accent.set(cfg.appearance.accent.clone());
+    self.appearance.blur.set(cfg.appearance.blur);
+    self.appearance
+      .use_wallpaper
+      .set(cfg.appearance.wallpaper_mode == WallpaperMode::Extract);
+    self.modules.hub.set(cfg.modules.hub);
+    self.modules.peek.set(cfg.modules.peek);
+    self.modules.notifications.set(cfg.modules.notifications);
+    self.modules.shelf.set(cfg.modules.shelf);
+    self.modules
+      .visible_hub_tabs
+      .set(cfg.modules.visible_hub_tabs.clone());
+    self.keybinds
+      .click_outside_collapse
+      .set(cfg.keybinds.click_outside_collapse);
+    self.keybinds.hover_peek.set(cfg.keybinds.hover_peek);
+    self.keybinds.wheel_scrolls.set(cfg.keybinds.wheel_scrolls);
+    self.keybinds.swipe_down.set(cfg.keybinds.swipe_down);
+    self.keybinds
+      .hover_trigger
+      .set(cfg.keybinds.hover_trigger.clone());
+    self.keybinds
+      .hover_delay_ms
+      .set(cfg.keybinds.hover_delay_ms);
+    self.keybinds
+      .click_outside
+      .set(cfg.keybinds.click_outside.clone());
+    self.keybinds
+      .wheel_scroll
+      .set(cfg.keybinds.wheel_scroll.clone());
+    self.about.crash_reports.set(cfg.about.crash_reports);
+    self.about.usage_stats.set(cfg.about.usage_stats);
+    self.about.update_indicator.set(cfg.about.update_indicator);
+  }
+
+  fn set(&self, key: &str, value: bool) {
+    let mut cfg = self.snapshot();
+    if !apply_toggle(&mut cfg, key, value) {
+      return;
+    }
+    self.sync_from_config(&cfg);
+    if matches!(
+      key,
+      "high_contrast" | "reduce_motion" | "use_wallpaper" | "clock_24h"
+    ) {
+      let (mut theme, _) = resolve_theme(&cfg.appearance);
+      theme.reduced_motion = cfg.appearance.reduce_motion;
+      self.theme_signal.set(theme);
+    }
+    let _ = save_config_at(&cfg, &self.path);
+  }
+
+  fn update_appearance(&self, change: impl FnOnce(&mut AppearanceSettings)) {
+    let mut cfg = self.snapshot();
+    change(&mut cfg.appearance);
+    self.sync_from_config(&cfg);
+    let (mut theme, _) = resolve_theme(&cfg.appearance);
+    theme.reduced_motion = cfg.appearance.reduce_motion;
+    self.theme_signal.set(theme);
+    let _ = save_config_at(&cfg, &self.path);
+  }
+
+  fn set_theme(&self, theme: &str) {
+    self.update_appearance(|appearance| {
+      appearance.theme = theme.to_owned();
+      appearance.wallpaper_mode = WallpaperMode::Preset;
+    });
+  }
+
+  fn set_accent(&self, accent: Option<String>) {
+    self.update_appearance(|appearance| appearance.accent = accent);
+  }
+
+  fn set_wallpaper_path(&self, path: String) {
+    self.update_appearance(|appearance| appearance.wallpaper_path = path);
+  }
+
+  fn set_tone(&self, tone: Tone) {
+    self.update_appearance(|appearance| appearance.tone = tone);
+  }
+
+  fn set_polarity(&self, polarity: Polarity) {
+    self.update_appearance(|appearance| appearance.polarity = polarity);
+  }
+
+  fn set_default_peek_tab(&self, tab: String) {
+    let mut cfg = self.snapshot();
+    cfg.general.default_peek_tab = tab;
+    self.sync_from_config(&cfg);
+    let _ = save_config_at(&cfg, &self.path);
+  }
+
+  fn set_auto_collapse_delay(&self, delay_ms: u32) {
+    let mut cfg = self.snapshot();
+    cfg.general.auto_collapse_delay_ms = delay_ms;
+    self.sync_from_config(&cfg);
+    let _ = save_config_at(&cfg, &self.path);
+  }
+
+  fn set_window_layer(&self, layer: WindowLayer) {
+    let mut cfg = self.snapshot();
+    cfg.general.window_layer = layer;
+    self.sync_from_config(&cfg);
+    let _ = save_config_at(&cfg, &self.path);
+  }
+
+  fn set_top_margin_px(&self, margin: i32) {
+    let mut cfg = self.snapshot();
+    cfg.general.top_margin_px = margin;
+    self.sync_from_config(&cfg);
+    let _ = save_config_at(&cfg, &self.path);
+  }
+
+  fn set_auto_close_delay_ms(&self, delay_ms: u64) {
+    let mut cfg = self.snapshot();
+    cfg.general.auto_close_delay_ms = delay_ms;
+    self.sync_from_config(&cfg);
+    let _ = save_config_at(&cfg, &self.path);
+  }
+
+  fn set_visible_hub_tabs(&self, tabs: Vec<String>) {
+    let mut cfg = self.snapshot();
+    cfg.modules.visible_hub_tabs = tabs;
+    self.sync_from_config(&cfg);
+    let _ = save_config_at(&cfg, &self.path);
+  }
+
+  fn toggle_visible_hub_tab(&self, tab: &str) {
+    let mut tabs = self.modules.visible_hub_tabs.get();
+    if let Some(pos) = tabs.iter().position(|current| current == tab) {
+      tabs.remove(pos);
+    } else {
+      tabs.push(tab.to_owned());
+    }
+    self.set_visible_hub_tabs(tabs);
+  }
+
+  fn set_hover_trigger(&self, trigger: String) {
+    let mut cfg = self.snapshot();
+    cfg.keybinds.hover_trigger = trigger.clone();
+    cfg.keybinds.hover_peek = trigger != "off" && cfg.keybinds.hover_delay_ms > 0;
+    self.sync_from_config(&cfg);
+    let _ = save_config_at(&cfg, &self.path);
+  }
+
+  fn set_hover_delay(&self, delay_ms: u32) {
+    let mut cfg = self.snapshot();
+    cfg.keybinds.hover_delay_ms = delay_ms;
+    cfg.keybinds.hover_peek = cfg.keybinds.hover_trigger != "off" && delay_ms > 0;
+    self.sync_from_config(&cfg);
+    let _ = save_config_at(&cfg, &self.path);
+  }
+
+  fn set_click_outside(&self, mode: String) {
+    let mut cfg = self.snapshot();
+    cfg.keybinds.click_outside = mode.clone();
+    cfg.keybinds.click_outside_collapse = mode != "disabled";
+    self.sync_from_config(&cfg);
+    let _ = save_config_at(&cfg, &self.path);
+  }
+
+  fn set_wheel_scroll(&self, mode: String) {
+    let mut cfg = self.snapshot();
+    cfg.keybinds.wheel_scroll = mode.clone();
+    cfg.keybinds.wheel_scrolls = mode != "disabled";
+    self.sync_from_config(&cfg);
+    let _ = save_config_at(&cfg, &self.path);
+  }
+
+  fn save(&self) {
+    let cfg = self.snapshot();
+    if self.path == config_path() {
+      let _ = save_config(&cfg);
+    } else {
+      let _ = save_config_at(&cfg, &self.path);
+    }
+  }
+
+  fn reset_all(&self) {
+    let cfg = Config::default();
+    self.sync_from_config(&cfg);
+    let (mut theme, _) = resolve_theme(&cfg.appearance);
+    theme.reduced_motion = cfg.appearance.reduce_motion;
+    self.theme_signal.set(theme);
+    let _ = save_config_at(&cfg, &self.path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// M3 widgets
+// ---------------------------------------------------------------------------
+
+fn category_pill(cat: Category, category: Signal<String>) -> Button {
+  Button::new(
+    Row::new()
+      .gap(4)
+      .align(Align::Center)
+      .child(
+        Text::new(cat.icon).style(move || {
+          let active = category.get() == cat.id;
+          Style::new()
+            .font(icon(12.0))
+            .color(if active { ACCENT } else { TEXT_MUTED })
+        }),
+      )
+      .child(
+        Text::new(cat.label).style(move || {
+          let active = category.get() == cat.id;
+          Style::new()
+            .font(type_body_small())
+            .color(if active { ACCENT } else { TEXT_MUTED })
+        }),
+      ),
+  )
+  .style(move || {
+    let active = category.get() == cat.id;
+    Style::new()
+      .width(186.0)
+      .height(32.0)
+      .padding(8, 8)
+      .radius(RADIUS_SM)
+      .background(if active { CHIP_ACTIVE_BG } else { CARD_LIFT })
+      .border(1.0, if active { ACCENT } else { CARD_BORDER })
+      .color(if active { ACCENT } else { TEXT_MUTED })
+  })
+  .cursor(CursorShape::Pointer)
+  .on_click(move |_| category.set(cat.id.to_owned()))
+}
+
+fn toggle_button(draft: &Draft, key: &'static str) -> Button {
+  let signal = draft.signal(key);
+  let draft = draft.clone();
+  Button::new(
+    Row::new()
+      .style(Style::new().width(34.0).height(16.0))
+      .child_when(
+        move || signal.get(),
+        move |_| {
+          Row::new()
+            .style(Style::new().width(34.0).height(16.0))
+            .child(Spacer::new().style(Style::new().width(18.0)))
+            .child(
+              Column::new().style(
+                Style::new()
+                  .width(16.0)
+                  .height(16.0)
+                  .radius(8.0)
+                  .background(NOTCH_FILL),
+              ),
+            )
+        },
+      )
+      .child_when(
+        move || !signal.get(),
+        move |_| {
+          Row::new()
+            .style(Style::new().width(34.0).height(16.0))
+            .child(
+              Column::new().style(
+                Style::new()
+                  .width(16.0)
+                  .height(16.0)
+                  .radius(8.0)
+                  .background(TEXT_MUTED),
+              ),
+            )
+            .child(Spacer::new().style(Style::new().width(18.0)))
+        },
+      ),
+  )
+  .style(move || {
+    let on = signal.get();
+    Style::new()
+      .width(40.0)
+      .height(22.0)
+      .radius(RADIUS_PILL)
+      .background(if on { ACCENT } else { TRACK })
+      .padding(0, 3)
+  })
+  .cursor(CursorShape::Pointer)
+  .on_click(move |_| {
+    let on = signal.get();
+    draft.set(key, !on);
+  })
+}
+
+const TONE_OPTIONS: &[(&str, &str)] = &[
+  ("Auto", "auto"),
+  ("Dark", "dark"),
+  ("Light", "light"),
+];
+
+const POLARITY_OPTIONS: &[(&str, &str)] = &[
+  ("Normal", "normal"),
+  ("Inverted", "inverted"),
+];
+
+const HOVER_TRIGGER_OPTIONS: &[(&str, &str)] = &[
+  ("Hover", "hover"),
+  ("Click", "click"),
+  ("Off", "off"),
+];
+
+const CLICK_OUTSIDE_OPTIONS: &[(&str, &str)] = &[
+  ("Collapse to peek", "collapse_to_peek"),
+  ("Collapse to pill", "collapse_to_pill"),
+  ("Disabled", "disabled"),
+];
+
+const WHEEL_OPTIONS: &[(&str, &str)] = &[
+  ("Disabled", "disabled"),
+  ("Scroll hub", "scroll"),
+  ("None", "none"),
+];
+
+fn option_label(
+  options: &[(&'static str, &'static str)],
+  value: &str,
+) -> String {
+  options
+    .iter()
+    .find(|(_, candidate)| *candidate == value)
+    .map(|(label, _)| (*label).to_owned())
+    .unwrap_or_else(|| value.to_owned())
+}
+
+fn popup_style() -> Style {
+  Style::new()
+    .background(CARD_BG)
+    .border(1.0, CARD_BORDER)
+    .radius(RADIUS_LG)
+    .padding(8, 8)
+}
+
+fn option_button(
+  label: &'static str,
+  selected: bool,
+  on_select: impl Fn(&str) + 'static + Clone,
+  value: &'static str,
+) -> Button {
+  Button::new(
+    Row::new()
+      .gap(8)
+      .align(Align::Center)
+      .child(
+        Text::new(label).style(Style::new().color(if selected { ACCENT } else { TEXT }).font(type_body_small())),
+      )
+      .child(
+        Text::new(if selected { "\u{2713}" } else { "" }).style(
+          Style::new().color(ACCENT).font(type_body_small()),
+        ),
+      ),
+  )
+  .style(move || {
+    Style::new()
+      .width(220.0)
+      .height(30.0)
+      .padding(0, 10)
+      .radius(RADIUS_SM)
+      .background(if selected { CHIP_ACTIVE_BG } else { CARD_LIFT })
+      .border(1.0, if selected { ACCENT } else { CARD_BORDER })
+      .color(if selected { ACCENT } else { TEXT })
+  })
+  .cursor(CursorShape::Pointer)
+  .on_click(move |cx| {
+    on_select(value);
+    cx.close_popup();
+  })
+}
+
+fn select_button(
+  current: impl Fn() -> String + Copy + 'static,
+  options: &'static [(&'static str, &'static str)],
+  on_select: impl Fn(&str) + 'static + Clone,
+) -> Button {
+  let on_select = on_select;
+  Button::new(
+    Row::new()
+      .gap(6)
+      .align(Align::Center)
+      .child(
+        Text::new(move || option_label(options, &current()))
+          .style(Style::new().color(TEXT).font(type_body_small())),
+      )
+      .child(Text::new("\u{25bc}").style(Style::new().color(TEXT_MUTED).font(type_body_small()))),
+  )
+  .style(move || {
+    Style::new()
+      .width(220.0)
+      .height(32.0)
+      .padding(0, 10)
+      .radius(RADIUS_SM)
+      .background(INPUT_BG)
+      .border(1.0, INPUT_BORDER)
+      .color(TEXT)
+  })
+  .cursor(CursorShape::Pointer)
+  .on_click(move |cx| {
+    let current = current;
+    let on_select = on_select.clone();
+    cx.open_popup(move |_cx| {
+      let mut list = Column::new().gap(2);
+      for &(label, value) in options {
+        let selected = current() == value;
+        list = list.child(option_button(label, selected, on_select.clone(), value));
+      }
+      PopupWindow::new().style(popup_style()).child(list)
+    });
+  })
+}
+
+fn swatch(hex: &str, size: f32) -> Column {
+  Column::new()
+    .style(
+      Style::new()
+        .width(size)
+        .height(size)
+        .radius(3.0)
+        .background(Color::parse(hex).unwrap_or(ACCENT))
+        .border(1.0, CARD_BORDER),
+    )
+}
+
+fn theme_popup(draft: &Draft) -> PopupWindow {
+  let current = draft.appearance.theme.get();
+  let mut list = Column::new()
+    .gap(2)
+    .child(
+      Text::new("Built-in themes")
+        .style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+    );
+  for spec in palettes() {
+    let selected = current == spec.id;
+    let id = spec.id;
+    let name = spec.name;
+    let draft = draft.clone();
+    list = list.child(
+      Button::new(
+        Row::new()
+          .gap(8)
+          .align(Align::Center)
+          .child(swatch(spec.colors[0], 12.0))
+          .child(swatch(spec.colors[6], 12.0))
+          .child(swatch(spec.colors[4], 12.0))
+          .child(Text::new(name).style(Style::new().color(if selected { ACCENT } else { TEXT }).font(type_body_small())))
+          .child(Text::new(if selected { "\u{2713}" } else { "" }).style(Style::new().color(ACCENT))),
+      )
+      .style(move || {
+        Style::new()
+          .width(260.0)
+          .height(30.0)
+          .padding(0, 10)
+          .radius(RADIUS_SM)
+          .background(if selected { CHIP_ACTIVE_BG } else { CARD_LIFT })
+          .border(1.0, if selected { ACCENT } else { CARD_BORDER })
+          .color(if selected { ACCENT } else { TEXT })
+      })
+      .cursor(CursorShape::Pointer)
+      .on_click(move |cx| {
+        draft.set_theme(id);
+        crate::notch::set_popups(false);
+        cx.close_popup();
+      }),
+    );
+  }
+  PopupWindow::new().style(popup_style()).child(list)
+}
+
+fn accent_popup(draft: &Draft) -> PopupWindow {
+  let current = draft.appearance.accent.get();
+  let mut grid = Column::new().gap(6);
+  for chunk in ACCENT_CHOICES.chunks(6) {
+    let mut row = Row::new().gap(6).align(Align::Center);
+    for hex in chunk {
+      let hex = *hex;
+      let selected = current.as_deref() == Some(hex);
+      let draft = draft.clone();
+      row = row.child(
+        Button::new(
+          Column::new()
+            .style(
+              Style::new()
+                .width(22.0)
+                .height(22.0)
+                .radius(6.0)
+                .background(Color::parse(hex).unwrap_or(ACCENT))
+                .border(2.0, if selected { ACCENT } else { CARD_BORDER }),
+            )
+            .child(Text::new(if selected { "\u{2713}" } else { "" }).style(Style::new().color(TEXT).font(type_body_small()))),
+        )
+        .style(
+          Style::new()
+            .width(26.0)
+            .height(26.0)
+            .background(Color::rgba(0, 0, 0, 0))
+            .border(0.0, Color::rgba(0, 0, 0, 0)),
+        )
+        .cursor(CursorShape::Pointer)
+        .on_click(move |_| {
+          draft.set_accent(Some(hex.to_owned()));
+          crate::notch::set_popups(false);
+        }),
+      );
+    }
+    grid = grid.child(row);
+  }
+  let default_selected = current.is_none();
+  let draft = draft.clone();
+  grid = grid.child(
+    Row::new()
+      .gap(6)
+      .align(Align::Center)
+      .child(
+        Button::new(
+          Column::new()
+            .style(
+              Style::new()
+                .width(22.0)
+                .height(22.0)
+                .radius(6.0)
+                .background(CARD_LIFT)
+                .border(2.0, if default_selected { ACCENT } else { CARD_BORDER }),
+            )
+            .child(Text::new(if default_selected { "\u{2713}" } else { "" }).style(Style::new().color(TEXT_MUTED).font(type_body_small()))),
+        )
+        .style(
+          Style::new()
+            .width(26.0)
+            .height(26.0)
+            .background(Color::rgba(0, 0, 0, 0))
+            .border(0.0, Color::rgba(0, 0, 0, 0)),
+        )
+        .cursor(CursorShape::Pointer)
+        .on_click(move |_| {
+          draft.set_accent(None);
+          crate::notch::set_popups(false);
+        }),
+      )
+      .child(Text::new("Default").style(Style::new().color(TEXT_MUTED).font(type_body_small()))),
+  );
+  PopupWindow::new()
+    .style(popup_style())
+    .child(Column::new().gap(6).child(grid))
+}
+
+fn theme_control(draft: &Draft) -> Button {
+  let draft = draft.clone();
+  Button::new(
+    Row::new()
+      .gap(6)
+      .align(Align::Center)
+      .child(
+        Column::new().style(move || {
+          let id = draft.appearance.theme.get();
+          let palette = palette_by_id(&id).unwrap_or_else(|| palette_by_id(DEFAULT_THEME).unwrap_or_else(safe_palette));
+          Style::new()
+            .width(12.0)
+            .height(12.0)
+            .radius(3.0)
+            .background(palette.accent)
+            .border(1.0, CARD_BORDER)
+        }),
+      )
+      .child(Text::new(move || {
+        palette_by_id(&draft.appearance.theme.get())
+          .map(|palette| palette.name)
+          .unwrap_or_else(|| DEFAULT_THEME.to_owned())
+      })
+      .style(Style::new().color(TEXT).font(type_body_small()))),
+  )
+  .style(move || {
+    Style::new()
+      .width(240.0)
+      .height(32.0)
+      .padding(0, 10)
+      .radius(RADIUS_SM)
+      .background(INPUT_BG)
+      .border(1.0, INPUT_BORDER)
+      .color(TEXT)
+  })
+  .cursor(CursorShape::Pointer)
+  .on_click(move |cx| {
+    let draft = draft.clone();
+    crate::notch::set_popups(true);
+    cx.open_popup(move |_| theme_popup(&draft));
+  })
+}
+
+fn accent_control(draft: &Draft) -> Button {
+  let draft = draft.clone();
+  Button::new(
+    Row::new()
+      .gap(6)
+      .align(Align::Center)
+      .child(Column::new().style(move || {
+        let accent = draft.appearance.accent.get();
+        let color = match accent.as_deref() {
+          Some(hex) => Color::parse(hex).unwrap_or(ACCENT),
+          None => ACCENT,
+        };
+        Style::new()
+          .width(12.0)
+          .height(12.0)
+          .radius(3.0)
+          .background(color)
+          .border(1.0, CARD_BORDER)
+      }))
+      .child(Text::new(move || {
+        draft
+          .appearance
+          .accent
+          .get()
+          .map(|hex| format!("Accent {hex}"))
+          .unwrap_or_else(|| "Accent".to_owned())
+      })
+      .style(Style::new().color(TEXT).font(type_body_small()))),
+  )
+  .style(move || {
+    Style::new()
+      .width(240.0)
+      .height(32.0)
+      .padding(0, 10)
+      .radius(RADIUS_SM)
+      .background(INPUT_BG)
+      .border(1.0, INPUT_BORDER)
+      .color(TEXT)
+  })
+  .cursor(CursorShape::Pointer)
+  .on_click(move |cx| {
+    let draft = draft.clone();
+    crate::notch::set_popups(true);
+    cx.open_popup(move |_| accent_popup(&draft));
+  })
+}
+
+fn stepper_control(
+  value: impl Fn() -> u32 + Copy + 'static,
+  step: u32,
+  min: u32,
+  max: u32,
+  set: impl Fn(u32) + 'static + Clone,
+) -> Row {
+  let minus = {
+    let set = set.clone();
+    move |_: &crabshell_ui::Cx| {
+      let next = value() as i64 - step as i64;
+      set(next.clamp(min as i64, max as i64) as u32);
+    }
+  };
+  let plus = {
+    let set = set.clone();
+    move |_: &crabshell_ui::Cx| {
+      let next = value() as i64 + step as i64;
+      set(next.clamp(min as i64, max as i64) as u32);
+    }
+  };
+  Row::new()
+    .gap(6)
+    .align(Align::Center)
+    .child(
+      Button::new(Text::new("-"))
+        .style(
+          Style::new()
+            .width(44.0)
+            .height(32.0)
+            .radius(RADIUS_SM)
+            .background(CARD_LIFT)
+            .border(1.0, CARD_BORDER)
+            .color(TEXT),
+        )
+        .cursor(CursorShape::Pointer)
+        .on_click(minus),
+    )
+    .child(
+      Text::new(move || format!("{} ms", value()))
+        .style(Style::new().width(110.0).color(TEXT).font(type_body_small())),
+    )
+    .child(
+      Button::new(Text::new("+"))
+        .style(
+          Style::new()
+            .width(44.0)
+            .height(32.0)
+            .radius(RADIUS_SM)
+            .background(CARD_LIFT)
+            .border(1.0, CARD_BORDER)
+            .color(TEXT),
+        )
+        .cursor(CursorShape::Pointer)
+        .on_click(plus),
+    )
+}
+
+fn row_shell(
+  title: &str,
+  desc: &str,
+  control: Box<dyn Widget>,
+  row_w: f32,
+  height: f32,
+) -> Row {
+  Row::new()
+    .gap(10)
+    .align(Align::Center)
+    .justify(Justify::SpaceBetween)
+    .style(
+      Style::new()
+        .width(row_w)
+        .height(height)
+        .padding(10, 12)
+        .radius(RADIUS_MD)
+        .background(CARD_LIFT)
+        .border(1.0, CARD_BORDER),
+    )
+    .child(
+      Column::new()
+        .gap(2)
+        .style(Style::new().grow(1.0).min_width(0.0))
+        .child(
+          Text::new(title)
+            .max_lines(2)
+            .style(Style::new().color(TEXT).font(type_title_small())),
+        )
+        .child(
+          Text::new(desc)
+            .max_lines(2)
+            .elide(Elide::End)
+            .style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+        ),
+    )
+    .child(control)
+}
+
+fn visible_tabs_control(draft: &Draft) -> Column {
+  let mut columns = Column::new().gap(6);
+  for chunk in HUB_TABS.chunks(4) {
+    let mut row = Row::new().gap(6).align(Align::Center);
+    for tab in chunk {
+      let tab = *tab;
+      let draft = draft.clone();
+      row = row.child(
+        Button::new(Text::new(tab).style(Style::new().color(TEXT).font(type_body_small())))
+          .style(move || {
+            let on = draft
+              .modules
+              .visible_hub_tabs
+              .get()
+              .iter()
+              .any(|current| current == tab);
+            Style::new()
+              .height(28.0)
+              .padding(0, 10)
+              .radius(RADIUS_SM)
+              .background(if on { CHIP_ACTIVE_BG } else { CARD_LIFT })
+              .border(1.0, if on { ACCENT } else { CARD_BORDER })
+              .color(if on { ACCENT } else { TEXT_MUTED })
+          })
+          .cursor(CursorShape::Pointer)
+          .on_click(move |_| draft.toggle_visible_hub_tab(tab)),
+      );
+    }
+    columns = columns.child(row);
+  }
+  columns
+}
+
+fn wallpaper_path_control(draft: &Draft) -> Row {
+  let path = draft.appearance.wallpaper_path;
+  let apply = draft.clone();
+  Row::new()
+    .gap(6)
+    .align(Align::Center)
+    .child(
+      TextInput::new(path)
+        .placeholder("/path/to/wallpaper.png")
+        .style(
+          Style::new()
+            .width(250.0)
+            .height(32.0)
+            .padding(0, 10)
+            .background(INPUT_BG)
+            .border(1.0, INPUT_BORDER)
+            .color(TEXT)
+            .font(type_body_small()),
+        ),
+    )
+    .child(
+      Button::new(Text::new("Apply"))
+        .style(
+          Style::new()
+            .width(72.0)
+            .height(32.0)
+            .radius(RADIUS_SM)
+            .background(CHIP_ACTIVE_BG)
+            .border(1.0, ACCENT)
+            .color(ACCENT),
+        )
+        .cursor(CursorShape::Pointer)
+        .on_click(move |_| {
+          let path = apply.appearance.wallpaper_path.get();
+          apply.set_wallpaper_path(path);
+        }),
+    )
+}
+
+fn blur_control(draft: &Draft) -> Row {
+  let draft = draft.clone();
+  Row::new()
+    .gap(8)
+    .align(Align::Center)
+    .child(
+      Slider::new(draft.appearance.blur)
+        .range(0.0, 20.0)
+        .step(1.0)
+        .style(
+          Style::new()
+            .width(240.0)
+            .height(20.0)
+            .background(CARD_LIFT)
+            .border(1.0, CARD_BORDER),
+        )
+        .fill_style(Style::new().background(ACCENT).radius(2.0))
+        .handle_style(
+          Style::new()
+            .width(16.0)
+            .height(16.0)
+            .radius(8.0)
+            .background(TEXT)
+            .border(1.0, CARD_BORDER),
+        ),
+    )
+    .child(
+      Text::new(move || format!("{:.0}%", draft.appearance.blur.get()))
+        .style(Style::new().width(56.0).color(TEXT_MUTED).font(type_body_small())),
+    )
+}
+
+fn reset_confirm(draft: &Draft, status: Signal<String>) -> PopupWindow {
+  let draft = draft.clone();
+  PopupWindow::new()
+    .style(popup_style())
+    .child(
+      Column::new()
+        .gap(10)
+        .child(Text::new("Reset all settings?").style(Style::new().color(TEXT).font(type_title_medium())))
+        .child(
+          Text::new("All settings return to defaults and the safe contrast palette.")
+            .max_lines(3)
+            .style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+        )
+        .child(
+          Row::new()
+            .gap(8)
+            .align(Align::Center)
+            .justify(Justify::End)
+            .style(Style::new().width(f32::MAX))
+            .child(
+              Button::new(Text::new("Cancel"))
+                .style(
+                  Style::new()
+                    .width(80.0)
+                    .height(32.0)
+                    .radius(RADIUS_SM)
+                    .background(CARD_LIFT)
+                    .border(1.0, CARD_BORDER)
+                    .color(TEXT),
+                )
+                .cursor(CursorShape::Pointer)
+                .on_click(|cx| {
+                  crate::notch::set_popups(false);
+                  cx.close_popup();
+                }),
+            )
+            .child(
+              Button::new(Text::new("Reset"))
+                .style(
+                  Style::new()
+                    .width(80.0)
+                    .height(32.0)
+                    .radius(RADIUS_SM)
+                    .background(ACCENT_DEEP)
+                    .color(TEXT)
+                    .font(type_body_small()),
+                )
+                .cursor(CursorShape::Pointer)
+                .on_click(move |cx| {
+                  draft.reset_all();
+                  status.set("Defaults restored".to_owned());
+                  crate::notch::set_popups(false);
+                  cx.close_popup();
+                }),
+            ),
+        ),
+    )
+}
+
+fn about_actions_control(draft: &Draft, status: Signal<String>) -> Column {
+  let draft = draft.clone();
+  let restart_draft = draft.clone();
+  let folder_draft = draft.clone();
+  let reset_draft = draft.clone();
+  let update_status = status;
+  Column::new()
+    .gap(8)
+    .child(
+      Text::new(move || {
+        let cfg = draft.snapshot();
+        format!(
+          "nalcove-crabshell {}
+Config: {}
+Theme: {}",
+          cfg.version,
+          config_path().display(),
+          palette_by_id(&cfg.appearance.theme)
+            .map(|palette| palette.name)
+            .unwrap_or_else(|| DEFAULT_THEME.to_owned())
+        )
+      })
+      .style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+    )
+    .child(
+      Column::new()
+        .gap(6)
+        .child(
+          Row::new()
+            .gap(6)
+            .child(
+              Button::new(Text::new("Restart shell"))
+                .style(
+                  Style::new()
+                    .height(32.0)
+                    .padding(0, 12)
+                    .radius(RADIUS_SM)
+                    .background(CARD_LIFT)
+                    .border(1.0, CARD_BORDER)
+                    .color(TEXT)
+                    .font(type_body_small()),
+                )
+                .cursor(CursorShape::Pointer)
+                .on_click(move |_| {
+                  let _ = Command::new("niri")
+                    .args(["msg", "action", "quit"])
+                    .spawn();
+                  restart_draft.save();
+                  status.set("Restart requested".to_owned());
+                }),
+            )
+            .child(
+              Button::new(Text::new("Open config folder"))
+                .style(
+                  Style::new()
+                    .height(32.0)
+                    .padding(0, 12)
+                    .radius(RADIUS_SM)
+                    .background(CARD_LIFT)
+                    .border(1.0, CARD_BORDER)
+                    .color(TEXT)
+                    .font(type_body_small()),
+                )
+                .cursor(CursorShape::Pointer)
+                .on_click(move |_| {
+                  let _ = Command::new("sh")
+                    .args(["-c", "xdg-open ~/.config/nalcove 2>/dev/null || true"])
+                    .spawn();
+                  folder_draft.save();
+                  status.set("Config folder opened".to_owned());
+                }),
+            ),
+        )
+        .child(
+          Row::new()
+            .gap(6)
+            .child(
+              Button::new(Text::new("Reset defaults"))
+                .style(
+                  Style::new()
+                    .height(32.0)
+                    .padding(0, 12)
+                    .radius(RADIUS_SM)
+                    .background(CARD_LIFT)
+                    .border(1.0, CARD_BORDER)
+                    .color(TEXT)
+                    .font(type_body_small()),
+                )
+                .cursor(CursorShape::Pointer)
+                .on_click(move |cx| {
+                  let draft = reset_draft.clone();
+                  crate::notch::set_popups(true);
+                  cx.open_popup(move |_| reset_confirm(&draft, status));
+                }),
+            )
+            .child(
+              Button::new(Text::new("Check updates"))
+                .style(
+                  Style::new()
+                    .height(32.0)
+                    .padding(0, 12)
+                    .radius(RADIUS_SM)
+                    .background(CARD_LIFT)
+                    .border(1.0, CARD_BORDER)
+                    .color(TEXT)
+                    .font(type_body_small()),
+                )
+                .cursor(CursorShape::Pointer)
+                .on_click(move |_| {
+                  update_status.set("Unavailable: update check is not wired".to_owned());
+                }),
+            ),
+        ),
+    )
+}
+
+#[derive(Clone, PartialEq)]
+enum RowItem {
+  Setting(Setting),
+  Search(&'static Category, Setting),
+  Custom(&'static str),
+}
+
+fn category_rows(cat: &'static Category) -> Vec<RowItem> {
+  let mut rows: Vec<RowItem> = cat
+    .settings
+    .iter()
+    .map(|setting| RowItem::Setting(setting.clone()))
+    .collect();
+  match cat.id {
+    "general" => {
+      rows.push(RowItem::Custom("general.delay"));
+      rows.push(RowItem::Custom("general.clock_24h"));
+      rows.push(RowItem::Custom("general.default_peek_tab"));
+      rows.push(RowItem::Custom("general.smart_auto_close"));
+      rows.push(RowItem::Custom("general.auto_close_delay"));
+      rows.push(RowItem::Custom("general.keep_open_while_typing"));
+      rows.push(RowItem::Custom("general.keep_open_during_drag"));
+      rows.push(RowItem::Custom("general.close_on_app_launch"));
+      rows.push(RowItem::Custom("general.window_layer"));
+      rows.push(RowItem::Custom("general.hide_on_fullscreen"));
+      rows.push(RowItem::Custom("general.exclusive_zone"));
+      rows.push(RowItem::Custom("general.top_margin_px"));
+    }
+    "appearance" => {
+      rows.push(RowItem::Custom("appearance.theme"));
+      rows.push(RowItem::Custom("appearance.accent"));
+      rows.push(RowItem::Custom("appearance.wallpaper_path"));
+      rows.push(RowItem::Custom("appearance.tone"));
+      rows.push(RowItem::Custom("appearance.polarity"));
+      rows.push(RowItem::Custom("appearance.blur"));
+    }
+    "modules" => rows.push(RowItem::Custom("modules.visible_tabs")),
+    "keybinds" => {
+      rows.push(RowItem::Custom("keybinds.hover_trigger"));
+      rows.push(RowItem::Custom("keybinds.hover_delay"));
+      rows.push(RowItem::Custom("keybinds.click_outside"));
+      rows.push(RowItem::Custom("keybinds.wheel_scroll"));
+    }
+    "about" => rows.push(RowItem::Custom("about.actions")),
+    _ => {}
+  }
+  rows
+}
+
+fn delay_pills_control(draft: &Draft) -> Row {
+  let options: [(u64, &str); 4] = [
+    (0, "Instant 0ms"),
+    (250, "Fast 250ms"),
+    (450, "Normal 450ms"),
+    (1000, "Relaxed 1000ms"),
+  ];
+  let mut row = Row::new().gap(6).align(Align::Center);
+  for (ms, label) in options {
+    let control_draft = draft.clone();
+    row = row.child(
+      Button::new(Text::new(label).style(Style::new().font(type_body_small())))
+        .style(move || {
+          let selected = control_draft.general.auto_close_delay_ms.get() == ms;
+          let smart = control_draft.general.smart_auto_close.get();
+          Style::new()
+            .width(136.0)
+            .height(28.0)
+            .padding(0, 10)
+            .radius(RADIUS_SM)
+            .background(if selected { CHIP_ACTIVE_BG } else { CARD_LIFT })
+            .border(1.0, if selected { ACCENT } else { CARD_BORDER })
+            .color(if selected { ACCENT } else { TEXT_MUTED })
+            .opacity(if smart { 1.0 } else { 0.40 })
+        })
+        .enabled(move || control_draft.general.smart_auto_close.get())
+        .cursor(CursorShape::Pointer)
+        .on_click(move |_| control_draft.set_auto_close_delay_ms(ms)),
+    );
+  }
+  row
+}
+
+fn layer_pills_control(draft: &Draft) -> Row {
+  let options: [(WindowLayer, &str); 3] = [
+    (WindowLayer::Overlay, "Always on Top"),
+    (WindowLayer::Top, "Normal"),
+    (WindowLayer::Bottom, "Background"),
+  ];
+  let mut row = Row::new().gap(6).align(Align::Center);
+  for (layer, label) in options {
+    let control_draft = draft.clone();
+    row = row.child(
+      Button::new(Text::new(label).style(Style::new().font(type_body_small())))
+        .style(move || {
+          let selected = control_draft.general.window_layer.get() == layer;
+          Style::new()
+            .width(136.0)
+            .height(28.0)
+            .padding(0, 10)
+            .radius(RADIUS_SM)
+            .background(if selected { CHIP_ACTIVE_BG } else { CARD_LIFT })
+            .border(1.0, if selected { ACCENT } else { CARD_BORDER })
+            .color(if selected { ACCENT } else { TEXT_MUTED })
+        })
+        .cursor(CursorShape::Pointer)
+        .on_click(move |_| control_draft.set_window_layer(layer)),
+    );
+  }
+  row
+}
+
+fn margin_pills_control(draft: &Draft) -> Row {
+  let options: [i32; 4] = [0, 4, 8, 12];
+  let mut row = Row::new().gap(6).align(Align::Center);
+  for margin in options {
+    let control_draft = draft.clone();
+    row = row.child(
+      Button::new(Text::new(format!("{margin}px")).style(Style::new().font(type_body_small())))
+        .style(move || {
+          let selected = control_draft.general.top_margin_px.get() == margin;
+          Style::new()
+            .width(72.0)
+            .height(28.0)
+            .padding(0, 10)
+            .radius(RADIUS_SM)
+            .background(if selected { CHIP_ACTIVE_BG } else { CARD_LIFT })
+            .border(1.0, if selected { ACCENT } else { CARD_BORDER })
+            .color(if selected { ACCENT } else { TEXT_MUTED })
+        })
+        .cursor(CursorShape::Pointer)
+        .on_click(move |_| control_draft.set_top_margin_px(margin)),
+    );
+  }
+  row
+}
+
+fn custom_row(
+  draft: &Draft,
+  status: Signal<String>,
+  key: &str,
+  row_w: f32,
+) -> Row {
+  let draft = draft.clone();
+  match key {
+    "general.delay" => row_shell(
+      "Auto-collapse delay",
+      "Milliseconds to wait before the hub auto-collapses.",
+      Box::new({
+        let value_draft = draft.clone();
+        let set_draft = draft.clone();
+        stepper_control(
+          move || value_draft.general.auto_collapse_delay_ms.get(),
+          100,
+          0,
+          5000,
+          move |value| set_draft.set_auto_collapse_delay(value),
+        )
+      }),
+      row_w,
+      72.0,
+    ),
+    "general.clock_24h" => row_shell(
+      "24-hour clock",
+      "Use 24-hour time in the hub and peek.",
+      Box::new(toggle_button(&draft, "clock_24h")),
+      row_w,
+      48.0,
+    ),
+    "general.default_peek_tab" => row_shell(
+      "Default peek tab",
+      "Tab shown when the hub is first opened.",
+      Box::new({
+        let current_draft = draft.clone();
+        let set_draft = draft.clone();
+        select_button(
+          move || current_draft.general.default_peek_tab.get(),
+          DEFAULT_PEEK_OPTIONS,
+          move |tab| set_draft.set_default_peek_tab(tab.to_owned()),
+        )
+      }),
+      row_w,
+      48.0,
+    ),
+    "appearance.theme" => row_shell(
+      "Theme",
+      "Built-in palette or wallpaper extraction.",
+      Box::new(theme_control(&draft)),
+      row_w,
+      48.0,
+    ),
+    "appearance.accent" => row_shell(
+      "Accent color",
+      "Override the palette accent, or use the default.",
+      Box::new(accent_control(&draft)),
+      row_w,
+      48.0,
+    ),
+    "appearance.wallpaper_path" => row_shell(
+      "Wallpaper path",
+      "Image used when extracting a wallpaper palette.",
+      Box::new(wallpaper_path_control(&draft)),
+      row_w,
+      72.0,
+    ),
+    "appearance.tone" => row_shell(
+      "Tone",
+      "Force dark or light, or follow the wallpaper.",
+      Box::new(select_button(
+        move || match draft.appearance.tone.get() {
+          Tone::Auto => "auto",
+          Tone::Dark => "dark",
+          Tone::Light => "light",
+        }
+        .to_owned(),
+        TONE_OPTIONS,
+        move |value| {
+          let tone = match value {
+            "dark" => Tone::Dark,
+            "light" => Tone::Light,
+            _ => Tone::Auto,
+          };
+          draft.set_tone(tone);
+        },
+      )),
+      row_w,
+      48.0,
+    ),
+    "appearance.polarity" => row_shell(
+      "Polarity",
+      "Invert extracted surfaces while keeping the accent.",
+      Box::new(select_button(
+        move || match draft.appearance.polarity.get() {
+          Polarity::Normal => "normal",
+          Polarity::Inverted => "inverted",
+        }
+        .to_owned(),
+        POLARITY_OPTIONS,
+        move |value| {
+          let polarity = if value == "inverted" {
+            Polarity::Inverted
+          } else {
+            Polarity::Normal
+          };
+          draft.set_polarity(polarity);
+        },
+      )),
+      row_w,
+      48.0,
+    ),
+    "appearance.blur" => row_shell(
+      "Hub blur",
+      "Blur strength for the hub background.",
+      Box::new(blur_control(&draft)),
+      row_w,
+      72.0,
+    ),
+    "modules.visible_tabs" => row_shell(
+      "Visible hub tabs",
+      "Choose which tabs appear in the expanded hub.",
+      Box::new(visible_tabs_control(&draft)),
+      row_w,
+      190.0,
+    ),
+    "keybinds.hover_trigger" => row_shell(
+      "Hover trigger",
+      "What opens the hover peek.",
+      Box::new(select_button(
+        move || draft.keybinds.hover_trigger.get(),
+        HOVER_TRIGGER_OPTIONS,
+        move |value| draft.set_hover_trigger(value.to_owned()),
+      )),
+      row_w,
+      48.0,
+    ),
+    "keybinds.hover_delay" => row_shell(
+      "Hover delay",
+      "Milliseconds to wait before showing the hover peek.",
+      Box::new({
+        let value_draft = draft.clone();
+        let set_draft = draft.clone();
+        stepper_control(
+          move || value_draft.keybinds.hover_delay_ms.get(),
+          100,
+          0,
+          2000,
+          move |value| set_draft.set_hover_delay(value),
+        )
+      }),
+      row_w,
+      72.0,
+    ),
+    "keybinds.click_outside" => row_shell(
+      "Click outside",
+      "What happens when the hub is clicked outside.",
+      Box::new(select_button(
+        move || draft.keybinds.click_outside.get(),
+        CLICK_OUTSIDE_OPTIONS,
+        move |value| draft.set_click_outside(value.to_owned()),
+      )),
+      row_w,
+      48.0,
+    ),
+    "keybinds.wheel_scroll" => row_shell(
+      "Wheel scroll",
+      "How mouse wheel events are routed.",
+      Box::new(select_button(
+        move || draft.keybinds.wheel_scroll.get(),
+        WHEEL_OPTIONS,
+        move |value| draft.set_wheel_scroll(value.to_owned()),
+      )),
+      row_w,
+      48.0,
+    ),
+    "general.smart_auto_close" => row_shell(
+      "Smart auto-close",
+      "Intelligently keep the hub open while typing, dragging, or pinned.",
+      Box::new(toggle_button(&draft, "smart_auto_close")),
+      row_w,
+      48.0,
+    ),
+    "general.auto_close_delay" => row_shell(
+      "Collapse delay",
+      "Grace period before collapsing when the pointer leaves.",
+      Box::new(delay_pills_control(&draft)),
+      row_w,
+      48.0,
+    ),
+    "general.keep_open_while_typing" => row_shell(
+      "Hold open while typing",
+      "Stay expanded when a search or text field is focused.",
+      Box::new(toggle_button(&draft, "keep_open_while_typing")),
+      row_w,
+      48.0,
+    ),
+    "general.keep_open_during_drag" => row_shell(
+      "Hold open during drag",
+      "Stay expanded while dragging files or arranging displays.",
+      Box::new(toggle_button(&draft, "keep_open_during_drag")),
+      row_w,
+      48.0,
+    ),
+    "general.close_on_app_launch" => row_shell(
+      "Collapse after app launch",
+      "Return to pill immediately after opening an app.",
+      Box::new(toggle_button(&draft, "close_on_app_launch")),
+      row_w,
+      48.0,
+    ),
+    "general.window_layer" => row_shell(
+      "Window layer",
+      "Choose whether the notch stays above fullscreen windows or yields to them.",
+      Box::new(layer_pills_control(&draft)),
+      row_w,
+      48.0,
+    ),
+    "general.hide_on_fullscreen" => row_shell(
+      "Yield to fullscreen apps",
+      "Automatically hide behind fullscreen games and videos.",
+      Box::new(toggle_button(&draft, "hide_on_fullscreen")),
+      row_w,
+      48.0,
+    ),
+    "general.exclusive_zone" => row_shell(
+      "Reserve top bar space",
+      "Push tiled windows below the collapsed notch pill.",
+      Box::new(toggle_button(&draft, "exclusive_zone")),
+      row_w,
+      48.0,
+    ),
+    "general.top_margin_px" => row_shell(
+      "Notch top margin",
+      "Vertical offset from the top monitor edge.",
+      Box::new(margin_pills_control(&draft)),
+      row_w,
+      48.0,
+    ),
+    "about.actions" => row_shell(
+      "About",
+      "Diagnostics, config location and shell actions.",
+      Box::new(about_actions_control(&draft, status)),
+      row_w,
+      190.0,
+    ),
+    _ => row_shell("Settings", "", Box::new(Column::new()), row_w, 48.0),
+  }
+}
+
+fn render_row(
+  draft: &Draft,
+  status: Signal<String>,
+  row_w: f32,
+  item: &RowItem,
+) -> Box<dyn Widget> {
+  match item {
+    RowItem::Setting(setting) => Box::new(setting_row_in(draft, None, setting, row_w)),
+    RowItem::Search(cat, setting) => Box::new(setting_row_in(draft, Some(cat), setting, row_w)),
+    RowItem::Custom(key) => Box::new(custom_row(draft, status, key, row_w)),
+  }
+}
+
+fn setting_row_in(
+  draft: &Draft,
+  category: Option<&'static Category>,
+  setting: &Setting,
+  row_w: f32,
+) -> Row {
+  let toggle = toggle_button(draft, setting.key);
+
+  Row::new()
+    .gap(8)
+    .align(Align::Center)
+    .justify(Justify::SpaceBetween)
+    .style(
+      Style::new()
+        .width(row_w)
+        .height(48.0)
+        .padding(0, 12)
+        .radius(RADIUS_MD)
+        .background(CARD_LIFT)
+        .border(1.0, CARD_BORDER),
+    )
+    .child(
+      Column::new()
+        .gap(2)
+        .style(Style::new().grow(1.0).min_width(0.0))
+        .child_when(
+          move || category.is_some(),
+          move |_| {
+            Text::new(
+              category
+                .map(|cat| cat.label)
+                .unwrap_or_default()
+                .to_uppercase(),
+            )
+            .style(Style::new().color(ACCENT).font(type_body_small()))
+          },
+        )
+        .child(
+          Text::new(setting.label)
+            .max_lines(1)
+            .elide(Elide::End)
+            .style(Style::new().color(TEXT).font(type_title_small())),
+        )
+        .child(
+          Text::new(setting.desc)
+            .max_lines(2)
+            .elide(Elide::End)
+            .style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+        ),
+    )
+    .child(toggle)
+}
+
+// ---------------------------------------------------------------------------
+// Tab
+// ---------------------------------------------------------------------------
+
+pub fn settings_tab(cx: &crabshell_ui::Cx, theme_signal: Signal<Theme>) -> Column {
+  let draft = Draft::new(cx, load_config(), theme_signal);
+  let status = cx.signal(String::from("Ready"));
+  let save_draft = draft.clone();
+  cx.effect(move || {
+    let _ = save_draft.appearance.blur.get();
+    let _ = save_draft.general.auto_collapse_delay_ms.get();
+    let _ = save_draft.keybinds.hover_delay_ms.get();
+    save_draft.save();
+  });
+  let search = cx.signal(String::new());
+  crate::notch::track_text(cx, search);
+  let category = cx.signal(String::from("general"));
+  let right_w = TAB_CONTENT_W - 210.0 - PANE_GAP;
+  let inner_w = right_w - CARD_PADDING * 2.0;
+
+  let left = Column::new()
+    .style(
+      Style::new()
+        .width(210.0)
+        .height(TAB_CONTENT_H)
+        .background(CARD_BG)
+        .border(1.0, CARD_BORDER)
+        .radius(RADIUS_LG)
+        .padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32),
+    )
+    .gap(6)
+    .child(
+      TextInput::new(search)
+        .placeholder("Search settings...")
+        .style(
+          Style::new()
+            .width(186.0)
+            .height(32.0)
+            .padding(0, 10)
+            .background(INPUT_BG)
+            .border(1.0, INPUT_BORDER)
+            .radius(RADIUS_SM)
+            .color(TEXT)
+            .font(type_body_small()),
+        ),
+    )
+    .child(
+      Column::new()
+        .gap(6)
+        .children_keyed(
+          move || CATEGORIES.to_vec(),
+          |cat| cat.id.to_owned(),
+          move |_cx, cat| category_pill(cat.get(), category),
+        ),
+    );
+
+  let right = Column::new()
+    .style(
+      Style::new()
+        .width(right_w)
+        .height(TAB_CONTENT_H)
+        .background(CARD_BG)
+        .border(1.0, CARD_BORDER)
+        .radius(RADIUS_LG)
+        .padding(CARD_PADDING as u32, CARD_PADDING as u32),
+    )
+    .child(
+      Row::new()
+        .gap(8)
+        .align(Align::Center)
+        .style(Style::new().width(inner_w).height(36.0))
+        .child(
+          Text::new(move || {
+            if search.get().trim().is_empty() {
+              active_category(&category.get()).icon.to_owned()
+            } else {
+              "\u{f002}".to_owned()
+            }
+          })
+          .style(Style::new().font(icon(14.0)).color(ACCENT)),
+        )
+        .child(
+          Column::new()
+            .gap(0)
+            .style(Style::new().grow(1.0))
+            .child(
+              Text::new(move || {
+                if search.get().trim().is_empty() {
+                  active_category(&category.get()).label.to_owned()
+                } else {
+                  format!("Search \u{201c}{} \u{201d}", search.get())
+                }
+              })
+              .style(Style::new().color(TEXT).font(type_title_medium())),
+            )
+            .child(
+              Text::new(move || {
+                if search.get().trim().is_empty() {
+                  active_category(&category.get()).desc.to_owned()
+                } else {
+                  format!(
+                    "{} result(s) across all categories",
+                    search_rows(&search.get()).len()
+                  )
+                }
+              })
+              .style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+            ),
+        ),
+    )
+    .child(
+      ScrollView::new(
+        Column::new()
+          .style(Style::new().width(inner_w))
+          .gap(6)
+          .children_keyed(
+            move || {
+              let query = search.get();
+              if query.trim().is_empty() {
+                category_rows(active_category(&category.get()))
+              } else {
+                search_rows(&query)
+                  .into_iter()
+                  .map(|(cat, setting)| RowItem::Search(cat, setting))
+                  .collect()
+              }
+            },
+            |item| match item {
+              RowItem::Setting(setting) => setting.key.to_owned(),
+              RowItem::Search(_, setting) => setting.key.to_owned(),
+              RowItem::Custom(key) => (*key).to_owned(),
+            },
+            move |_cx, item| {
+              let item = item.get();
+              render_row(&draft, status, inner_w, &item)
+            },
+          )
+          .child_when(
+            move || {
+              !search.get().trim().is_empty() && search_rows(&search.get()).is_empty()
+            },
+            move |_| {
+              Text::new("No settings match")
+                .style(Style::new().color(TEXT_MUTED).font(type_body_small()))
+            },
+          ),
+      )
+      .style(Style::new().width(inner_w).grow(1.0).clip(true)),
+    );
+
+  Column::new()
+    .style(
+      Style::new()
+        .width(EXPANDED_W)
+        .height(EXPANDED_H)
+        .padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
+        .padding_bottom(TAB_MARGIN_BOTTOM as u32),
+    )
+    .child(
+      Row::new()
+        .gap(PANE_GAP as u32)
+        .align(Align::Start)
+        .style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H))
+        .child(left)
+        .child(right),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::theme::{
+    contrast_ratio, ensure_contrast, extract_wallpaper_palette, palette_by_id, palettes, pick_text_on,
+  };
+  use std::fs::File;
+
+  fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+      "nalcove-settings-{name}-{}-{}",
+      std::process::id(),
+      std::thread::current().name().unwrap_or("test")
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+  }
+
+  #[test]
+  fn catalog_has_five_m3_categories() {
+    let ids: Vec<&str> = CATEGORIES.iter().map(|cat| cat.id).collect();
+    assert_eq!(ids, ["general", "appearance", "modules", "keybinds", "about"]);
+    let labels: Vec<&str> = CATEGORIES.iter().map(|cat| cat.label).collect();
+    assert_eq!(
+      labels,
+      ["General", "Appearance", "Modules", "Keybinds / Behavior", "About"]
+    );
+    assert!(GENERAL_SETTINGS.iter().any(|s| s.key == "auto_collapse"));
+    assert!(GENERAL_SETTINGS.iter().any(|s| s.key == "do_not_disturb"));
+    assert!(GENERAL_SETTINGS.iter().any(|s| s.key == "pin_on_open"));
+    assert_eq!(MODULES_SETTINGS.len(), 4);
+    assert_eq!(KEYBINDS_SETTINGS.len(), 4);
+    assert_eq!(ABOUT_SETTINGS.len(), 3);
+    let mut keys = Vec::new();
+    for cat in CATEGORIES {
+      for setting in cat.settings {
+        assert!(!setting.key.is_empty());
+        assert!(!setting.label.is_empty());
+        assert!(!setting.desc.is_empty());
+        keys.push(setting.key);
+      }
+    }
+    keys.sort();
+    keys.dedup();
+    assert_eq!(keys.len(), CATEGORIES.iter().map(|c| c.settings.len()).sum::<usize>());
+  }
+
+  #[test]
+  fn search_matches_labels_descriptions_and_keywords() {
+    let setting = Setting {
+      key: "x",
+      label: "Auto-collapse hub",
+      desc: "Close the expanded hub.",
+      keywords: "collapse close idle",
+    };
+    assert!(setting_matches(&setting, "collapse"));
+    assert!(setting_matches(&setting, "expanded hub"));
+    assert!(setting_matches(&setting, "idle"));
+    assert!(setting_matches(&setting, "   "));
+    assert!(!setting_matches(&setting, "weather"));
+    assert!(rows_for("general", "dnd").iter().any(|s| s.key == "do_not_disturb"));
+    assert!(rows_for("general", "zzzz").is_empty());
+  }
+
+  #[test]
+  fn new_fields_roundtrip_and_cross_category_search() {
+    let mut cfg = Config::default();
+    cfg.general.clock_24h = true;
+    cfg.general.auto_collapse_delay_ms = 1250;
+    cfg.general.default_peek_tab = "Shelf".to_owned();
+    cfg.modules.visible_hub_tabs = vec!["Home".to_owned(), "Settings".to_owned()];
+    cfg.keybinds.hover_trigger = "click".to_owned();
+    cfg.keybinds.hover_delay_ms = 700;
+    cfg.keybinds.click_outside = "collapse_to_pill".to_owned();
+    cfg.keybinds.wheel_scroll = "scroll".to_owned();
+    cfg.general.smart_auto_close = false;
+    cfg.general.auto_close_delay_ms = 250;
+    cfg.general.keep_open_while_typing = false;
+    cfg.general.keep_open_during_drag = false;
+    cfg.general.close_on_app_launch = false;
+    cfg.general.window_layer = WindowLayer::Bottom;
+    cfg.general.hide_on_fullscreen = true;
+    cfg.general.exclusive_zone = true;
+    cfg.general.top_margin_px = 8;
+
+    let dir = temp_dir("new-fields");
+    let path = dir.join("settings.json");
+    save_config_at(&cfg, &path).unwrap();
+    let loaded = load_config_at(&path);
+    assert_eq!(loaded, cfg);
+    assert_eq!(loaded.general.auto_collapse_delay_ms, 1250);
+    assert_eq!(loaded.general.default_peek_tab, "Shelf");
+    assert_eq!(loaded.modules.visible_hub_tabs, vec!["Home", "Settings"]);
+    assert_eq!(loaded.keybinds.hover_trigger, "click");
+    assert_eq!(loaded.keybinds.hover_delay_ms, 700);
+    assert_eq!(loaded.keybinds.click_outside, "collapse_to_pill");
+    assert_eq!(loaded.keybinds.wheel_scroll, "scroll");
+    assert!(!loaded.general.smart_auto_close);
+    assert_eq!(loaded.general.auto_close_delay_ms, 250);
+    assert!(!loaded.general.keep_open_while_typing);
+    assert!(!loaded.general.keep_open_during_drag);
+    assert!(!loaded.general.close_on_app_launch);
+    assert_eq!(loaded.general.window_layer, WindowLayer::Bottom);
+    assert!(loaded.general.hide_on_fullscreen);
+    assert!(loaded.general.exclusive_zone);
+    assert_eq!(loaded.general.top_margin_px, 8);
+
+    let defaults = Config::default();
+    assert_eq!(defaults.general.auto_collapse_delay_ms, 500);
+    assert!(!defaults.general.clock_24h);
+    assert_eq!(defaults.general.default_peek_tab, "Nook");
+    assert_eq!(defaults.modules.visible_hub_tabs.len(), 13);
+    assert_eq!(defaults.keybinds.hover_trigger, "hover");
+    assert_eq!(defaults.keybinds.hover_delay_ms, 300);
+    assert_eq!(defaults.keybinds.click_outside, "collapse_to_peek");
+    assert_eq!(defaults.keybinds.wheel_scroll, "disabled");
+    assert!(defaults.general.smart_auto_close);
+    assert_eq!(defaults.general.auto_close_delay_ms, 450);
+    assert!(defaults.general.keep_open_while_typing);
+    assert!(defaults.general.keep_open_during_drag);
+    assert!(defaults.general.close_on_app_launch);
+    assert_eq!(defaults.general.window_layer, WindowLayer::Overlay);
+    assert!(!defaults.general.hide_on_fullscreen);
+    assert!(!defaults.general.exclusive_zone);
+    assert_eq!(defaults.general.top_margin_px, 0);
+
+    assert!(apply_toggle(&mut cfg, "hide_on_fullscreen", true));
+    assert!(cfg.general.hide_on_fullscreen);
+    assert!(apply_toggle(&mut cfg, "exclusive_zone", true));
+    assert!(cfg.general.exclusive_zone);
+
+    assert!(apply_toggle(&mut cfg, "smart_auto_close", true));
+    assert!(cfg.general.smart_auto_close);
+    assert!(apply_toggle(&mut cfg, "keep_open_while_typing", true));
+    assert!(cfg.general.keep_open_while_typing);
+    assert!(apply_toggle(&mut cfg, "keep_open_during_drag", true));
+    assert!(cfg.general.keep_open_during_drag);
+    assert!(apply_toggle(&mut cfg, "close_on_app_launch", true));
+    assert!(cfg.general.close_on_app_launch);
+    assert!(apply_toggle(&mut cfg, "clock_24h", false));
+    assert!(!cfg.general.clock_24h);
+    assert!(apply_toggle(&mut cfg, "hover_peek", true));
+    assert!(cfg.keybinds.hover_peek);
+    assert!(apply_toggle(&mut cfg, "wheel_scrolls", true));
+    assert!(cfg.keybinds.wheel_scrolls);
+
+    assert_eq!(
+      setting_category(&Setting {
+        key: "clock_24h",
+        label: "",
+        desc: "",
+        keywords: "",
+      }),
+      "general"
+    );
+    assert_eq!(
+      setting_category(&Setting {
+        key: "smart_auto_close",
+        label: "",
+        desc: "",
+        keywords: "",
+      }),
+      "general"
+    );
+    assert_eq!(
+      setting_category(&Setting {
+        key: "window_layer",
+        label: "",
+        desc: "",
+        keywords: "",
+      }),
+      "general"
+    );
+    assert_eq!(
+      setting_category(&Setting {
+        key: "top_margin_px",
+        label: "",
+        desc: "",
+        keywords: "",
+      }),
+      "general"
+    );
+    assert_eq!(
+      setting_category(&Setting {
+        key: "auto_close_delay_ms",
+        label: "",
+        desc: "",
+        keywords: "",
+      }),
+      "general"
+    );
+    assert_eq!(
+      setting_category(&Setting {
+        key: "visible_hub_tabs",
+        label: "",
+        desc: "",
+        keywords: "",
+      }),
+      "modules"
+    );
+    assert!(rows_for("general", "wallpaper")
+      .iter()
+      .any(|setting| setting.key == "use_wallpaper"));
+    assert!(rows_for("general", "zzzz").is_empty());
+
+    let _ = std::fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn legacy_json_gets_smart_defaults() {
+    let dir = temp_dir("legacy-json");
+    let path = dir.join("settings.json");
+    std::fs::write(
+      &path,
+      r#"{"version":1,"general":{"auto_collapse":true}}"#,
+    )
+    .unwrap();
+    let cfg = load_config_at(&path);
+    assert_eq!(cfg.version, CONFIG_VERSION);
+    assert!(cfg.general.smart_auto_close);
+    assert_eq!(cfg.general.window_layer, WindowLayer::Overlay);
+    assert!(!cfg.general.hide_on_fullscreen);
+    assert!(!cfg.general.exclusive_zone);
+    assert_eq!(cfg.general.top_margin_px, 0);
+    assert_eq!(cfg.general.auto_close_delay_ms, 450);
+    assert!(cfg.general.keep_open_while_typing);
+    assert!(cfg.general.keep_open_during_drag);
+    assert!(cfg.general.close_on_app_launch);
+    let _ = std::fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn every_catalog_key_is_a_config_toggle() {
+    for cat in CATEGORIES {
+      for setting in cat.settings {
+        let mut cfg = Config::default();
+        assert!(apply_toggle(&mut cfg, setting.key, true), "{}", setting.key);
+        assert_ne!(cfg, Config::default(), "{}", setting.key);
+        assert!(apply_toggle(&mut cfg, setting.key, false), "{}", setting.key);
+        assert_eq!(cfg, Config::default(), "{}", setting.key);
+      }
+    }
+    let mut cfg = Config::default();
+    apply_toggle(&mut cfg, "show_seconds", true);
+    assert!(cfg.general.show_seconds);
+    apply_toggle(&mut cfg, "use_wallpaper", true);
+    assert_eq!(cfg.appearance.wallpaper_mode, WallpaperMode::Extract);
+    apply_toggle(&mut cfg, "keybind_click_outside", true);
+    assert!(cfg.keybinds.click_outside_collapse);
+    apply_toggle(&mut cfg, "about_update_indicator", true);
+    assert!(cfg.about.update_indicator);
+  }
+
+  #[test]
+  fn config_roundtrip_and_migration() {
+    let dir = temp_dir("roundtrip");
+    let path = dir.join("settings.json");
+    let cfg = Config {
+      version: 1,
+      general: GeneralSettings {
+        auto_collapse: true,
+        do_not_disturb: false,
+        pin_on_open: true,
+        blurry_bg: false,
+        compact_chips: true,
+        show_seconds: false,
+        ..Default::default()
+      },
+      appearance: AppearanceSettings {
+        theme: "nord".to_owned(),
+        wallpaper_path: "/tmp/wall.jpg".to_owned(),
+        wallpaper_mode: WallpaperMode::Extract,
+        tone: Tone::Dark,
+        polarity: Polarity::Inverted,
+        accent: Some("#ff8800".to_owned()),
+        high_contrast: true,
+        reduce_motion: true,
+        blur: 3.0,
+      },
+      modules: ModuleSettings {
+        hub: true,
+        peek: false,
+        notifications: true,
+        shelf: false,
+        ..Default::default()
+      },
+      keybinds: KeybindSettings {
+        click_outside_collapse: false,
+        hover_peek: true,
+        wheel_scrolls: true,
+        swipe_down: false,
+        ..Default::default()
+      },
+      about: AboutSettings {
+        crash_reports: true,
+        usage_stats: false,
+        update_indicator: true,
+      },
+    };
+    save_config_at(&cfg, &path).unwrap();
+    let loaded = load_config_at(&path);
+    assert_eq!(loaded.version, CONFIG_VERSION);
+    assert_eq!(loaded.general, cfg.general);
+    assert_eq!(loaded.appearance.theme, "nord");
+    assert_eq!(loaded.appearance.wallpaper_mode, WallpaperMode::Extract);
+    assert_eq!(loaded.modules, cfg.modules);
+    assert_eq!(loaded.keybinds, cfg.keybinds);
+    assert_eq!(loaded.about, cfg.about);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let dir = temp_dir("v1");
+    let path = dir.join("v1.json");
+    std::fs::write(&path, r#"{"version":1,"general":{"auto_collapse":true}}"#).unwrap();
+    let migrated = load_config_at(&path);
+    assert_eq!(migrated.version, CONFIG_VERSION);
+    assert!(migrated.general.auto_collapse);
+    assert!(!migrated.modules.hub);
+    assert_eq!(migrated.appearance.theme, DEFAULT_THEME);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let dir = temp_dir("legacy");
+    let path = dir.join("settings.txt");
+    std::fs::write(
+      &path,
+      "auto_collapse=1\ndo_not_disturb=0\npin_on_open=1\nblurry_bg=0\ncompact_chips=1\nshow_seconds=1\nclock_24h=1\nauto_collapse_delay_ms=1200\ndefault_peek_tab=Shelf\nsmart_auto_close=0\nauto_close_delay_ms=250\nkeep_open_while_typing=0\nkeep_open_during_drag=1\nclose_on_app_launch=0\nwindow_layer=top\nhide_on_fullscreen=1\nexclusive_zone=1\ntop_margin_px=12\nhover_trigger=click\nhover_delay_ms=700\nclick_outside=collapse_to_pill\nwheel_scroll=scroll\nvisible_hub_tabs=Home,Settings\nfuture=1\n",
+    )
+    .unwrap();
+    let legacy = load_config_at(&path);
+    assert!(legacy.general.auto_collapse);
+    assert!(!legacy.general.do_not_disturb);
+    assert!(legacy.general.pin_on_open);
+    assert!(!legacy.general.blurry_bg);
+    assert!(legacy.general.compact_chips);
+    assert!(legacy.general.show_seconds);
+    assert!(legacy.general.clock_24h);
+    assert_eq!(legacy.general.auto_collapse_delay_ms, 1200);
+    assert_eq!(legacy.general.default_peek_tab, "Shelf");
+    assert!(!legacy.general.smart_auto_close);
+    assert_eq!(legacy.general.auto_close_delay_ms, 250);
+    assert!(!legacy.general.keep_open_while_typing);
+    assert!(legacy.general.keep_open_during_drag);
+    assert!(!legacy.general.close_on_app_launch);
+    assert_eq!(legacy.general.window_layer, WindowLayer::Top);
+    assert!(legacy.general.hide_on_fullscreen);
+    assert!(legacy.general.exclusive_zone);
+    assert_eq!(legacy.general.top_margin_px, 12);
+    assert_eq!(legacy.keybinds.hover_trigger, "click");
+    assert_eq!(legacy.keybinds.hover_delay_ms, 700);
+    assert_eq!(legacy.keybinds.click_outside, "collapse_to_pill");
+    assert_eq!(legacy.keybinds.wheel_scroll, "scroll");
+    assert_eq!(legacy.modules.visible_hub_tabs, vec!["Home", "Settings"]);
+    assert!(!legacy.modules.hub);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let dir = temp_dir("broken");
+    let path = dir.join("settings.json");
+    std::fs::write(&path, "{ not json").unwrap();
+    assert_eq!(load_config_at(&path), Config::default());
+    let _ = std::fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn contrast_guards_keep_theme_text_legible() {
+    for spec in palettes() {
+      let palette = palette_by_id(spec.id).expect("palette");
+      assert!(contrast_ratio(palette.text, palette.bg) >= 4.5, "{}", spec.id);
+      assert!(contrast_ratio(palette.text_muted, palette.bg) >= 4.5, "{}", spec.id);
+      assert!(contrast_ratio(palette.accent_text, palette.accent) >= 4.5, "{}", spec.id);
+      let adjusted = ensure_contrast(palette.text_muted, palette.bg, 4.5);
+      assert!(contrast_ratio(adjusted, palette.bg) >= 4.5);
+      let _ = pick_text_on(palette.bg);
+    }
+    assert!(contrast_ratio(TEXT, CARD_BG) >= 4.5);
+    assert!(contrast_ratio(TEXT_MUTED, CARD_LIFT) >= 4.5);
+  }
+
+  #[test]
+  fn png_wallpaper_decodes_and_extracts() {
+    let dir = temp_dir("png");
+    let path = dir.join("wallpaper.png");
+    let mut rgba = Vec::new();
+    for y in 0..8u8 {
+      for x in 0..8u8 {
+        if (x + y) % 2 == 0 {
+          rgba.extend_from_slice(&[20, 40, 60, 255]);
+        } else {
+          rgba.extend_from_slice(&[230, 140, 40, 255]);
+        }
+      }
+    }
+    let file = File::create(&path).unwrap();
+    let mut encoder = png::Encoder::new(file, 8, 8);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&rgba).unwrap();
+    drop(writer);
+    let palette = extract_wallpaper_palette(&path).expect("png decode");
+    assert_eq!(palette.id, "wallpaper");
+    assert!(contrast_ratio(palette.text, palette.bg) >= 4.5);
+    let _ = std::fs::remove_dir_all(&dir);
+  }
 }

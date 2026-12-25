@@ -103,9 +103,11 @@ pub fn power_tab(cx: &Cx) -> Column {
 	let battery_card = Column::new()
 		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
 		.gap(PANE_GAP as u32)
+		.justify(Justify::SpaceBetween)
 		.style(
 			Style::new()
-				.width(280.0)
+				.width(290.0)
+				.height(TAB_CONTENT_H)
 				.background(CARD_BG)
 				.border(1.0, CARD_BORDER)
 				.radius(RADIUS_LG),
@@ -120,8 +122,15 @@ pub fn power_tab(cx: &Cx) -> Column {
 					Column::new()
 						.align(Align::Center)
 						.justify(Justify::Center)
-						.style(Style::new().height(22.0).radius(RADIUS_MD).background(if is_charging.get() { CHIP_ACTIVE_BG } else { if is_discharging.get() { Color::hex("#13241C") } else { CARD_LIFT } }).border(1.0, if is_charging.get() { ACCENT } else { if is_discharging.get() { Color::hex("#34D399") } else { CARD_BORDER } }))
-						.child(Text::new(move || state_text.get()).style(Style::new().color(if is_charging.get() { ACCENT } else { if is_discharging.get() { Color::hex("#34D399") } else { TEXT_MUTED } }).font(type_label_small()))),
+						.padding(0, 10)
+						.style(Style::new()
+							.height(22.0)
+							.radius(RADIUS_MD)
+							.background(if is_charging.get() { CHIP_ACTIVE_BG } else { Color::hex("#13241C") })
+							.border(1.0, if is_charging.get() { ACCENT } else { Color::hex("#34D399") }))
+						.child(Text::new(move || state_text.get()).style(Style::new()
+							.color(if is_charging.get() { ACCENT } else { Color::hex("#34D399") })
+							.font(type_label_small()))),
 				),
 		)
 		.child_when(
@@ -152,16 +161,17 @@ pub fn power_tab(cx: &Cx) -> Column {
 							.style(Style::new().height(8.0))
 							.child(
 								Column::new()
-									.style(Style::new().grow(1.0).background(TRACK).radius(RADIUS_XS))
+									.style(Style::new().grow(1.0).height(8.0).background(TRACK).radius(RADIUS_PILL))
 									.child_when(
 										move || bat_pct.get() > 0,
 										move |_cx| {
 											Column::new()
 												.style(move || {
 													Style::new()
-														.width(bat_pct.get() as f32 * 2.56)
+														.width((290.0 - 2.0 * CARD_PADDING) * bat_pct.get() as f32 / 100.0)
+														.height(8.0)
 														.background(if bat_pct.get() <= 20 && is_discharging.get() { Color::hex("#F87171") } else { ACCENT })
-														.radius(RADIUS_XS)
+														.radius(RADIUS_PILL)
 												})
 										},
 					)
@@ -183,7 +193,12 @@ pub fn power_tab(cx: &Cx) -> Column {
 			Row::new()
 				.gap(SPACE_LG as u32)
 				.align(Align::Center)
-				.style(Style::new().height(62.0))
+				.justify(Justify::SpaceBetween)
+				.style(Style::new()
+					.background(CARD_LIFT)
+					.border(1.0, CARD_BORDER)
+					.radius(RADIUS_MD))
+				.padding(10, 14)
 				.child(
 					Column::new()
 						.gap(0)
@@ -196,7 +211,16 @@ pub fn power_tab(cx: &Cx) -> Column {
 						.child(Text::new(if is_charging.get() { "TO FULL" } else { "REMAINING" }).style(Style::new().color(TEXT_DIM).font(type_label_small())))
 						.child(Text::new(move || {
 							time_remaining.with(|t| {
-								t.as_ref().map_or_else(|| "--".to_string(), |d| fmt_duration(d.as_secs()))
+								match t.as_ref() {
+									Some(d) => fmt_duration(d.as_secs()),
+									None => {
+										if is_discharging.get() {
+											"--".to_string()
+										} else {
+											"Plugged".to_string()
+										}
+									}
+								}
 							})
 						}).style(Style::new().color(TEXT).font(type_title_small())))
 				)
@@ -211,9 +235,11 @@ pub fn power_tab(cx: &Cx) -> Column {
 	let profile_card = Column::new()
 		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
 		.gap(PANE_GAP as u32)
+		.justify(Justify::SpaceBetween)
 		.style(
 			Style::new()
-				.width(350.0)
+				.width(356.0)
+				.height(TAB_CONTENT_H)
 				.background(CARD_BG)
 				.border(1.0, CARD_BORDER)
 				.radius(RADIUS_LG),
@@ -232,23 +258,29 @@ pub fn power_tab(cx: &Cx) -> Column {
 				move |_cx, label| {
 					let label = label.get();
 					let set_profile = set_profile.clone();
-					let active = profile.get() == label;
-						let glyph = match label {
-							"Saver" => "\u{f06c}",
-							"Turbo" => "\u{f0e7}",
-							_ => "\u{f24e}",
-						};
+					let glyph = match label {
+						"Saver" => "\u{f06c}",
+						"Turbo" => "\u{f0e7}",
+						_ => "\u{f24e}",
+					};
 						Button::new(
 							Column::new()
 								.align(Align::Center)
 								.justify(Justify::Center)
 								.gap(5)
-								.child(Text::new(glyph).style(Style::new().font(icon(16.0)).color(if active { ACCENT } else { TEXT_MUTED })))
-								.child(Text::new(label).style(Style::new().color(if active { TEXT } else { TEXT_MUTED }).font(type_body_medium()))),
+								.child(Text::new(glyph).style(move || {
+									let active = profile.get() == label;
+									Style::new().font(icon(16.0)).color(if active { ACCENT } else { TEXT_MUTED })
+								}))
+								.child(Text::new(label).style(move || {
+									let active = profile.get() == label;
+									Style::new().color(if active { TEXT } else { TEXT_MUTED }).font(type_body_medium())
+								})),
 						)
 						.style(move || {
+							let active = profile.get() == label;
 							Style::new()
-								.width(86.0)
+								.grow(1.0)
 								.height(64.0)
 								.radius(RADIUS_MD)
 								.background(if active { CHIP_ACTIVE_BG } else { CARD_LIFT })
@@ -264,21 +296,17 @@ pub fn power_tab(cx: &Cx) -> Column {
 			Column::new()
 				.style(
 					Style::new()
-						.width(318.0)
-						.height(82.0)
+						.grow(1.0)
 						.background(CARD_LIFT)
 						.border(1.0, CARD_BORDER)
 						.radius(RADIUS_MD),
 				)
-				.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
+				.padding(12, 14)
 				.gap(8)
 				.child(
-					Row::new()
-						.gap(4)
-						.align(Align::Center)
-						.style(Style::new().height(20.0))
+					Column::new()
+						.gap(2)
 						.child(Text::new("MAX CHARGE LIMIT").style(Style::new().color(TEXT).font(type_label_small())))
-						.child(Spacer::new().style(Style::new().grow(1.0)))
 						.child(
 							Text::new(move || {
 								if has_threshold.get() {
@@ -287,7 +315,7 @@ pub fn power_tab(cx: &Cx) -> Column {
 									"Sysfs charge threshold not exposed by kernel".to_string()
 								}
 							})
-							.style(Style::new().color(TEXT_DIM).font(type_label_small())),
+							.style(Style::new().color(TEXT_DIM).font(type_body_small())),
 						),
 				)
 				.child(
@@ -334,8 +362,11 @@ pub fn power_tab(cx: &Cx) -> Column {
 	let actions_card = Column::new()
 		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
 		.gap(PANE_GAP as u32)
+		.justify(Justify::SpaceBetween)
 		.style(
 			Style::new()
+				.grow(1.0)
+				.height(TAB_CONTENT_H)
 				.background(CARD_BG)
 				.border(1.0, CARD_BORDER)
 				.radius(RADIUS_LG),
@@ -345,7 +376,7 @@ pub fn power_tab(cx: &Cx) -> Column {
 			Grid::new()
 				.columns(2)
 				.gap(8)
-				.style(Style::new().width(320.0))
+				.style(Style::new().grow(1.0))
 				.children_keyed(
 					move || power_actions.to_vec(),
 					|a| a.0.to_string(),
@@ -361,7 +392,7 @@ pub fn power_tab(cx: &Cx) -> Column {
 								.child(Text::new(glyph).style(Style::new().font(icon(16.0)).color(color)))
 								.child(Text::new(label).style(Style::new().color(TEXT).font(type_title_small()))),
 						)
-						.style(Style::new().height(80.0).radius(RADIUS_MD).background(CARD_LIFT).border(1.0, CARD_BORDER))
+						.style(Style::new().height(92.0).radius(RADIUS_MD).background(CARD_LIFT).border(1.0, CARD_BORDER))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| run(&cmd, &args))
 					},
@@ -369,14 +400,19 @@ pub fn power_tab(cx: &Cx) -> Column {
 		);
 
 	Column::new()
-		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
 		.gap(PANE_GAP as u32)
-		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
+		.style(
+			Style::new()
+				.width(EXPANDED_W)
+				.height(EXPANDED_H)
+				.padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
+				.padding_bottom(TAB_MARGIN_BOTTOM as u32),
+		)
 		.child(
 			Row::new()
 				.gap(PANE_GAP as u32)
-				.align(Align::Start)
-				.style(Style::new().grow(1.0))
+				.align(Align::Stretch)
+				.style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H))
 				.child(battery_card)
 				.child(profile_card)
 				.child(actions_card),

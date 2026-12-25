@@ -47,6 +47,120 @@ fn convert_selected_to(selected: &[String], ext: &str) {
 	}
 }
 
+fn select_shelf_index(
+	items: Signal<Vec<ShelfItem>>,
+	selected_index: Signal<usize>,
+	selected_path: Signal<String>,
+	selected: Signal<Vec<String>>,
+	zip_mode: Signal<bool>,
+	idx: usize,
+) {
+	let list = items.get();
+	let Some(item) = list.get(idx) else { return };
+	selected_index.set(idx);
+	selected_path.set(item.path.clone());
+	if !zip_mode.get() {
+		selected.set(vec![item.path.clone()]);
+	}
+}
+
+fn select_first_shelf(
+	items: Signal<Vec<ShelfItem>>,
+	selected_index: Signal<usize>,
+	selected_path: Signal<String>,
+	selected: Signal<Vec<String>>,
+	zip_mode: Signal<bool>,
+) {
+	let list = items.get();
+	if let Some(first) = list.first() {
+		selected_index.set(0);
+		selected_path.set(first.path.clone());
+		if !zip_mode.get() {
+			selected.set(vec![first.path.clone()]);
+		}
+	} else {
+		selected_index.set(0);
+		selected_path.set(String::new());
+		selected.set(Vec::new());
+	}
+}
+
+fn sync_shelf_selection(
+	items: Signal<Vec<ShelfItem>>,
+	selected_index: Signal<usize>,
+	selected_path: Signal<String>,
+	selected: Signal<Vec<String>>,
+	zip_mode: Signal<bool>,
+) {
+	let list = items.get();
+	let current = selected_path.get();
+	let pos = if current.is_empty() {
+		None
+	} else {
+		list.iter().position(|it| it.path == current)
+	};
+	match pos {
+		Some(i) => {
+			selected_index.set(i);
+			selected_path.set(list[i].path.clone());
+			if !zip_mode.get() {
+				selected.set(vec![list[i].path.clone()]);
+			}
+		}
+		None => select_last_shelf(items, selected_index, selected_path, selected, zip_mode),
+	}
+}
+
+fn select_added_shelf(
+	items: Signal<Vec<ShelfItem>>,
+	selected_index: Signal<usize>,
+	selected_path: Signal<String>,
+	selected: Signal<Vec<String>>,
+	zip_mode: Signal<bool>,
+	added: &[ShelfItem],
+) {
+	let list = items.get();
+	let Some(last) = list.last() else { return };
+	selected_index.set(list.len() - 1);
+	selected_path.set(last.path.clone());
+	if zip_mode.get() {
+		for item in added {
+			if !selected.get().iter().any(|p| p == &item.path) {
+				selected.update(|list| list.push(item.path.clone()));
+			}
+		}
+	} else {
+		selected.set(vec![last.path.clone()]);
+	}
+}
+
+fn select_last_shelf(
+	items: Signal<Vec<ShelfItem>>,
+	selected_index: Signal<usize>,
+	selected_path: Signal<String>,
+	selected: Signal<Vec<String>>,
+	zip_mode: Signal<bool>,
+) {
+	let list = items.get();
+	let Some(last) = list.last() else {
+		selected_index.set(0);
+		selected_path.set(String::new());
+		selected.set(Vec::new());
+		return;
+	};
+	selected_index.set(list.len() - 1);
+	selected_path.set(last.path.clone());
+	if zip_mode.get() {
+		selected.update(|list| {
+			if !list.iter().any(|p| p == &last.path) {
+				list.push(last.path.clone());
+			}
+		});
+	} else {
+		selected.set(vec![last.path.clone()]);
+	}
+}
+
 fn run(cmd: &str) {
 	let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn();
 }
@@ -56,6 +170,8 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 	// empty and grows as files are dropped; removal only clears the list.
 	let items = cx.signal(load_shelf_items());
 	let selected = cx.signal(Vec::<String>::new());
+	let selected_index = cx.signal(0usize);
+	let selected_path = cx.signal(String::new());
 	let zip_mode = cx.signal(false);
 	let convert_open = cx.signal(false);
 
@@ -67,6 +183,9 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 	let zip_selected = {
 		let selected = selected;
 		let zip_mode = zip_mode;
+		let items = items;
+		let selected_index = selected_index;
+		let selected_path = selected_path;
 		move || {
 			let paths = selected.get();
 			if paths.is_empty() {
@@ -96,12 +215,16 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 			add_shelf_uris(vec![out.clone()]);
 			items.set(load_shelf_items());
 			zip_mode.set(false);
-			selected.set(Vec::new());
+			select_last_shelf(items, selected_index, selected_path, selected, zip_mode);
 		}
 	};
 
 	let unzip_selected = {
 		let selected = selected;
+		let items = items;
+		let zip_mode = zip_mode;
+		let selected_index = selected_index;
+		let selected_path = selected_path;
 		move || {
 			let Some(path) = selected.get().first().cloned() else { return };
 			if !path.to_lowercase().ends_with(".zip") {
@@ -117,17 +240,35 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 				.unwrap_or_else(|| "archive".to_string());
 			let dest = format!("{dir}/{stem}");
 			run(&format!("mkdir -p {} && unzip -o {} -d {}", shq(&dest), shq(&path), shq(&dest)));
+			select_first_shelf(items, selected_index, selected_path, selected, zip_mode);
 		}
 	};
 
 	let capture = {
+		let items = items;
+		let zip_mode = zip_mode;
+		let selected_index = selected_index;
+		let selected_path = selected_path;
+		let selected = selected;
 		move || {
 			let downloads = format!("{}/Downloads", home());
-			let out = format!("{downloads}/Screenshot-{}.png", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
-			run(&format!("mkdir -p '{downloads}' && grim -g \"$(slurp)\" {} && wl-copy < {}", shq(&out), shq(&out)));
+			let filename = format!(
+				"Screenshot-{}.png",
+				std::time::SystemTime::now()
+					.duration_since(std::time::UNIX_EPOCH)
+					.map(|d| d.as_secs())
+					.unwrap_or(0)
+			);
+			let out = format!("{downloads}/{filename}");
+			run(&crate::tabs::screenshot_capture_command(
+				&filename,
+				"~/Downloads",
+				&out,
+			));
 			// Auto-stage the newly captured screenshot as a shelf reference.
 			add_shelf_uris(vec![out.clone()]);
 			items.set(load_shelf_items());
+			select_last_shelf(items, selected_index, selected_path, selected, zip_mode);
 		}
 	};
 
@@ -135,9 +276,11 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 		let items = items;
 		let selected = selected;
 		let zip_mode = zip_mode;
+		let selected_index = selected_index;
+		let selected_path = selected_path;
 		move || {
 			items.set(clear_shelf());
-			selected.set(Vec::new());
+			select_first_shelf(items, selected_index, selected_path, selected, zip_mode);
 			zip_mode.set(false);
 		}
 	};
@@ -154,6 +297,24 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 		let selected = selected;
 		move || selected.get().first().map(|path| path.to_lowercase().ends_with(".zip")).unwrap_or(false)
 	};
+
+	// Start on the newest card and keep the primary selection in sync when
+	// the manifest is reloaded (drops, generated files, or external changes).
+	cx.effect(move || {
+		if selected_path.get().is_empty() && !items.get().is_empty() {
+			select_last_shelf(items, selected_index, selected_path, selected, zip_mode);
+		}
+	});
+
+	// Re-read the shared manifest so the Shelf and Tray peek stay live when
+	// files are added or removed outside this tab.
+	cx.interval(std::time::Duration::from_millis(500), move || {
+		let loaded = load_shelf_items();
+		if loaded != items.get() {
+			items.set(loaded.clone());
+			sync_shelf_selection(items, selected_index, selected_path, selected, zip_mode);
+		}
+	});
 
 	let convert_dropdown = {
 		let selected = selected;
@@ -322,188 +483,328 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 	// card holds a reference to the file where it lives — dragging it offers
 	// that path, and clicking opens it (or selects it in zip mode). Nothing
 	// is copied or deleted.
-	let make_card_factory = move || {
-		let selected = selected;
-		let zip_mode = zip_mode;
-		let items = items;
-		move |_cx: &Cx, item: Memo<ShelfItem>| {
-			let item = item.get();
-			let path = item.path.clone();
-			let name = item.name.clone();
-			let is_zip = item.is_zip;
-			let is_image = item.is_image;
-			let size = item.size.clone();
-			let selected_here = selected.get().iter().any(|p| *p == path);
-			let checked = zip_mode.get() && selected_here;
-			let thumb = Column::new().child(if is_image {
-				Column::new().child(Image::new(PathBuf::from(&path)).style(Style::new().width(126.0).height(92.0).radius(RADIUS_SM)))
-			} else {
-				Column::new()
-					.align(Align::Center)
-					.justify(Justify::Center)
-					.gap(SPACE_XS as u32)
-					.style(Style::new().width(126.0).height(92.0).radius(RADIUS_SM).background(Color::hex("#0B0B0E")).border(1.0, Color::hex("#1E1E24")))
-					.child(Text::new(if is_zip { "\u{f187}" } else { "\u{f016}" }).style(Style::new().font(icon(28.0)).color(ACCENT)))
-			});
-			let path_rm = path.clone();
-			let remove_btn = Button::new(
-				Text::new("\u{f00d}")
-					.style(Style::new().font(icon(9.0)).color(Color::hex("#F87171"))),
-			)
+	let make_card = move |index: usize, item: ShelfItem| {
+		let path = item.path.clone();
+		let image_path = path.clone();
+		let name = item.name.clone();
+		let is_zip = item.is_zip;
+		let is_image = item.is_image;
+		let size = item.size.clone();
+		let is_selected = index == selected_index.get();
+		let checked = zip_mode.get() && selected.get().iter().any(|p| *p == path);
+		let thumb_frame = Column::new()
+			.align(Align::Center)
+			.justify(Justify::Center)
 			.style(
 				Style::new()
-					.width(18.0)
-					.height(18.0)
+					.width(128.0)
+					.height(112.0)
 					.radius(RADIUS_SM)
-					.background(Color::hex("#2E151B"))
-					.border(1.0, Color::hex("#F87171")),
+					.clip(true)
+					.background(Color::rgba(0, 0, 0, 0))
+					.border(0.0, Color::rgba(0, 0, 0, 0)),
 			)
-			.cursor(CursorShape::Pointer)
-			.on_click(move |_| {
-				items.set(remove_shelf_path(&path_rm));
-				selected.update(|list| list.retain(|p| p != &path_rm));
-			});
-			let card = Column::new()
-				.align(Align::Center)
-				.gap(3)
-				.style(Style::new().width(150.0).height(168.0).padding(CARD_PADDING_COMPACT as u32, 8).radius(RADIUS_LG).background(if checked { Color::hex("#241E36") } else if selected_here { Color::hex("#1D1A26") } else { Color::hex("#131317") }).border(1.0, if checked || selected_here { ACCENT } else { Color::hex("#222228") }))
-				.child(thumb)
-				.child(Text::new(name.clone()).elide(Elide::End).style(Style::new().color(Color::hex("#F2F2F7")).font(type_title_small()).width(126.0).text_align(TextAlign::Center)))
-				.child(Text::new(size).style(Style::new().color(TEXT_MUTED).font(type_body_small()).width(126.0).text_align(TextAlign::Center)));
-			let stacked = Stack::new()
-				.style(Style::new().width(150.0).height(168.0))
-				.child(card)
-				.child(
+			.child_when(
+				move || is_image,
+				move |_cx| {
+					Image::new(PathBuf::from(&image_path))
+						.fit(Fit::Cover)
+						.style(Style::new().width(128.0).height(112.0))
+				},
+			)
+			.child_when(
+				move || !is_image,
+				move |_cx| {
 					Column::new()
-						.align(Align::End)
-						.justify(Justify::Start)
-						.style(Style::new().padding(SPACE_XS as u32, SPACE_XS as u32))
-						.child(remove_btn),
-				);
-			Button::new(stacked)
-				.style(Style::new().padding(0, 0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)).grow(1.0))
-				.cursor(CursorShape::Pointer)
-				.drag_content(Some(DragContent::Uris(vec![path.clone()])))
-				.on_click(move |_| {
-					if zip_mode.get() {
-						selected.update(|list| {
-							if let Some(pos) = list.iter().position(|p| *p == path) {
-								list.remove(pos);
-							} else {
-								list.push(path.clone());
-							}
-						});
-					} else {
-						selected.set(vec![path.clone()]);
-						run(&format!("xdg-open {}", shq(&path)));
+						.align(Align::Center)
+						.justify(Justify::Center)
+						.style(
+							Style::new()
+								.width(44.0)
+								.height(44.0)
+								.radius(RADIUS_SM)
+								.background(Color::hex("#1A1A22"))
+								.border(1.0, RIM_LIGHT),
+						)
+						.child(Text::new(if is_zip { "\u{f187}" } else { "\u{f016}" })
+							.style(Style::new().font(icon(20.0)).color(ACCENT)))
+				},
+			);
+		let path_rm = path.clone();
+		let remove_btn = Button::new(
+			Text::new("\u{f00d}")
+				.style(Style::new().font(icon(9.0)).color(Color::hex("#F87171"))),
+		)
+		.style(
+			Style::new()
+				.width(18.0)
+				.height(18.0)
+				.radius(RADIUS_PILL)
+				.background(Color::hex("#2E151B"))
+				.border(1.0, Color::hex("#F87171")),
+		)
+		.cursor(CursorShape::Pointer)
+		.on_click(move |_| {
+			let old_idx = items.get().iter().position(|it| it.path == path_rm).unwrap_or(0);
+			let new_items = remove_shelf_path(&path_rm);
+			items.set(new_items.clone());
+			selected.update(|list| list.retain(|p| p != &path_rm));
+			if selected_path.get() == path_rm {
+				let new_idx = old_idx.min(new_items.len().saturating_sub(1));
+				if let Some(item) = new_items.get(new_idx) {
+					selected_index.set(new_idx);
+					selected_path.set(item.path.clone());
+					if !zip_mode.get() {
+						selected.set(vec![item.path.clone()]);
 					}
-				})
-		}
+				} else {
+					selected_index.set(0);
+					selected_path.set(String::new());
+				}
+			} else {
+				let current_path = selected_path.get();
+				if let Some(pos) = new_items.iter().position(|it| it.path == current_path) {
+					selected_index.set(pos);
+					selected_path.set(new_items[pos].path.clone());
+				}
+			}
+		});
+		let active = is_selected || checked;
+		let card = Column::new()
+			.align(Align::Center)
+			.justify(Justify::SpaceBetween)
+			.gap(0)
+			.style(
+				Style::new()
+					.width(148.0)
+					.height(166.0)
+					.padding(8u32, 8u32)
+					.radius(RADIUS_MD)
+					.background(if active { CHIP_ACTIVE_BG } else { CARD_LIFT })
+					.border(if active { 1.5 } else { 1.0 }, if active { ACCENT } else { CARD_BORDER }),
+			)
+			.child(thumb_frame)
+			.child(
+				Text::new(name.clone())
+					.elide(Elide::Middle)
+					.style(
+						Style::new()
+							.width(124.0)
+							.height(18.0)
+							.color(Color::hex("#F2F2F7"))
+							.font(type_title_small())
+							.text_align(TextAlign::Center),
+					),
+			)
+			.child(
+				Text::new(size)
+					.style(
+						Style::new()
+							.width(124.0)
+							.height(14.0)
+							.color(TEXT_MUTED)
+							.font(type_label_small())
+							.text_align(TextAlign::Center),
+					),
+			);
+		let stacked = Stack::new()
+			.style(Style::new().width(148.0).height(166.0))
+			.child(card)
+			.child(
+				Column::new()
+					.align(Align::End)
+					.justify(Justify::Start)
+					.style(
+						Style::new()
+							.width(148.0)
+							.height(166.0)
+							.padding(6u32, 6u32),
+					)
+					.child(remove_btn),
+			);
+		Button::new(stacked)
+			.style(Style::new().width(148.0).height(166.0).padding(0, 0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
+			.cursor(CursorShape::Pointer)
+			.focus(move || index == selected_index.get())
+			.drag_content(Some(DragContent::Uris(vec![path.clone()])))
+			.on_drag(move |_cx, drag| {
+				crate::notch::set_dragging(drag.phase != DragPhase::End);
+			})
+			.on_drag(move |_cx, drag| {
+				crate::notch::set_dragging(drag.phase != DragPhase::End);
+			})
+			.on_click(move |_| {
+				if zip_mode.get() {
+					selected.update(|list| {
+						if let Some(pos) = list.iter().position(|p| *p == path) {
+							list.remove(pos);
+						} else {
+							list.push(path.clone());
+						}
+					});
+					select_shelf_index(items, selected_index, selected_path, selected, zip_mode, index);
+				} else {
+					select_shelf_index(items, selected_index, selected_path, selected, zip_mode, index);
+					run(&format!("xdg-open {}", shq(&path)));
+					if crate::tabs::load_config().general.close_on_app_launch {
+						crate::notch::collapse_on_launch();
+					}
+				}
+			})
+			.on_key(move |_, e| {
+				let len = items.get().len();
+				if len == 0 {
+					return false;
+				}
+				let mut idx = selected_index.get();
+				match e.key {
+					Key::Left => idx = idx.saturating_sub(1),
+					Key::Right => idx = (idx + 1).min(len - 1),
+					Key::Up => idx = idx.saturating_sub(1),
+					Key::Down => idx = (idx + 1).min(len - 1),
+					Key::Home => idx = 0,
+					Key::End => idx = len - 1,
+					_ => return false,
+				}
+				select_shelf_index(items, selected_index, selected_path, selected, zip_mode, idx);
+				true
+			})
 	};
-
-	let add_dropped_empty = {
+	let add_dropped = {
 		let items = items;
+		let selected_index = selected_index;
+		let selected_path = selected_path;
+		let selected = selected;
+		let zip_mode = zip_mode;
 		move |_cx: &Cx, content: DragContent| {
 			eprintln!("[shelf drop] {:?}", content);
-			match content {
-				DragContent::Uris(uris) => {
-					items.set(add_shelf_uris(uris));
-				}
-				DragContent::Text(text) => {
-					items.set(add_shelf_uris(vec![text]));
-				}
-				_ => {}
-			}
-		}
-	};
-
-	let add_dropped_files = {
-		let items = items;
-		move |_cx: &Cx, content: DragContent| {
-			eprintln!("[shelf drop] {:?}", content);
-			match content {
-				DragContent::Uris(uris) => {
-					items.set(add_shelf_uris(uris));
-				}
-				DragContent::Text(text) => {
-					items.set(add_shelf_uris(vec![text]));
-				}
-				_ => {}
-			}
+			let before: Vec<String> = items.get().iter().map(|it| it.path.clone()).collect();
+			let new_items = match content {
+				DragContent::Uris(uris) => add_shelf_uris(uris),
+				DragContent::Text(text) => add_shelf_uris(vec![text]),
+				_ => return,
+			};
+			let added: Vec<ShelfItem> = new_items
+				.iter()
+				.filter(|it| !before.contains(&it.path))
+				.cloned()
+				.collect();
+			items.set(new_items);
+			select_added_shelf(items, selected_index, selected_path, selected, zip_mode, &added);
 		}
 	};
 
 	let files_container = Column::new()
-		.style(Style::new().width(TAB_CONTENT_W).grow(1.0))
-		.child(
-			Column::new()
-				.style(
-					Style::new()
-						.width(TAB_CONTENT_W)
-						.grow(1.0)
-						.padding(CARD_PADDING_COMPACT as u32, 8)
-						.background(Color::hex("#0E0E11"))
-						.border(1.0, Color::hex("#1F1F24"))
-						.radius(RADIUS_LG),
-				)
-				.child(
-					Button::new(
-						Column::new()
-							.align(Align::Center)
-							.justify(Justify::Center)
-							.gap(8)
-							.style(Style::new().width(TAB_CONTENT_W - 2.0 * CARD_PADDING_COMPACT).grow(1.0))
-							.child(Text::new("\u{f07c}").style(Style::new().font(icon(18.0)).color(ACCENT)))
-							.child(
-								Text::new("Drop files here, click + Add to open Files, or Capture a screenshot")
-									.style(Style::new().color(TEXT_MUTED).font(text(12.0))),
-							),
-					)
-					.style(Style::new().padding(0, 0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)).grow(1.0).width(TAB_CONTENT_W - 2.0 * CARD_PADDING_COMPACT))
-					.cursor(CursorShape::Default)
-					.on_drop_content(add_dropped_empty),
-				)
-				.visible(move || items.get().is_empty()),
+		.style(
+			Style::new()
+				.width(TAB_CONTENT_W)
+				.height(192.0)
+				.padding(12u32, 16u32)
+				.background(CARD_BG)
+				.border(1.0, CARD_BORDER)
+				.radius(RADIUS_LG),
 		)
-		.child(
-			Column::new()
-				.style(
-					Style::new()
-						.width(TAB_CONTENT_W)
-						.grow(1.0)
-						.padding(CARD_PADDING_COMPACT as u32, 8)
-						.background(Color::hex("#0E0E11"))
-						.border(1.0, Color::hex("#1F1F24"))
-						.radius(RADIUS_LG),
-				)
-				.child(
-					Button::new(
-						ScrollView::new(
-							Row::new()
+		.child_when(
+			move || items.get().is_empty(),
+			move |_cx| {
+				Column::new()
+					.style(Style::new().width(TAB_CONTENT_W - 32.0).height(168.0))
+					.align(Align::Center)
+					.justify(Justify::Center)
+					.child(
+						Button::new(
+							Column::new()
+								.align(Align::Center)
+								.justify(Justify::Center)
 								.gap(8)
-								.align(Align::Start)
-								.justify(Justify::Start)
-								.wrap(true)
-								.children_keyed(
-									move || items.get(),
-									|item: &ShelfItem| item.path.clone(),
-									make_card_factory(),
+								.child(Text::new("\u{f07c}").style(Style::new().font(icon(18.0)).color(ACCENT)))
+								.child(
+									Text::new("Drop files here, click + Add to open Files, or Capture a screenshot")
+										.style(Style::new().color(TEXT_MUTED).font(text(12.0))),
 								),
-						)
-						.style(Style::new().width(TAB_CONTENT_W - 2.0 * CARD_PADDING_COMPACT).grow(1.0)),
+							)
+							.style(
+								Style::new()
+									.width(TAB_CONTENT_W - 32.0)
+									.height(168.0)
+									.padding(0, 0)
+									.background(Color::rgba(0, 0, 0, 0))
+									.border(0.0, Color::rgba(0, 0, 0, 0)),
+							)
+							.cursor(CursorShape::Default)
+							.on_drop_content(add_dropped)
 					)
-					.style(Style::new().padding(0, 0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)).grow(1.0).width(TAB_CONTENT_W - 2.0 * CARD_PADDING_COMPACT))
-					.cursor(CursorShape::Default)
-					.on_drop_content(add_dropped_files),
-				)
-				.visible(move || !items.get().is_empty()),
+			}
+		)
+		.child_when(
+			move || !items.get().is_empty(),
+			move |_| {
+				Column::new()
+					.style(Style::new().width(TAB_CONTENT_W - 32.0).height(168.0))
+					.align(Align::Center)
+					.justify(Justify::Center)
+					.child(
+						Button::new(
+							ScrollView::new(
+								Row::new()
+									.gap(8)
+									.align(Align::Center)
+									.style(move || {
+										let list = items.get();
+										let cards_w = list.len() as f32 * 148.0
+											+ (list.len().saturating_sub(1) as f32) * 8.0;
+										let w = (TAB_CONTENT_W - 32.0).max(cards_w);
+										Style::new().width(w).height(166.0)
+									})
+									.children_keyed(
+										move || items.get(),
+										|item: &ShelfItem| item.path.clone(),
+										move |_cx: &Cx, item| {
+											let item = item.get();
+											let index = items.get().iter().position(|it| it.path == item.path).unwrap_or(0);
+											make_card(index, item)
+										},
+									),
+								)
+								.horizontal(true)
+								.style(Style::new().width(TAB_CONTENT_W - 32.0).height(166.0)),
+							)
+							.style(
+								Style::new()
+									.padding(0, 0)
+									.background(Color::rgba(0, 0, 0, 0))
+									.border(0.0, Color::rgba(0, 0, 0, 0))
+									.width(TAB_CONTENT_W - 32.0)
+									.height(166.0),
+							)
+							.cursor(CursorShape::Default)
+							.on_drop_content(add_dropped)
+							.on_key(move |_, e| {
+								let len = items.get().len();
+								if len == 0 {
+									return false;
+								}
+								let mut idx = selected_index.get();
+								match e.key {
+									Key::Left => idx = idx.saturating_sub(1),
+									Key::Right => idx = (idx + 1).min(len - 1),
+									Key::Up => idx = idx.saturating_sub(1),
+									Key::Down => idx = (idx + 1).min(len - 1),
+									Key::Home => idx = 0,
+									Key::End => idx = len - 1,
+									_ => return false,
+								}
+								select_shelf_index(items, selected_index, selected_path, selected, zip_mode, idx);
+								true
+							})
+					)
+			}
 		);
-
 	Stack::new()
 		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
 		.child(
 			Column::new()
-				.gap(8)
+				.gap(12)
 				.style(Style::new().width(EXPANDED_W).height(EXPANDED_H).padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32).padding_bottom(TAB_MARGIN_BOTTOM as u32))
 				.child(toolbar)
 				.child_when(move || convert_open.get(), convert_dropdown)

@@ -136,6 +136,7 @@ pub fn notes_tab(cx: &Cx) -> Column {
 	});
 
 	let input = cx.signal(String::new());
+	crate::notch::track_text(cx, input.clone());
 	let picked_image = cx.signal(Option::<String>::None);
 	let picking = cx.signal(false);
 	let pick_slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
