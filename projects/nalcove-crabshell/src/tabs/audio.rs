@@ -172,7 +172,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 				ACCENT,
 				Color::hex("#4A4A55"),
 			))
-			.child(m3_slider(out_vol, 0.0, 100.0, 170.0, ACCENT, move |v| {
+			.child(m3_slider(out_vol, 0.0, 100.0, 360.0, ACCENT, move |v| {
 				let audio = audio_for_out_slider.clone();
 				if let Some(sink) = out_name.with(|s| s.clone()) {
 					audio.set_sink_volume(&sink.name, v as u32);
@@ -199,7 +199,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 				Color::hex("#60A5FA"),
 				Color::hex("#4A4A55"),
 			))
-			.child(m3_slider(in_vol, 0.0, 100.0, 170.0, Color::hex("#60A5FA"), move |v| {
+			.child(m3_slider(in_vol, 0.0, 100.0, 360.0, Color::hex("#60A5FA"), move |v| {
 				let audio = audio_for_in_slider.clone();
 				if let Some(source) = in_name.with(|s| s.clone()) {
 					audio.set_source_volume(&source.name, v as u32);
@@ -250,7 +250,6 @@ pub fn audio_tab(cx: &Cx) -> Column {
 	);
 
 	let empty_col = Column::new()
-		.style(Style::new().grow(1.0))
 		.child(
 			Column::new()
 				.align(Align::Center)
@@ -263,7 +262,6 @@ pub fn audio_tab(cx: &Cx) -> Column {
 
 	let list_col = Column::new()
 		.gap(8)
-		.style(Style::new().grow(1.0))
 		.children_keyed(
 			move || groups.get(),
 			|g| g.name.clone(),
@@ -749,7 +747,7 @@ pub fn audio_tab(cx: &Cx) -> Column {
 
 	m3_tab_shell(
 		Column::new()
-			.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
+			.padding(4, CARD_PADDING_COMPACT as u32)
 			.gap(PANE_GAP as u32)
 			.style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H))
 		.child(

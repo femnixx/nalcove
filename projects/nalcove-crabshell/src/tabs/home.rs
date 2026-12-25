@@ -224,7 +224,7 @@ pub fn home_tab(
 		}))
 		.child(
 			Text::new(move || format!("{}%", out_vol.get().round() as u32))
-				.style(Style::new().color(TEXT_MUTED).font(text(13.0)).width(30.0)),
+				.style(Style::new().color(TEXT_MUTED).font(text(13.0)).width(36.0)),
 		);
 
 	let mic_row = Row::new()
@@ -247,7 +247,7 @@ pub fn home_tab(
 		}))
 		.child(
 			Text::new(move || format!("{}%", in_vol.get().round() as u32))
-				.style(Style::new().color(TEXT_MUTED).font(text(13.0)).width(30.0)),
+				.style(Style::new().color(TEXT_MUTED).font(text(13.0)).width(36.0)),
 		);
 
 	let brightness_row = Row::new()
@@ -268,7 +268,7 @@ pub fn home_tab(
 		}))
 		.child(
 			Text::new(move || format!("{}%", bright.get().round() as u32))
-				.style(Style::new().color(TEXT_MUTED).font(text(13.0)).width(30.0)),
+				.style(Style::new().color(TEXT_MUTED).font(text(13.0)).width(36.0)),
 		);
 
 // Device pickers: true toggleable M3 dropdowns.

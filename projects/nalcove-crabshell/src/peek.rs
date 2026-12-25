@@ -803,8 +803,8 @@ fn calendar_column(
 
 		Column::new()
 			.align(Align::Start)
-			.gap(SPACE_LG as u32)
-			.style(Style::new().width(202.0).height(106.0).padding_top(0))
+			.gap(8)
+			.style(Style::new().width(202.0).height(108.0).padding_top(0))
 		.child(
 			Row::new()
 				.gap(8)
@@ -816,7 +816,7 @@ fn calendar_column(
 		)
 		.child(
 			Stack::new()
-				.style(Style::new().width(202.0).height(62.0))
+				.style(Style::new().width(202.0).height(64.0).grow(1.0).clip(true))
 				.child(
 					ScrollView::new(
 						Column::new()
@@ -829,6 +829,7 @@ fn calendar_column(
 							move |_cx| {
 								Column::new()
 									.gap(SPACE_XS as u32)
+									.style(Style::new().padding_bottom(6))
 									.children_keyed(
 										move || reminders.get(),
 										|r| format!("{}-{}", r.0, r.1),
@@ -866,7 +867,7 @@ fn calendar_column(
 								},
 							),
 					)
-					.style(Style::new().width(202.0).height(62.0)),
+					.style(Style::new().width(202.0).height(64.0)),
 				)
 				.child_when(
 					move || reminders.get().len() > 2,

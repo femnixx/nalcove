@@ -177,11 +177,11 @@ pub fn window(
 	let close_on_app_launch = cx.signal(cfg0.general.close_on_app_launch);
 	cx.interval(Duration::from_millis(250), move || {
 		let cfg = load_config();
-		smart_auto_close.set(cfg.general.smart_auto_close);
-		auto_close_delay_ms.set(cfg.general.auto_close_delay_ms);
-		keep_open_while_typing.set(cfg.general.keep_open_while_typing);
-		keep_open_during_drag.set(cfg.general.keep_open_during_drag);
-		close_on_app_launch.set(cfg.general.close_on_app_launch);
+		if cfg.general.smart_auto_close != smart_auto_close.get_untracked() { smart_auto_close.set(cfg.general.smart_auto_close); }
+		if cfg.general.auto_close_delay_ms != auto_close_delay_ms.get_untracked() { auto_close_delay_ms.set(cfg.general.auto_close_delay_ms); }
+		if cfg.general.keep_open_while_typing != keep_open_while_typing.get_untracked() { keep_open_while_typing.set(cfg.general.keep_open_while_typing); }
+		if cfg.general.keep_open_during_drag != keep_open_during_drag.get_untracked() { keep_open_during_drag.set(cfg.general.keep_open_during_drag); }
+		if cfg.general.close_on_app_launch != close_on_app_launch.get_untracked() { close_on_app_launch.set(cfg.general.close_on_app_launch); }
 	});
 	let typing = cx.signal(false);
 	let dragging = cx.signal(false);
@@ -213,6 +213,7 @@ pub fn window(
 	// the hub immediately after opening it). Manual actions (Escape, the
 	// close button) always collapse.
 	let just_expanded = cx.signal(false);
+	let was_collapsing = cx.signal(false);
 	// Suppresses the grace collapse briefly when peek opens (hover or pill
 	// click), so the pill→peek size transition can't flicker `hovered` off and
 	// immediately restart grace, which made the peek open-then-close and
@@ -323,10 +324,15 @@ pub fn window(
 && !pinned.get()
 		    && !just_expanded.get()
 		    && !busy;
+		let prev = was_collapsing.get_untracked();
 		if collapsing {
-			log("leave peek -> grace restart (will collapse to pill if still not hovered/pinned)");
-			start_grace();
+			if !prev {
+				log("leave peek -> grace restart (will collapse to pill if still not hovered/pinned)");
+				start_grace();
+			}
+			was_collapsing.set(true);
 		} else {
+			was_collapsing.set(false);
 			stop_grace_effect();
 		}
 	});
@@ -516,7 +522,7 @@ pub fn window(
 				.style(move || {
 					Style::new()
 						.width(output_w.get())
-						.height(WIN_H as f32)
+						.height(h_now.get() + MARGIN as f32)
 				})
 				.child(
 					// The animated notch shape; nothing paints outside it.
