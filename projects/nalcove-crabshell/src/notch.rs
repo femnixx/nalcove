@@ -182,6 +182,10 @@ pub fn window(
 	let keep_open_while_typing = cx.signal(cfg0.general.keep_open_while_typing);
 	let keep_open_during_drag = cx.signal(cfg0.general.keep_open_during_drag);
 	let close_on_app_launch = cx.signal(cfg0.general.close_on_app_launch);
+	let hover_trigger = cx.signal(cfg0.keybinds.hover_trigger.clone());
+	let hover_delay_ms = cx.signal(cfg0.keybinds.hover_delay_ms);
+	let hover_peek = cx.signal(cfg0.keybinds.hover_peek);
+	let click_outside_collapse = cx.signal(cfg0.keybinds.click_outside_collapse);
 	cx.interval(Duration::from_millis(5000), move || {
 		let cfg = load_config();
 		if cfg.general.smart_auto_close != smart_auto_close.get_untracked() { smart_auto_close.set(cfg.general.smart_auto_close); }
@@ -189,6 +193,10 @@ pub fn window(
 		if cfg.general.keep_open_while_typing != keep_open_while_typing.get_untracked() { keep_open_while_typing.set(cfg.general.keep_open_while_typing); }
 		if cfg.general.keep_open_during_drag != keep_open_during_drag.get_untracked() { keep_open_during_drag.set(cfg.general.keep_open_during_drag); }
 		if cfg.general.close_on_app_launch != close_on_app_launch.get_untracked() { close_on_app_launch.set(cfg.general.close_on_app_launch); }
+		if cfg.keybinds.hover_trigger != hover_trigger.get_untracked() { hover_trigger.set(cfg.keybinds.hover_trigger.clone()); }
+		if cfg.keybinds.hover_delay_ms != hover_delay_ms.get_untracked() { hover_delay_ms.set(cfg.keybinds.hover_delay_ms); }
+		if cfg.keybinds.hover_peek != hover_peek.get_untracked() { hover_peek.set(cfg.keybinds.hover_peek); }
+		if cfg.keybinds.click_outside_collapse != click_outside_collapse.get_untracked() { click_outside_collapse.set(cfg.keybinds.click_outside_collapse); }
 	});
 	let typing = cx.signal(false);
 	let dragging = cx.signal(false);
@@ -230,7 +238,15 @@ pub fn window(
 			just_expanded.set(false);
 		})
 		.stopped();
+	let hover_open_slot: Rc<RefCell<Option<Timer>>> = Rc::new(RefCell::new(None));
+	let slot_for_stop = Rc::clone(&hover_open_slot);
+	let stop_hover_open = Rc::new(move || {
+		if let Some(timer) = *slot_for_stop.borrow() {
+			timer.stop();
+		}
+	});
 	let grace_slot: Rc<RefCell<Option<Timer>>> = Rc::new(RefCell::new(None));
+	let cx_for_hover = cx_owned.clone();
 	let start_grace = {
 		let slot = Rc::clone(&grace_slot);
 		move || {
@@ -312,17 +328,46 @@ pub fn window(
 		);
 		let hovering = hovered.get();
 		let any = any_hovered.get();
-		let expanded = expanded.get();
-		let peeked = peek.get();
+		let expanded_signal = expanded;
+		let peek_signal = peek;
+		let expanded = expanded_signal.get();
+		let peeked = peek_signal.get();
 		let just = just_expanded.get();
 		let pinned_now = pinned.get();
+		let hover_trig = hover_trigger.get();
+		let hover_dly = hover_delay_ms.get();
+		let hover_on = hover_peek.get();
 
-		// Open the peek on hover (unless expanded/just-expanded/already peeked).
-		if hovering && !peeked && !expanded && !just {
-			log("hover -> peek (state 1)");
-			just_expanded.set(true);
-			peek_guard.restart();
-			peek.set(true);
+		// Open the peek on hover (unless expanded/just-expanded/already peeked,
+		// or hover peek is disabled, or the trigger is click/off).
+		let hover_allows_open = hover_on
+			&& (hover_trig == "hover" || hover_trig == "auto")
+			&& !peeked && !expanded && !just;
+		if hovering && hover_allows_open {
+			let slot = Rc::clone(&hover_open_slot);
+			if let Some(timer) = *slot.borrow() {
+				timer.stop();
+			}
+			let timer = cx_for_hover.clone().after(Duration::from_millis(hover_dly as u64), move || {
+				let still_hovering = hovered.get();
+				let still_not_peeked = !peek_signal.get();
+				let still_not_expanded = !expanded_signal.get();
+				let still_just = !just_expanded.get();
+				let still_hover_on = hover_peek.get();
+				let still_hover_trig = hover_trigger.get();
+				let hover_allows = still_hover_on
+					&& (still_hover_trig == "hover" || still_hover_trig == "auto")
+					&& still_not_peeked && still_not_expanded && still_just;
+				if still_hovering && hover_allows {
+					log("hover -> peek (state 1)");
+					just_expanded.set(true);
+					peek_guard.restart();
+					peek_signal.set(true);
+				}
+			});
+			*slot.borrow_mut() = Some(timer);
+		} else {
+			stop_hover_open();
 		}
 
 		// Schedule/stop the grace collapse.
@@ -537,11 +582,17 @@ pub fn window(
 		.namespace("nalcove-notch")
 		.blur(move || {
 			let blur = globals.signals.blur.get();
-			if blur > 0.0 {
-				Some(Region::rect(0, 0, u32::MAX, u32::MAX))
-			} else {
-				None
+			if blur <= 0.0 {
+				return None;
 			}
+			// Match the blur region to the notch BODY (excluding the vampire
+			// ears) so the rounded-rect blur region never overflows the drawn
+			// silhouette at the ear curves or concave top corners.
+			let x = notch_left.get().round().max(0.0) as i32 + FLARE as i32;
+			let width = w_now.get().round().max(1.0) as u32;
+			let height = h_now.get().round().max(1.0) as u32;
+			let radius = r.value().get().round().max(0.0);
+			Some(Region::rect(x, 0, width, height).radius(radius))
 		})
 		.keyboard_focus(move || {
 			if state() == 2 {
@@ -606,7 +657,7 @@ pub fn window(
 									.top(0.0)
 									.width(PILL_W)
 									.height(height)
-									.opacity(pill_a.get())
+									.opacity(pill_a.get() * globals.signals.opacity.get())
 							})
 							.visible(move || state() == 0 || pill_a.get() > 0.003)
 					},
@@ -636,7 +687,7 @@ pub fn window(
 									.top(0.0)
 									.width(PEEK_W)
 									.height(height)
-									.opacity(peek_a.get())
+									.opacity(peek_a.get() * globals.signals.opacity.get())
 							})
 							.visible(move || state() == 1 || peek_a.get() > 0.003)
 					},
@@ -654,6 +705,7 @@ pub fn window(
 						};
 						let theme = globals.current_theme;
 						let globals = globals.clone();
+						let opacity_signal = globals.signals.opacity;
 						let collapse_to_peek_header = make_collapse_to_peek();
 					let header = header_widget(
 							cx,
@@ -740,7 +792,7 @@ pub fn window(
 									.width(w_now.get())
 									.height(h_now.get())
 									.clip(true)
-									.opacity(hub_a.get())
+									.opacity(hub_a.get() * opacity_signal.get())
 							});
 						let stop_grace_background_click = Rc::clone(&stop_grace_background);
 						let close_bg = Rc::new(close.clone());
@@ -751,6 +803,9 @@ pub fn window(
 								// Click on the hub background (not a tab/control)
 								// collapses to the pill when unlocked, or keeps
 								// the pinned peek open when locked.
+								if !click_outside_collapse.get() {
+									return;
+								}
 								log("hub background/outside click -> close");
 								stop_grace_background_click();
 								(*close_bg)(cx);
@@ -759,7 +814,7 @@ pub fn window(
 								Style::new()
 									.width(w_now.get())
 									.height(h_now.get())
-									.opacity(hub_a.get())
+									.opacity(hub_a.get() * opacity_signal.get())
 									.background(Color::rgba(0, 0, 0, 0))
 									.border(0.0, Color::rgba(0, 0, 0, 0))
 							});
@@ -773,7 +828,7 @@ pub fn window(
 									.top(0.0)
 									.width(width)
 									.height(height)
-									.opacity(hub_a.get())
+									.opacity(hub_a.get() * opacity_signal.get())
 							})
 							.child(background)
 							.child(content);

@@ -97,7 +97,8 @@ pub const WIN_W: f32 = PEEK_W + 2.0 * MARGIN;
 pub const WIN_H: f32 = PEEK_H + MARGIN;
 
 // ---- Fonts ----
-pub const UI_FONT: &str = "Cantarell";
+pub const UI_FONT: &str = "Google Sans Flex";
+pub const DISPLAY_FONT: &str = "Space Grotesk";
 pub const ICON_FONT: &str = "Material Symbols Rounded";
 
 /// Compatibility aliases used by the Settings tab.
@@ -109,7 +110,7 @@ pub const RADIUS: f32 = RADIUS_EXPANDED;
 pub const HOVER_GRACE_MS: u64 = 220;
 
 pub fn spring() -> Spring {
-	Spring::new(300.0, 1.05)
+	Spring::new(500.0, 0.9)
 }
 
 pub fn fade_in() -> Transition {
@@ -171,6 +172,11 @@ pub fn text(size: f32) -> Font {
 /// A bold text run in the UI font.
 pub fn text_bold(size: f32) -> Font {
 	Font::new(UI_FONT, size).weight(700)
+}
+
+/// A display/clock digit run using the display font with tabular numerals.
+pub fn text_display(size: f32) -> Font {
+	Font::new(DISPLAY_FONT, size).weight(700).features(&[FontFeature::TABULAR_NUMBERS])
 }
 
 /// An icon glyph in the icon font.
@@ -620,8 +626,10 @@ impl Theme {
     self
   }
 
-  /// Applies the user's tone/polarity choice, inverting an incompatible
-  /// palette rather than emitting low-contrast text.
+  /// Applies the user's tone/polarity choice. When `Light` is requested,
+  /// prefers a light preset from the registry over inverting a dark one, so
+  /// light mode uses properly designed light palettes rather than a crude
+  /// inversion. Falls back to inversion when no light preset matches.
   pub fn with_tone(mut self, tone: Tone, polarity: Polarity) -> Self {
     let mut palette = self.palette;
     let dark = relative_luminance(palette.bg) < 0.40;
@@ -630,7 +638,18 @@ impl Theme {
       Tone::Dark => true,
       Tone::Light => false,
     };
-    if dark != want_dark || polarity == Polarity::Inverted {
+    if tone == Tone::Light && dark {
+      // Prefer a light preset from the registry over inverting a dark palette.
+      if let Some(light) = PALETTES
+        .iter()
+        .find(|spec| relative_luminance(Color::parse(spec.colors[0]).unwrap_or(Color::rgb(0, 0, 0))) >= 0.40)
+        .map(|spec| Palette::new(spec.id.to_owned(), spec.name.to_owned(), spec.colors))
+      {
+        palette = light;
+      } else if polarity == Polarity::Inverted || dark != want_dark {
+        palette = invert_palette(&palette);
+      }
+    } else if dark != want_dark || polarity == Polarity::Inverted {
       palette = invert_palette(&palette);
     }
     self.palette = palette;
@@ -744,9 +763,9 @@ impl Theme {
 	pub fn specular_rim(&self) -> Color {
 		let dark = relative_luminance(self.palette.bg) < 0.40;
 		if dark {
-			Color::rgba(255, 255, 255, 20)
+			Color::rgba(255, 255, 255, 41)
 		} else {
-			Color::rgba(0, 0, 0, 30)
+			Color::rgba(255, 255, 255, 140)
 		}
 	}
 

@@ -19,6 +19,7 @@
 
 use crabshell::prelude::*;
 use crate::theme::{FLARE, Theme};
+use crabshell_ui::Gradient;
 
 /// The open outer silhouette: ear curves, body walls, bottom corners, bottom
 /// edge and the other ear. Built once per paint and used for both the fill
@@ -54,6 +55,40 @@ fn outer_path(w: f32, h: f32, r: f32) -> Path {
 		)
 }
 
+fn outer_path_inset(w: f32, h: f32, r: f32, d: f32) -> Path {
+	let x0 = FLARE + d;
+	let x1 = w + FLARE - d;
+	let inset_r = (r - d).max(0.5);
+	Path::new()
+		.move_to(Point::new(d, d))
+		.cubic_to(
+			Point::new(d + FLARE * 0.65, d),
+			Point::new(x0, d + FLARE * 0.35),
+			Point::new(x0, FLARE + d),
+		)
+		.line_to(Point::new(x0, h - inset_r - d))
+		.arc(Point::new(x0 + inset_r, h - inset_r - d), inset_r, 180.0, -90.0)
+		.line_to(Point::new(x1 - inset_r, h - d))
+		.arc(Point::new(x1 - inset_r, h - inset_r - d), inset_r, 90.0, -90.0)
+		.line_to(Point::new(x1, FLARE + d))
+		.cubic_to(
+			Point::new(x1, d + FLARE * 0.35),
+			Point::new(w + 2.0 * FLARE - d - FLARE * 0.65, d),
+			Point::new(w + 2.0 * FLARE - d, d),
+		)
+}
+
+fn glass_fill(theme: &Theme) -> Color {
+	let blur = theme.blur.max(0.0);
+	if blur <= 0.0 {
+		return theme.palette.bg;
+	}
+	let strength = (blur / 20.0).clamp(0.0, 1.0);
+	let alpha = (0.85 - 0.20 * strength).clamp(0.65, 0.85);
+	let base = theme.notch_fill();
+	Color::rgba(base.r, base.g, base.b, (alpha * 255.0).round() as u8)
+}
+
 /// Builds the notch `Canvas`. Canvas width = `w + 2 * FLARE` so the ears sit
 /// at the canvas's left and right edges, flush with the top edge of the
 /// monitor. Nothing paints outside the notch so `mask_content(true)` tightly
@@ -74,11 +109,16 @@ pub fn notch_shape(
 		// along the top edge; the stroke does not, so the top edge and the
 		// ear attachment edges are never drawn as chords.
 		let outer = outer_path(w, h, r);
-		pen.fill(&outer, theme.palette.bg);
+		pen.fill(&outer, glass_fill(&theme));
+		let sheen = Gradient::linear(180.0, Color::rgba(255, 255, 255, 20), Color::rgba(255, 255, 255, 0))
+			.stop(0.35, Color::rgba(255, 255, 255, 0));
+		pen.fill(&outer, sheen);
 
 		// Stroke the open outer edge only (top edge unstroked -> fuses into bezel).
 		let stroke = Stroke::new(1.0, theme.palette.border);
 		pen.stroke(&outer, &stroke);
+		let inner = outer_path_inset(w, h, r, 1.0);
+		pen.stroke(&inner, &Stroke::new(1.0, theme.specular_rim()));
 	})
 	.style(move || {
 		let w = w.get();

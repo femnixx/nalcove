@@ -139,7 +139,13 @@ fn icon_refresh(cx: &Cx) -> Signal<u64> {
 	}
 	REFRESH.with(|cell| {
 		if let Some(s) = cell.borrow().as_ref() {
-			return *s;
+			// The cached signal is owned by whoever created it. When its
+			// owner was disposed (e.g. the tab was closed and re-opened) it
+			// can no longer be read, so drop it and build a fresh one bound
+			// to the current cx instead of panicking on get().
+			if s.try_get().is_some() {
+				return *s;
+			}
 		}
 		let s = cx.signal(0u64);
 		let ticker = s;
@@ -836,7 +842,15 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>) -> Stack {
 			Row::new()
 				.gap(6)
 				.align(Align::Center)
-				.style(Style::new().height(30.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.accent).radius(RADIUS_SM))
+				.style(
+					Style::new()
+						.grow(1.0)
+						.height(30.0)
+						.background(theme.get().palette.surface_alt)
+						.border(1.0, theme.get().palette.accent)
+						.radius(RADIUS_SM)
+						.padding(0, 8),
+				)
 				.child(
 					Text::new("search").style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)),
 				)

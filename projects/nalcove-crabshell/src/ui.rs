@@ -387,6 +387,12 @@ pub fn m3_slider(
 // Dropdown (floating on-top overlay menu)
 // ---------------------------------------------------------------------------
 
+fn dropdown_divider(theme: &Theme) -> Color {
+	let border = theme.palette.border;
+	let alpha = ((border.a as f32 / 255.0) * 0.7 * 255.0).round().clamp(0.0, 255.0) as u8;
+	Color::rgba(border.r, border.g, border.b, alpha)
+}
+
 /// True toggleable M3 dropdown whose menu floats on top of the UI via
 /// `cx.open_popup`, anchored to the trigger button. Clicking the trigger
 /// toggles `is_open` and flips the chevron (`\u{f078}` down closed /
@@ -456,16 +462,23 @@ pub fn m3_dropdown(
 				let is_open_for_close = is_open;
 				let popup_label = current_label.clone();
 				cx.open_popup(move |_| {
-					let menu_items = move || items();
+					let menu_items = move || {
+						let all = items();
+						let count = all.len();
+						all.into_iter()
+							.enumerate()
+							.map(|(index, (name, desc))| (name, desc, index + 1 < count))
+							.collect::<Vec<(String, String, bool)>>()
+					};
 					let menu = Column::new()
-						.gap(SPACE_XS as u32)
+						.gap(0)
 						.style(Style::new().width(width))
 						.children_keyed(
 							menu_items,
-							|(name, _)| name.clone(),
+							|(name, _, _)| name.clone(),
 							move |_cx, item| {
 								let current_label = popup_label.clone();
-								let (name, desc) = item.get();
+								let (name, desc, divider_after) = item.get();
 								let selected = current_label() == desc;
 								let on_select = on_select.clone();
 								let is_open_for_close = is_open_for_close;
@@ -477,10 +490,10 @@ pub fn m3_dropdown(
 										cx_effect.close_popup();
 									}
 								});
-								Button::new(
-										Text::new(desc)
-											.elide(Elide::End)
-											.style(Style::new().text_align(TextAlign::Center).width(width - 16.0).font(type_body_small())),
+								let button = Button::new(
+									Text::new(desc)
+										.elide(Elide::End)
+										.style(Style::new().text_align(TextAlign::Center).width(width - 16.0).font(type_body_small())),
 								)
 								.hover_style(move || {
 									let t = theme.get();
@@ -503,7 +516,24 @@ pub fn m3_dropdown(
 									on_select(name.clone());
 									is_open_for_close.set(false);
 									cx.close_popup();
-								})
+								});
+								let mut option = Column::new()
+									.gap(0)
+									.align(Align::Center)
+									.style(Style::new().width(width))
+									.child(button);
+								if divider_after {
+									option = option.child(
+										Column::new().style(move || {
+											let t = theme.get();
+											Style::new()
+												.width(width - 8.0)
+												.height(1.0)
+												.background(dropdown_divider(&t))
+										}),
+									);
+								}
+								option
 							},
 						);
 					PopupWindow::new()

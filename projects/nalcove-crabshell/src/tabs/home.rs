@@ -5,7 +5,7 @@
 //! 2x5 workspace grid plus the 2x3 quick-toggle grid. Uses [`crate::ui`]
 //! primitives throughout so nothing can overflow `TAB_CONTENT_W × TAB_CONTENT_H`.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crabshell::prelude::*;
 use crate::globals::AppearanceGlobals;
@@ -294,24 +294,32 @@ pub fn home_tab(
 	// MPRIS media signals for mini player.
 	let mpris = cx.mpris();
 	let players = mpris.players();
+	// Pick the track to surface: the longest playing source, or the longest
+	// paused one if nothing is playing (so the user can hit play to resume).
+	// `None` only when there is no playing/paused player at all, in which case
+	// the widget shows an idle placeholder instead of a stale track/duration.
 	let active_player = cx.memo(move || {
-		players.with(|list| {
-			list.iter()
-				.find(|p| p.status == PlaybackStatus::Playing)
-				.or_else(|| list.first())
-				.cloned()
-		})
+		players
+			.with(|list| crate::tabs::media::select_display_player(list))
+	});
+	let mpris_length = cx.memo(move || active_player.with(|p| p.as_ref().and_then(|p| p.length)));
+	// Position is recomputed from the player's timestamp on every clock tick,
+	// so it never retains a stale position/duration from an old source.
+	let mpris_clock = cx.clock(Precision::Second);
+	let mpris_position = cx.memo(move || {
+		let _ = mpris_clock.get();
+		active_player.with(|p| p.as_ref().map(|p| p.position_at(Instant::now())))
 	});
 	let has_player = cx.memo(move || active_player.with(|p| p.is_some()));
 	let playing = cx.memo(move || {
 		active_player.with(|p| p.as_ref().map_or(false, |p| p.status == PlaybackStatus::Playing))
 	});
 	let mpris_title = cx.memo(move || {
-		active_player.with(|p| p.as_ref().map_or_else(|| "Nothing Playing".to_string(), |p| p.title.clone()))
+		active_player.with(|p| p.as_ref().map_or_else(|| "Nothing playing".to_string(), |p| p.title.clone()))
 	});
 	let mpris_artist = cx.memo(move || {
 		active_player.with(|p| {
-			p.as_ref().map_or_else(|| "Unknown Artist".to_string(), |p| {
+			p.as_ref().map_or_else(String::new, |p| {
 				if p.artists.is_empty() {
 					"Unknown Artist".to_string()
 				} else {
@@ -477,7 +485,8 @@ pub fn home_tab(
 				)
 				.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
 				.child(
-					// Row 1: Track info.
+					// Row 1: Track info (always visible; shows a "Nothing playing"
+					// placeholder when idle, matching the peek Nook).
 					Row::new()
 						.gap(8)
 						.align(Align::Center)
@@ -528,7 +537,8 @@ pub fn home_tab(
 						),
 				)
 				.child(
-					// Thin progress bar.
+					// Thin progress bar, driven by the live position so it
+					// never retains a stale value from a previous track.
 					Row::new()
 						.style(
 							Style::new()
@@ -538,14 +548,18 @@ pub fn home_tab(
 								.background(theme.get().surface_container()),
 						)
 						.child(
-							Column::new().style(
+							Column::new().style(move || {
+								let len = mpris_length.get().map_or(0.0, |d| d.as_secs_f32());
+								let pos = mpris_position.get().map_or(0.0, |d| d.as_secs_f32());
+								let frac = if len > 0.0 { (pos / len).clamp(0.0, 1.0) } else { 0.0 };
 								Style::new()
-									.width(60.0)
+									.width((100.0_f32 * frac).max(0.0))
 									.height(3.0)
 									.radius(RADIUS_PILL)
-									.background(theme.get().palette.accent),
-							),
-						),
+									.background(theme.get().palette.accent)
+							}),
+						)
+						.visible(move || has_player.get())
 				)
 				.child(
 					// Row 2: Transport controls.
@@ -553,6 +567,7 @@ pub fn home_tab(
 						.gap(12)
 						.justify(Justify::Center)
 						.align(Align::Center)
+						.visible(move || has_player.get())
 						.child(
 							Button::new(
 								m3_icon_fn(
@@ -640,11 +655,6 @@ pub fn home_tab(
 								}
 							}),
 						),
-				)
-				.child(
-					Text::new("No media playing")
-						.style(Style::new().color(theme.get().palette.text_muted).font(text(10.0)))
-						.visible(move || !has_player.get()),
 				),
 		)
 		.child(Spacer::new().style(Style::new().grow(1.0)));

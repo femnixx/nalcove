@@ -278,6 +278,10 @@ fn default_wallpaper_mode() -> WallpaperMode {
   WallpaperMode::Preset
 }
 
+fn default_notch_opacity() -> f32 {
+  1.0
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AppearanceSettings {
   #[serde(default = "default_theme")]
@@ -298,6 +302,8 @@ pub struct AppearanceSettings {
   pub reduce_motion: bool,
   #[serde(default)]
   pub blur: f32,
+  #[serde(default = "default_notch_opacity")]
+  pub notch_opacity: f32,
 }
 
 impl Default for AppearanceSettings {
@@ -312,6 +318,7 @@ impl Default for AppearanceSettings {
       high_contrast: false,
       reduce_motion: false,
       blur: 0.0,
+      notch_opacity: default_notch_opacity(),
     }
   }
 }
@@ -437,6 +444,10 @@ pub fn migrate_old_text(text: &str) -> Option<Config> {
       "exclusive_zone" => cfg.general.exclusive_zone = parse_bool(value),
       "top_margin_px" => {
         cfg.general.top_margin_px = value.parse().unwrap_or(0)
+      }
+      "blur" => cfg.appearance.blur = value.parse().unwrap_or(0.0),
+      "notch_opacity" => {
+        cfg.appearance.notch_opacity = value.parse().unwrap_or(default_notch_opacity())
       }
       "hover_trigger" => cfg.keybinds.hover_trigger = value.to_owned(),
       "hover_delay_ms" => {
@@ -824,7 +835,8 @@ fn setting_category(setting: &Setting) -> &'static str {
     | "wallpaper_path"
     | "tone"
     | "polarity"
-    | "blur" => "appearance",
+    | "blur"
+    | "notch_opacity" => "appearance",
     "modules_hub"
     | "modules_peek"
     | "modules_notifications"
@@ -1153,6 +1165,7 @@ impl Draft {
         polarity: self.appearance.polarity.get(),
         accent: self.appearance.accent.get(),
         blur: self.appearance.blur.get(),
+        notch_opacity: self.appearance.opacity.get(),
         high_contrast: self.appearance.high_contrast.get(),
         reduce_motion: self.appearance.reduce_motion.get(),
       },
@@ -1254,6 +1267,7 @@ impl Draft {
     self.appearance.polarity.set(cfg.appearance.polarity);
     self.appearance.accent.set(cfg.appearance.accent.clone());
     self.appearance.blur.set(cfg.appearance.blur);
+    self.appearance.opacity.set(cfg.appearance.notch_opacity);
     self.appearance
       .use_wallpaper
       .set(cfg.appearance.wallpaper_mode == WallpaperMode::Extract);
@@ -1395,14 +1409,25 @@ impl Draft {
   }
 
   fn toggle_notch_output(&self, name: &str) {
-    let show = !self
-      .general
-      .notch_outputs
-      .get()
+    let outputs = self.general.notch_outputs.get();
+    let currently_on = outputs
       .get(name)
       .copied()
       .unwrap_or(true);
-    self.set_notch_output(name.to_owned(), show);
+    // Always allow turning a notch ON. Only block turning it OFF if it is the
+    // last enabled notch — at least one notch must stay active.
+    if !currently_on {
+      self.set_notch_output(name.to_owned(), true);
+      return;
+    }
+    let enabled_count = outputs
+      .values()
+      .filter(|v| **v)
+      .count();
+    if enabled_count <= 1 {
+      return;
+    }
+    self.set_notch_output(name.to_owned(), false);
   }
 
   fn set_hover_trigger(&self, trigger: String) {
@@ -2179,6 +2204,9 @@ fn notch_outputs_control(
         let label = name.clone();
         let lookup_text = name.clone();
         let lookup_style = name.clone();
+        let lookup_text_style = lookup_text.clone();
+        let lookup_text_cursor = lookup_text.clone();
+        let lookup_text_enabled = lookup_text.clone();
         let click_name = name.clone();
         let desc = {
           let mut d = info.description.clone();
@@ -2211,6 +2239,9 @@ fn notch_outputs_control(
               .get(&lookup_style)
               .copied()
               .unwrap_or(true);
+            let map = draft.general.notch_outputs.get();
+            let currently_on = map.get(&lookup_text_style).copied().unwrap_or(true);
+            let last = if !currently_on { false } else { map.values().filter(|v| **v).count() <= 1 };
             let palette = theme_signal.get().palette;
             Style::new()
               .width(64.0)
@@ -2221,9 +2252,20 @@ fn notch_outputs_control(
               .border(1.0, if on { palette.accent } else { palette.border })
               .color(if on { palette.accent_text } else { palette.text_muted })
               .font(type_body_small())
+              .opacity(if last { 0.45 } else { 1.0 })
           }),
         )
-        .cursor(CursorShape::Pointer)
+        .cursor(move || {
+          let map = draft.general.notch_outputs.get();
+          let currently_on = map.get(&lookup_text_cursor).copied().unwrap_or(true);
+          let last = if !currently_on { false } else { map.values().filter(|v| **v).count() <= 1 };
+          if last { CursorShape::Default } else { CursorShape::Pointer }
+        })
+        .enabled(move || {
+          let map = draft.general.notch_outputs.get();
+          let currently_on = map.get(&lookup_text_enabled).copied().unwrap_or(true);
+          if !currently_on { true } else { map.values().filter(|v| **v).count() > 1 }
+        })
         .on_click(move |_| draft.toggle_notch_output(&click_name));
         Row::new()
           .gap(8)
@@ -2337,6 +2379,34 @@ fn blur_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
     )
     .child(
       Text::new(move || format!("{:.0}%", draft.appearance.blur.get()))
+        .style(move || {
+          let palette = theme_signal.get().palette;
+          Style::new()
+            .width(56.0)
+            .color(palette.text_muted)
+            .font(type_body_small())
+        }),
+    )
+}
+
+fn opacity_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
+  let draft = draft.clone();
+  let persist = draft.clone();
+  Row::new()
+    .gap(8)
+    .align(Align::Center)
+    .child(
+      m3_slider(
+        theme_signal,
+        draft.appearance.opacity,
+        0.0,
+        1.0,
+        240.0,
+        move |value| persist.appearance.opacity.set(value),
+      ),
+    )
+    .child(
+      Text::new(move || format!("{:.0}%", draft.appearance.opacity.get() * 100.0))
         .style(move || {
           let palette = theme_signal.get().palette;
           Style::new()
@@ -2578,6 +2648,7 @@ fn category_rows(cat: &'static Category) -> Vec<RowItem> {
       rows.push(RowItem::Custom("appearance.tone"));
       rows.push(RowItem::Custom("appearance.polarity"));
       rows.push(RowItem::Custom("appearance.blur"));
+      rows.push(RowItem::Custom("appearance.notch_opacity"));
       rows.push(RowItem::Custom("appearance.blue_light"));
     }
     "modules" => rows.push(RowItem::Custom("modules.visible_tabs")),
@@ -2823,8 +2894,16 @@ fn custom_row(
     ),
     "appearance.blur" => row_shell(
       "Hub blur",
-      "Blur strength for the hub background.",
+      "Frosted-glass blur and fill for the rounded hub only.",
       Box::new(blur_control(&draft, theme_signal)),
+      row_w,
+      72.0,
+      theme_signal,
+    ),
+    "appearance.notch_opacity" => row_shell(
+      "Notch opacity",
+      "Make the notch and its contents more or less transparent.",
+      Box::new(opacity_control(&draft, theme_signal)),
       row_w,
       72.0,
       theme_signal,
@@ -3137,6 +3216,7 @@ pub fn settings_tab(cx: &crabshell_ui::Cx, globals: crate::globals::AppearanceGl
   let save_draft = draft.clone();
   cx.effect(move || {
     let _ = save_draft.appearance.blur.get();
+    let _ = save_draft.appearance.opacity.get();
     let _ = save_draft.general.auto_collapse_delay_ms.get();
     let _ = save_draft.keybinds.hover_delay_ms.get();
     save_draft.save();

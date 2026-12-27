@@ -84,14 +84,14 @@ pub fn peek(
 
 	let mpris = cx.mpris();
 	let players = mpris.players();
+	// Show the playing track, or the paused one if nothing is playing (so the
+	// user can hit play to resume). Only when there is no playing/paused
+	// player at all do we show the "Nothing playing" placeholder. This is the
+	// same selection the pill and home mini player use, so all three agree.
 	let active_player = cx.memo(move || {
-		players.with(|list| {
-			list.iter()
-				.find(|p| p.status == PlaybackStatus::Playing)
-				.cloned()
-				.or_else(|| list.first().cloned())
-		})
+		players.with(|list| crate::tabs::media::select_display_player(list))
 	});
+	let has_media = cx.memo(move || active_player.with(|p| p.is_some()));
 	let art_path = cx.memo(move || {
 		active_player.with(|p| {
 			p.as_ref().and_then(|p| {
@@ -106,22 +106,16 @@ pub fn peek(
 			})
 		})
 	});
-	let has_media = cx.memo(move || {
-		active_player.with(|p| {
-			p.as_ref()
-				.map_or(false, |p| p.status == PlaybackStatus::Playing || !p.title.is_empty())
-		})
-	});
 	let playing = cx.memo(move || {
 		active_player.with(|p| p.as_ref().map_or(false, |p| p.status == PlaybackStatus::Playing))
 	});
 	let track_title = cx.memo(move || {
-		active_player.with(|p| p.as_ref().map_or_else(|| "Nothing Playing".into(), |p| p.title.clone()))
+		active_player.with(|p| p.as_ref().map_or_else(|| "Nothing playing".into(), |p| p.title.clone()))
 	});
 	let track_artist = cx.memo(move || {
 		active_player.with(|p| {
 			p.as_ref()
-				.map_or_else(|| "WS 1 · Ready".into(), |p| {
+				.map_or_else(String::new, |p| {
 					if p.artists.is_empty() {
 						"Unknown Artist".into()
 					} else {
@@ -251,18 +245,20 @@ pub fn peek(
 								.padding_top(SPACE_SM as u32)
 								.grow(1.0),
 						)
-						.child(media_column(
-							cx,
-							theme,
-							has_media,
-							playing,
-							track_title,
-							track_artist,
-							art_path,
-							play_pause,
-							previous,
-							next,
-						))
+						.child(
+							media_column(
+								cx,
+								theme,
+								has_media,
+								playing,
+								track_title,
+								track_artist,
+								art_path,
+								play_pause,
+								previous,
+								next,
+							),
+						)
 						.child(calendar_column(today_reminders, theme)),
 				)
 				.child(

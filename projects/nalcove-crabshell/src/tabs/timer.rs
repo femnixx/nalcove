@@ -624,8 +624,8 @@ pub fn timer_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
 
 	// ---- Left column: circular progress ring ----
 
-	let ring_size = 200.0;
-	let ring_stroke = 8.0;
+	let ring_size = 168.0;
+	let ring_stroke = 6.0;
 	let ring_radius = (ring_size - ring_stroke) / 2.0;
 
 	let ring = Canvas::new(move |pen| {
@@ -656,7 +656,7 @@ pub fn timer_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
 			format_clock(remaining.get())
 		}
 	})
-	.style(Style::new().color(theme.get().palette.text).font(text_bold(28.0)));
+	.style(Style::new().color(theme.get().palette.text).font(text_display(28.0)));
 	let sub_text = Text::new(move || format!("{} · {}", mode.get(), if running.get() { "running" } else { "paused" }))
 		.style(Style::new().color(theme.get().palette.text_muted).font(type_body_small()));
 
@@ -795,6 +795,7 @@ pub fn timer_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
 	let left = Column::new()
 		.align(Align::Center)
 		.justify(Justify::SpaceBetween)
+		.gap(6)
 		.style(Style::new().width(LEFT_W).height(TAB_CONTENT_H))
 		.child(mode_row)
 		.child(ring_stack)
@@ -828,15 +829,15 @@ pub fn timer_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
 			move |_cx, item| {
 				Column::new()
 					.align(Align::Center)
-					.gap(8)
+					.gap(6)
 					.child(
 						Column::new()
 							.justify(Justify::End)
-							.style(Style::new().width(chart_col_w).height(76.0).radius(RADIUS_SM).background(theme.get().surface_container_highest()))
+							.style(Style::new().width(chart_col_w).height(64.0).radius(RADIUS_SM).background(theme.get().surface_container_highest()))
 					.child(
 						Column::new().style(move || {
 							let mins = item.with(|d| d.3);
-							let fill_h = ((mins as f32 / GOAL_MINUTES as f32) * 76.0).clamp(0.0, 76.0);
+							let fill_h = ((mins as f32 / GOAL_MINUTES as f32) * 64.0).clamp(0.0, 64.0);
 							Style::new()
 								.width(chart_col_w)
 								.height(fill_h)

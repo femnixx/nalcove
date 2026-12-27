@@ -8,7 +8,7 @@ use crabshell::prelude::*;
 use crate::theme::*;
 use crate::ui::*;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 
@@ -60,13 +60,13 @@ fn clip_img_dir() -> PathBuf {
 	dir
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 enum PersistentContent {
 	Text(String),
 	Image { path: String, file_name: String },
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct PersistentEntry {
 	id: u64,
 	content: PersistentContent,
@@ -77,7 +77,11 @@ fn save_entries(entries: &[crabshell::ClipboardEntry]) {
 	let dir = clip_dir();
 	let img_dir = clip_img_dir();
 	let mut persisted: Vec<PersistentEntry> = Vec::new();
-	for entry in entries.iter().rev().take(MAX_PERSISTED) {
+	let mut ordered: Vec<&crabshell::ClipboardEntry> = entries.iter().collect();
+	while ordered.len() > MAX_PERSISTED {
+		ordered.pop();
+	}
+	for entry in ordered {
 		let content = match &entry.content {
 			ClipboardContent::Text(text) => PersistentContent::Text(text.clone()),
 			ClipboardContent::Image(path) => {
@@ -120,6 +124,73 @@ fn load_entries() -> Vec<PersistentEntry> {
 	serde_json::from_str(&data).unwrap_or_default()
 }
 
+fn now_timestamp() -> u64 {
+	std::time::SystemTime::now()
+		.duration_since(std::time::UNIX_EPOCH)
+		.map(|d| d.as_secs())
+		.unwrap_or(0)
+}
+
+fn persistent_content(entry: &crabshell::ClipboardEntry) -> Option<PersistentContent> {
+	match &entry.content {
+		ClipboardContent::Text(text) => Some(PersistentContent::Text(text.clone())),
+		ClipboardContent::Image(path) => {
+			let file_name = path
+				.file_name()
+				.map(|n| n.to_string_lossy().to_string())
+				.unwrap_or_else(|| format!("{}.png", entry.id));
+			let dest = clip_img_dir().join(&file_name);
+			if let Ok(bytes) = fs::read(path) {
+				let _ = fs::write(&dest, &bytes);
+			}
+			Some(PersistentContent::Image {
+				path: dest.to_string_lossy().to_string(),
+				file_name,
+			})
+		}
+		_ => None,
+	}
+}
+
+fn cap_history(entries: &mut Vec<PersistentEntry>) {
+	while entries.len() > MAX_PERSISTED {
+		entries.pop();
+	}
+}
+
+fn merge_persistent(
+	live: &[crabshell::ClipboardEntry],
+	restored: &[PersistentEntry],
+) -> Vec<PersistentEntry> {
+	let mut merged: Vec<PersistentEntry> = Vec::new();
+	let mut seen: HashSet<u64> = HashSet::new();
+	let mut restored_only: Vec<PersistentEntry> = Vec::new();
+	for entry in live.iter().rev() {
+		if !seen.insert(entry.id) {
+			continue;
+		}
+		if let Some(existing) = restored.iter().find(|r| r.id == entry.id) {
+			merged.insert(0, existing.clone());
+		} else if let Some(content) = persistent_content(entry) {
+			merged.insert(0, PersistentEntry {
+				id: entry.id,
+				content,
+				timestamp: now_timestamp(),
+			});
+		}
+	}
+	for entry in restored {
+		if !seen.contains(&entry.id) {
+			seen.insert(entry.id);
+			restored_only.push(entry.clone());
+		}
+	}
+	restored_only.sort_by(|a, b| b.id.cmp(&a.id));
+	merged.extend(restored_only);
+	cap_history(&mut merged);
+	merged
+}
+
 #[derive(Clone, PartialEq)]
 struct Clip {
 	id: u64,
@@ -147,53 +218,13 @@ pub fn clipboard_tab(
 		save_entries(&entries);
 	});
 
-	// Seed persistent history with live entries that aren't already restored.
 	let clipboard_for_seed = clipboard.clone();
 	cx.effect(move || {
 		let live = clipboard_for_seed.history().get();
-		let mut restored = persistent_history.get();
-		let live_ids: HashMap<u64, bool> = live.iter().map(|e| (e.id, true)).collect();
-		let new_entries: Vec<PersistentEntry> = live
-			.iter()
-			.filter(|e| !live_ids.contains_key(&e.id) || !restored.iter().any(|r| r.id == e.id))
-			.filter_map(|e| {
-				if restored.iter().any(|r| r.id == e.id) {
-					return None;
-				}
-				let content = match &e.content {
-					ClipboardContent::Text(text) => PersistentContent::Text(text.clone()),
-					ClipboardContent::Image(path) => {
-						let file_name = path
-							.file_name()
-							.map(|n| n.to_string_lossy().to_string())
-							.unwrap_or_else(|| format!("{}.png", e.id));
-						let dest = clip_img_dir().join(&file_name);
-						if let Ok(bytes) = fs::read(path) {
-							let _ = fs::write(&dest, &bytes);
-						}
-						PersistentContent::Image {
-							path: dest.to_string_lossy().to_string(),
-							file_name,
-						}
-					}
-					_ => return None,
-				};
-				let timestamp = std::time::SystemTime::now()
-					.duration_since(std::time::UNIX_EPOCH)
-					.map(|d| d.as_secs())
-					.unwrap_or(0);
-				Some(PersistentEntry {
-					id: e.id,
-					content,
-					timestamp,
-				})
-			})
-			.collect();
-		if !new_entries.is_empty() {
-			restored.extend(new_entries);
-			restored.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
-			restored.truncate(MAX_PERSISTED);
-			persistent_history.set(restored);
+		let restored = persistent_history.get_untracked();
+		let merged = merge_persistent(&live, &restored);
+		if merged != restored {
+			persistent_history.set(merged);
 		}
 	});
 
@@ -202,7 +233,7 @@ pub fn clipboard_tab(
 		let s = search.get();
 		let ocr = ocr_texts.get();
 		let mut result: Vec<Clip> = Vec::new();
-		for entry in entries.iter().rev() {
+		for entry in entries.iter() {
 			let ocr_text = ocr
 				.get(&entry.id)
 				.map(|text| cap_words(text, MAX_WORDS))
@@ -237,7 +268,7 @@ pub fn clipboard_tab(
 		}
 		// Append restored entries that aren't already in the live history.
 		let live_ids: HashMap<u64, bool> = entries.iter().map(|e| (e.id, true)).collect();
-		for pe in persistent_history.get().iter().rev() {
+		for pe in persistent_history.get().iter() {
 			if live_ids.contains_key(&pe.id) {
 				continue;
 			}

@@ -14,6 +14,48 @@ fn fmt_sec(secs: f32) -> String {
 	format!("{:02}:{:02}", secs / 60, secs % 60)
 }
 
+/// Pick the audio source to surface: among players that are currently playing,
+/// the one with the longest track (the dominant source), so a short notification
+/// click or browser tab doesn't shadow the music. Returns `None` when nothing is
+/// playing, letting callers show an idle placeholder instead of a stale source.
+/// Ties keep the first player encountered.
+pub fn select_player(players: &[Player]) -> Option<Player> {
+	select_where(players, |p| p.status == PlaybackStatus::Playing)
+}
+
+/// As [`select_player`] but for paused players, so a paused track still shows
+/// (with a play button to resume) instead of being mistaken for idle. Returns
+/// `None` when nothing is paused either.
+pub fn select_paused_player(players: &[Player]) -> Option<Player> {
+	select_where(players, |p| p.status == PlaybackStatus::Paused)
+}
+
+/// The track compact media widgets should surface: the longest playing track,
+/// or the longest paused one if nothing is playing (so the user can hit play to
+/// resume). Returns `None` only when there is no playing/paused player at all,
+/// in which case callers show an idle placeholder. This keeps the pill, peek
+/// Nook, and home mini player in agreement about what "the" track is.
+pub fn select_display_player(players: &[Player]) -> Option<Player> {
+	select_player(players).or_else(|| select_paused_player(players))
+}
+
+fn select_where(players: &[Player], is_active: impl Fn(&Player) -> bool) -> Option<Player> {
+	let mut best: Option<&Player> = None;
+	for p in players.iter().filter(|p| is_active(p)) {
+		match best {
+			None => best = Some(p),
+			Some(b) => {
+				// `None` length (live stream) ranks as zero, so a concrete
+				// track wins; ties keep the earlier player.
+				if p.length.unwrap_or_default() > b.length.unwrap_or_default() {
+					best = Some(p);
+				}
+			}
+		}
+	}
+	best.map(|p| (*p).clone())
+}
+
 /// Fetch lyrics for a track from the lrclib API (a free, open lyrics backend).
 fn fetch_lyrics(title: &str, artist: &str) -> String {
 	let output = std::process::Command::new("curl")

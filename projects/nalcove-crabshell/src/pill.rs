@@ -1,8 +1,6 @@
 //! The collapsed pill (state 0): audio thumbnail, title, and visualizer
 //! while playing; date/time when idle.
 
-use std::time::Duration;
-
 use crabshell::prelude::*;
 use crate::icons::Icon;
 use crate::theme::*;
@@ -11,24 +9,13 @@ use crate::theme::*;
 /// so the artwork can't be laid out at a different aspect.
 const THUMB: f32 = 32.0;
 
-/// After this many milliseconds without playback, the pill falls back to the
-/// date/time view.
-const IDLE_MS: u64 = 5_000;
-
 pub fn pill(cx: &Cx, theme: Memo<Theme>) -> Stack {
 	let mpris = cx.mpris();
 	let players = mpris.players();
-	let active_player = cx.memo(move || {
-		players.with(|list| {
-			list.iter()
-				.find(|p| p.status == PlaybackStatus::Playing)
-				.or_else(|| list.first())
-				.cloned()
-		})
-	});
+	let active_player = cx.memo(move || players.with(|list| crate::tabs::media::select_display_player(list)));
 	let title = cx.memo(move || {
 		active_player.with(|p| {
-			p.as_ref().map_or_else(|| "Nothing Playing".to_string(), |p| p.title.clone())
+			p.as_ref().map_or_else(|| "Nothing playing".to_string(), |p| p.title.clone())
 		})
 	});
 	let art_path = cx.memo(move || {
@@ -46,6 +33,9 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>) -> Stack {
 	let playing = cx.memo(move || {
 		active_player.with(|p| p.as_ref().is_some_and(|p| p.status == PlaybackStatus::Playing))
 	});
+	// Show the track (playing or paused) so the pill agrees with the peek Nook
+	// and home mini player; only a fully idle state falls back to the clock.
+	let has_media = cx.memo(move || active_player.with(|p| p.is_some()));
 	// Ticks a signal every frame while playing, so the bars below re-run
 	// their styles. A plain clock read here is not reactive and would freeze.
 	let time = cx.frames(move || playing.get());
@@ -65,22 +55,10 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>) -> Stack {
 		})
 	};
 
-	// Idle behavior: keep the media view while playing; after IDLE_MS without
-	// playback, fall back to the date/time view.
-	let show_media = cx.signal(playing.get());
-	let idle = cx
-		.after(Duration::from_millis(IDLE_MS), move || {
-			show_media.set(false);
-		})
-		.stopped();
-	cx.effect(move || {
-		if playing.get() {
-			idle.stop();
-			show_media.set(true);
-		} else {
-			idle.restart();
-		}
-	});
+	// Idle behavior: show the track (playing or paused) so the pill agrees with
+	// the peek Nook and home mini player; only a fully idle state falls back
+	// to the date/time view.
+	let show_media = has_media;
 
 	// Clock (date/time) view for the idle state.
 	let clock = cx.clock(Precision::Minute);

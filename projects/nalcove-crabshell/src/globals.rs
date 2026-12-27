@@ -52,6 +52,8 @@ pub struct AppearanceSignals {
     pub polarity: Signal<Polarity>,
     pub accent: Signal<Option<String>>,
     pub blur: Signal<f32>,
+    /// Notch/window opacity (0.0 = fully transparent, 1.0 = opaque).
+    pub opacity: Signal<f32>,
     pub high_contrast: Signal<bool>,
     pub reduce_motion: Signal<bool>,
     pub use_wallpaper: Signal<bool>,
@@ -89,6 +91,7 @@ impl AppearanceGlobals {
         polarity: Polarity,
         accent: Option<&str>,
         blur: f32,
+        notch_opacity: f32,
         high_contrast: bool,
         reduce_motion: bool,
     ) -> Self {
@@ -106,6 +109,7 @@ impl AppearanceGlobals {
             polarity: cx.signal(polarity),
             accent: cx.signal(accent.map(|s| s.to_owned())),
             blur: cx.signal(blur),
+            opacity: cx.signal(notch_opacity),
             high_contrast: cx.signal(high_contrast),
             reduce_motion: cx.signal(reduce_motion),
             use_wallpaper: cx.signal(wallpaper_mode == WallpaperMode::Extract),

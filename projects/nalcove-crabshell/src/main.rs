@@ -104,6 +104,7 @@ fn main() {
 			appearance.polarity,
 			appearance.accent.as_deref(),
 			appearance.blur,
+			appearance.notch_opacity,
 			appearance.high_contrast,
 			appearance.reduce_motion,
 		);
