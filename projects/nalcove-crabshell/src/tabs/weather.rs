@@ -6,6 +6,7 @@
 
 use crabshell::prelude::*;
 use crate::theme::*;
+use crate::ui::m3_card;
 use serde::Deserialize;
 use std::sync::{Arc, Mutex};
 
@@ -378,30 +379,30 @@ fn spawn_job(
 	});
 }
 
-fn metric_row(icon_glyph: &'static str, label: &'static str, value: Signal<String>) -> Row {
+fn metric_row(icon_glyph: &'static str, label: &'static str, value: Signal<String>, theme: Signal<Theme>) -> Row {
 	Row::new()
 		.gap(7)
 		.align(Align::Center)
 		.style(Style::new().height(22.0))
-		.child(Text::new(icon_glyph).style(Style::new().font(icon(10.0)).color(ACCENT)))
+		.child(Text::new(icon_glyph).style(Style::new().font(icon(10.0)).color(theme.get().palette.accent)))
 		.child(
 			Text::new(label)
 				.elide(Elide::End)
-				.style(Style::new().font(type_body_small()).color(TEXT_MUTED).grow(1.0)),
+				.style(Style::new().font(type_body_small()).color(theme.get().palette.text_muted).grow(1.0)),
 		)
 		.child(
 			Text::new(move || value.get())
-				.style(Style::new().font(text_bold(11.0)).color(TEXT)),
+				.style(Style::new().font(text_bold(11.0)).color(theme.get().palette.text)),
 		)
 }
 
-fn segment_button(label: &'static str, target: &'static str, mode: Signal<String>) -> Button {
+fn segment_button(label: &'static str, target: &'static str, mode: Signal<String>, theme: Signal<Theme>) -> Button {
 	let mode_text = mode.clone();
 	let mode_style = mode.clone();
 	Button::new(Text::new(label).style(move || {
 		let active = mode_text.get() == target;
 		Style::new()
-			.color(if active { Color::hex("#111114") } else { TEXT_MUTED })
+			.color(if active { theme.get().on_accent() } else { theme.get().palette.text_muted })
 			.font(if active { text_bold(11.0) } else { text(11.0) })
 	}))
 	.style(move || {
@@ -410,14 +411,14 @@ fn segment_button(label: &'static str, target: &'static str, mode: Signal<String
 			.height(28.0)
 			.grow(1.0)
 			.radius(RADIUS_SM)
-			.background(if active { Color::hex("#E7E7EC") } else { Color::rgba(0, 0, 0, 0) })
-			.border(1.0, if active { Color::hex("#F2F2F5") } else { Color::rgba(0, 0, 0, 0) })
+			.background(if active { theme.get().palette.accent } else { Color::rgba(0, 0, 0, 0) })
+			.border(1.0, if active { theme.get().palette.accent } else { Color::rgba(0, 0, 0, 0) }).color(theme.get().palette.text)
 	})
 	.cursor(CursorShape::Pointer)
 	.on_click(move |_| mode.set(target.to_string()))
 }
 
-fn daily_row(day: Memo<Day>) -> Row {
+fn daily_row(day: Memo<Day>, theme: Signal<Theme>) -> Row {
 	let label = {
 		let day = day.clone();
 		move || day.get().label.clone()
@@ -445,29 +446,29 @@ fn daily_row(day: Memo<Day>) -> Row {
 			Style::new()
 				.height(34.0)
 				.padding(0, 10)
-				.background(Color::hex("#131318"))
-				.border(1.0, Color::hex("#1F1F27"))
+				.background(theme.get().palette.surface_alt)
+				.border(1.0, theme.get().palette.border)
 				.radius(9.0),
 		)
-		.child(Text::new(label).elide(Elide::End).style(Style::new().font(text_bold(11.0)).color(TEXT).width(56.0)))
+		.child(Text::new(label).elide(Elide::End).style(Style::new().font(text_bold(11.0)).color(theme.get().palette.text).width(56.0)))
 		.child(
 			Row::new()
 				.gap(6)
 				.align(Align::Center)
 				.style(Style::new().grow(1.0))
-				.child(Text::new(glyph).style(Style::new().font(icon(12.0)).color(ACCENT)))
-				.child(Text::new(condition).elide(Elide::End).style(Style::new().font(type_label_small()).color(TEXT_MUTED))),
+				.child(Text::new(glyph).style(Style::new().font(icon(12.0)).color(theme.get().palette.accent)))
+				.child(Text::new(condition).elide(Elide::End).style(Style::new().font(type_label_small()).color(theme.get().palette.text_muted))),
 		)
 		.child(
 			Row::new()
 				.gap(6)
 				.align(Align::Center)
-				.child(Text::new(min).style(Style::new().font(type_label_small()).color(TEXT_DIM)))
-				.child(Text::new(max).style(Style::new().font(text_bold(11.0)).color(TEXT))),
+				.child(Text::new(min).style(Style::new().font(type_label_small()).color(theme.get().palette.text_muted)))
+				.child(Text::new(max).style(Style::new().font(text_bold(11.0)).color(theme.get().palette.text))),
 		)
 }
 
-fn hourly_row(hour: Memo<Hour>) -> Row {
+fn hourly_row(hour: Memo<Hour>, theme: Signal<Theme>) -> Row {
 	let time = {
 		let hour = hour.clone();
 		move || hour.get().time.clone()
@@ -497,23 +498,23 @@ fn hourly_row(hour: Memo<Hour>) -> Row {
 			Style::new()
 				.height(30.0)
 				.padding(0, 10)
-				.background(Color::hex("#131318"))
-				.border(1.0, Color::hex("#1F1F27"))
+				.background(theme.get().palette.surface_alt)
+				.border(1.0, theme.get().palette.border)
 				.radius(9.0),
 		)
-		.child(Text::new(time).elide(Elide::End).style(Style::new().font(text_bold(11.0)).color(TEXT).width(56.0)))
+		.child(Text::new(time).elide(Elide::End).style(Style::new().font(text_bold(11.0)).color(theme.get().palette.text).width(56.0)))
 		.child(
 			Row::new()
 				.gap(6)
 				.align(Align::Center)
 				.style(Style::new().grow(1.0))
-				.child(Text::new(glyph).style(Style::new().font(icon(12.0)).color(ACCENT)))
-				.child(Text::new(condition).elide(Elide::End).style(Style::new().font(type_label_small()).color(TEXT_MUTED))),
+				.child(Text::new(glyph).style(Style::new().font(icon(12.0)).color(theme.get().palette.accent)))
+				.child(Text::new(condition).elide(Elide::End).style(Style::new().font(type_label_small()).color(theme.get().palette.text_muted))),
 		)
-		.child(Text::new(temp).style(Style::new().font(text_bold(11.0)).color(TEXT)))
+		.child(Text::new(temp).style(Style::new().font(text_bold(11.0)).color(theme.get().palette.text)))
 }
 
-pub fn weather_tab(cx: &Cx) -> Column {
+pub fn weather_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 	let location = cx.signal(String::new());
 	let lat = cx.signal(0.0f64);
 	let lon = cx.signal(0.0f64);
@@ -679,15 +680,7 @@ pub fn weather_tab(cx: &Cx) -> Column {
 	let subtitle_loc = has_location.clone();
 	let refresh_loc = has_location.clone();
 
-	let hero_card = Column::new()
-		.style(
-			Style::new()
-				.background(CARD_BG)
-				.border(1.0, CARD_BORDER)
-				.radius(RADIUS_LG),
-		)
-		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
-		.gap(10)
+	let hero_card = m3_card(theme).gap(10)
 		.child(
 			Row::new()
 				.justify(Justify::SpaceBetween)
@@ -705,8 +698,8 @@ pub fn weather_tab(cx: &Cx) -> Column {
 										.width(44.0)
 										.height(44.0)
 										.radius(RADIUS_MD)
-										.background(CARD_LIFT)
-										.border(1.0, CARD_BORDER),
+										.background(theme.get().palette.surface_alt)
+										.border(1.0, theme.get().palette.border),
 								)
 								.child(Text::new(move || {
 									if badge_loc.get() {
@@ -715,7 +708,7 @@ pub fn weather_tab(cx: &Cx) -> Column {
 										"\u{f3c5}".to_string()
 									}
 								})
-								.style(Style::new().font(icon(20.0)).color(ACCENT))),
+								.style(Style::new().font(icon(20.0)).color(theme.get().palette.accent))),
 						)
 						.child(
 							Column::new()
@@ -733,11 +726,11 @@ pub fn weather_tab(cx: &Cx) -> Column {
 													"No location set".to_string()
 												}
 											})
-											.style(Style::new().font(type_headline_small()).color(TEXT)),
+											.style(Style::new().font(type_headline_small()).color(theme.get().palette.text)),
 										)
 										.child(
 											Text::new(move || condition.get())
-												.style(Style::new().font(type_body_medium()).color(ACCENT))
+												.style(Style::new().font(type_body_medium()).color(theme.get().palette.accent))
 												.visible(move || condition_loc.get()),
 										),
 								)
@@ -750,19 +743,19 @@ pub fn weather_tab(cx: &Cx) -> Column {
 										}
 									})
 									.elide(Elide::End)
-									.style(Style::new().font(type_body_small()).color(TEXT_MUTED)),
+									.style(Style::new().font(type_body_small()).color(theme.get().palette.text_muted)),
 								),
 						),
 				)
 				.child(
-					Button::new(Text::glyph("\u{f021}").style(Style::new().font(icon(11.0)).color(ACCENT)))
+					Button::new(Text::glyph("\u{f021}").style(Style::new().font(icon(11.0)).color(theme.get().palette.accent)))
 						.style(
 							Style::new()
 								.width(28.0)
 								.height(28.0)
 								.radius(RADIUS_SM)
-								.background(SURFACE_LITE)
-								.border(1.0, CARD_BORDER),
+								.background(theme.get().palette.surface_alt)
+								.border(1.0, theme.get().palette.border).color(theme.get().palette.text),
 						)
 						.cursor(CursorShape::Pointer)
 						.visible(move || refresh_loc.get())
@@ -783,9 +776,9 @@ pub fn weather_tab(cx: &Cx) -> Column {
 								.height(34.0)
 								.padding(0, 12)
 								.radius(RADIUS_SM)
-								.background(INPUT_BG)
-								.border(1.0, INPUT_BORDER)
-								.color(TEXT)
+								.background(theme.get().palette.surface_alt)
+								.border(1.0, theme.get().palette.border)
+								.color(theme.get().palette.text)
 								.font(type_body_small()),
 						)
 						.on_accept(move |_cx, text| {
@@ -801,31 +794,23 @@ pub fn weather_tab(cx: &Cx) -> Column {
 						Row::new()
 							.gap(5)
 							.align(Align::Center)
-							.child(Text::glyph("\u{f124}").style(Style::new().font(icon(10.0)).color(ACCENT)))
-							.child(Text::new("Auto").style(Style::new().font(text_bold(11.0)).color(TEXT))),
+							.child(Text::glyph("\u{f124}").style(Style::new().font(icon(10.0)).color(theme.get().palette.accent)))
+							.child(Text::new("Auto").style(Style::new().font(text_bold(11.0)).color(theme.get().palette.text))),
 					)
 					.style(
 						Style::new()
 							.height(34.0)
 							.padding(0, 14)
 							.radius(RADIUS_SM)
-							.background(CHIP_ACTIVE_BG)
-							.border(1.0, ACCENT),
+							.background(theme.get().palette.surface_alt)
+							.border(1.0, theme.get().palette.accent).color(theme.get().palette.text),
 					)
 					.cursor(CursorShape::Pointer)
 					.on_click(move |_| start_auto()),
 				),
 		);
 
-	let metrics_card = Column::new()
-		.style(
-			Style::new()
-				.grow(1.0)
-				.background(CARD_BG)
-				.border(1.0, CARD_BORDER)
-				.radius(RADIUS_LG),
-		)
-		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
+	let metrics_card = m3_card(theme).style(Style::new().grow(1.0))
 		.child(
 			Row::new()
 				.gap(24)
@@ -835,20 +820,20 @@ pub fn weather_tab(cx: &Cx) -> Column {
 					Column::new()
 						.style(Style::new().grow(1.0))
 						.justify(Justify::SpaceBetween)
-						.child(metric_row("\u{f2c9}", "Feels Like", feels_like.clone()))
-						.child(metric_row("\u{f2c7}", "Temperature Max", temp_max.clone()))
-						.child(metric_row("\u{f185}", "Sunrise", sunrise.clone()))
-						.child(metric_row("\u{f07d}", "Elevation", elevation.clone()))
-						.child(metric_row("\u{f017}", "Timezone", timezone.clone())),
+						.child(metric_row("\u{f2c9}", "Feels Like", feels_like.clone(), theme))
+						.child(metric_row("\u{f2c7}", "Temperature Max", temp_max.clone(), theme))
+						.child(metric_row("\u{f185}", "Sunrise", sunrise.clone(), theme))
+						.child(metric_row("\u{f07d}", "Elevation", elevation.clone(), theme))
+						.child(metric_row("\u{f017}", "Timezone", timezone.clone(), theme)),
 				)
 				.child(
 					Column::new()
 						.style(Style::new().grow(1.0))
 						.justify(Justify::SpaceBetween)
-						.child(metric_row("\u{f2cb}", "Temperature Min", temp_min.clone()))
-						.child(metric_row("\u{f0e4}", "Wind", wind.clone()))
-						.child(metric_row("\u{f186}", "Sunset", sunset.clone()))
-						.child(metric_row("\u{f185}", "UV Index", uv.clone())),
+						.child(metric_row("\u{f2cb}", "Temperature Min", temp_min.clone(), theme))
+						.child(metric_row("\u{f0e4}", "Wind", wind.clone(), theme))
+						.child(metric_row("\u{f186}", "Sunset", sunset.clone(), theme))
+						.child(metric_row("\u{f185}", "UV Index", uv.clone(), theme)),
 				),
 		);
 
@@ -867,11 +852,11 @@ pub fn weather_tab(cx: &Cx) -> Column {
 				.width(283.0)
 				.height(34.0)
 				.radius(RADIUS_MD)
-				.background(CARD_LIFT)
-				.border(1.0, CARD_BORDER),
+				.background(theme.get().palette.surface_alt)
+				.border(1.0, theme.get().palette.border),
 		)
-		.child(segment_button("Daily", "Daily", forecast_mode.clone()))
-		.child(segment_button("Hourly", "Hourly", forecast_mode.clone()));
+		.child(segment_button("Daily", "Daily", forecast_mode.clone(), theme))
+		.child(segment_button("Hourly", "Hourly", forecast_mode.clone(), theme));
 
 	let daily_empty = daily.clone();
 	let hourly_empty = hourly.clone();
@@ -889,9 +874,9 @@ pub fn weather_tab(cx: &Cx) -> Column {
 		.justify(Justify::Center)
 		.align(Align::Center)
 		.gap(6)
-		.child(Text::new("\u{f0c2}").style(Style::new().font(icon(24.0)).color(TEXT_DIM)))
-		.child(Text::new("No forecast yet").style(Style::new().font(type_body_medium()).color(TEXT_MUTED)))
-		.child(Text::new("Search a city or use Auto").style(Style::new().font(type_body_small()).color(TEXT_DIM)))
+		.child(Text::new("\u{f0c2}").style(Style::new().font(icon(24.0)).color(theme.get().palette.text_muted)))
+		.child(Text::new("No forecast yet").style(Style::new().font(type_body_medium()).color(theme.get().palette.text_muted)))
+		.child(Text::new("Search a city or use Auto").style(Style::new().font(type_body_small()).color(theme.get().palette.text_muted)))
 		.visible(move || {
 			!has_location.get()
 				|| (!loading.get() && daily_empty.get().is_empty() && hourly_empty.get().is_empty())
@@ -901,7 +886,7 @@ pub fn weather_tab(cx: &Cx) -> Column {
 		.style(Style::new().width(283.0).grow(1.0))
 		.justify(Justify::Center)
 		.align(Align::Center)
-		.child(Text::new("Loading forecast...").style(Style::new().font(type_body_small()).color(TEXT_MUTED)))
+		.child(Text::new("Loading forecast...").style(Style::new().font(type_body_small()).color(theme.get().palette.text_muted)))
 		.visible(move || {
 			loading_loc.get() && loading_loading.get() && loading_daily.get().is_empty() && loading_hourly.get().is_empty()
 		});
@@ -912,7 +897,7 @@ pub fn weather_tab(cx: &Cx) -> Column {
 		.children_keyed(
 			move || daily.get(),
 			|d| d.date.clone(),
-			move |_cx, day| daily_row(day),
+			move |_cx, day| daily_row(day, theme),
 		);
 
 	let hourly_list = Column::new()
@@ -921,7 +906,7 @@ pub fn weather_tab(cx: &Cx) -> Column {
 		.children_keyed(
 			move || hourly.get(),
 			|h| h.time.clone(),
-			move |_cx, hour| hourly_row(hour),
+			move |_cx, hour| hourly_row(hour, theme),
 		);
 
 	let forecast_area = Column::new()
@@ -945,8 +930,8 @@ pub fn weather_tab(cx: &Cx) -> Column {
 			Style::new()
 				.width(315.0)
 				.height(TAB_CONTENT_H)
-				.background(CARD_BG)
-				.border(1.0, CARD_BORDER)
+				.background(theme.get().palette.surface_alt)
+				.border(1.0, theme.get().palette.border)
 				.radius(RADIUS_LG),
 		)
 		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
@@ -964,7 +949,8 @@ pub fn weather_tab(cx: &Cx) -> Column {
 				.padding_top(TAB_MARGIN_TOP as u32)
 				.padding_bottom(TAB_MARGIN_BOTTOM as u32)
 				.padding_left(TAB_MARGIN_X as u32)
-				.padding_right(TAB_MARGIN_X as u32),
+				.padding_right(TAB_MARGIN_X as u32)
+				.color(theme.get().palette.text),
 		)
 		.child(
 			Row::new()

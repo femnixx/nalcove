@@ -63,6 +63,7 @@ pub fn peek(
 	cx: &Cx,
 	pinned: Signal<bool>,
 	expand: impl Fn(&Cx) + 'static + Clone,
+	theme: Signal<Theme>,
 ) -> Stack {
 	let clock = cx.clock(Precision::Minute);
 	let peek_mode = cx.signal("Nook".to_string());
@@ -228,11 +229,11 @@ pub fn peek(
 								.width(PEEK_W - 20.0)
 								.height(26.0),
 						)
-						.child(mode_pill(cx, "Nook", "\u{f015}", peek_mode.clone(), None))
-						.child(mode_pill(cx, "Tray", "\u{f07c}", peek_mode.clone(), Some(tray_refresh.clone())))
+						.child(mode_pill(cx, theme, "Nook", "\u{f015}", peek_mode.clone(), None))
+						.child(mode_pill(cx, theme, "Tray", "\u{f07c}", peek_mode.clone(), Some(tray_refresh.clone())))
 						.child(Spacer::new().style(Style::new().grow(1.0)))
-						.child(pin_button(cx, pinned, toggle_pin))
-						.child(expand_button(cx, expand)),
+						.child(pin_button(cx, theme, pinned, toggle_pin))
+						.child(expand_button(cx, theme, expand)),
 				)
 				.child(
 					// Nook body: media + calendar side by side
@@ -250,6 +251,7 @@ pub fn peek(
 						)
 						.child(media_column(
 							cx,
+							theme,
 							has_media,
 							playing,
 							track_title,
@@ -259,11 +261,11 @@ pub fn peek(
 							previous,
 							next,
 						))
-						.child(calendar_column(today_reminders)),
+						.child(calendar_column(today_reminders, theme)),
 				)
 				.child(
 					// Tray body: full-width drop-zone card
-					tray_column(cx, tray_refresh, active_path, tray_index).visible(move || peek_mode.get() == "Tray"),
+					tray_column(cx, theme, tray_refresh, active_path, tray_index).visible(move || peek_mode.get() == "Tray"),
 				),
 		)
 }
@@ -271,6 +273,7 @@ pub fn peek(
 /// One Nook / Tray mode chip.
 fn mode_pill(
 	_cx: &Cx,
+	theme: Signal<Theme>,
 	label: &'static str,
 	glyph: &'static str,
 	mode: Signal<String>,
@@ -284,17 +287,26 @@ fn mode_pill(
 			.align(Align::Center)
 			.justify(Justify::Center)
 			.style(Style::new().height(24.0))
-			.child(Text::glyph(glyph).style(Style::new().font(icon(10.0)).color(TEXT)))
-			.child(Text::new(label).style(move || text_style(active()))),
+			.child(
+				Text::glyph(glyph).style(move || {
+					let t = theme.get();
+					Style::new().font(icon(10.0)).color(t.palette.text)
+				}),
+			)
+			.child(Text::new(label).style(move || {
+				let t = theme.get();
+				text_style(&t, active())
+			})),
 	)
 	.style(move || {
+		let t = theme.get();
 		let on = active();
 		Style::new()
 			.width(72.0)
 			.height(24.0)
 			.radius(RADIUS_MD)
-			.background(if on { ACCENT } else { SURFACE_LITE })
-			.color(if on { Color::hex("#050505") } else { TEXT_MUTED })
+			.background(if on { t.palette.accent } else { t.palette.surface_alt })
+			.color(if on { t.on_accent() } else { t.palette.text_muted })
 			.font(type_body_small().weight(if on { 700 } else { 400 }))
 	})
 	.cursor(CursorShape::Pointer)
@@ -306,30 +318,42 @@ fn mode_pill(
 	})
 }
 
-fn text_style(active: bool) -> Style {
+fn text_style(theme: &Theme, active: bool) -> Style {
 	if active {
-		Style::new().color(TEXT).font(type_title_small())
+		Style::new().color(theme.palette.text).font(type_title_small())
 	} else {
-		Style::new().color(TEXT_MUTED).font(type_body_small())
+		Style::new().color(theme.palette.text_muted).font(type_body_small())
 	}
 }
 
 /// Pin / lock button: keeps the peek open (suppresses hover-leave collapse).
 /// Highlights when pinned. Strictly a notch-pin — no Wayland session lock.
-fn pin_button(_cx: &Cx, pinned: Signal<bool>, toggle_pin: impl Fn() + 'static) -> Button {
+fn pin_button(
+	_cx: &Cx,
+	theme: Signal<Theme>,
+	pinned: Signal<bool>,
+	toggle_pin: impl Fn() + 'static,
+) -> Button {
 	Button::new(
-		Text::new("\u{f023}")
-			.style(Style::new().font(icon(11.0)).line_height(0.85).color(TEXT_DIM)),
+		Text::new("\u{f023}").style(move || {
+			let t = theme.get();
+			let on = pinned.get();
+			Style::new()
+				.font(icon(11.0))
+				.line_height(0.85)
+				.color(if on { t.on_accent() } else { t.palette.text_muted })
+		}),
 	)
 	.style(move || {
+		let t = theme.get();
 		let on = pinned.get();
 		Style::new()
 			.width(28.0)
 			.height(28.0)
 			.radius(RADIUS_LG)
-			.background(if on { ACCENT } else { SURFACE_LITE })
-			.border(1.0, if on { ACCENT } else { RIM_LIGHT })
-			.color(if on { Color::hex("#050505") } else { TEXT_DIM })
+			.background(if on { t.palette.accent } else { t.palette.surface_alt })
+			.border(1.0, if on { t.palette.accent } else { t.palette.border })
+			.color(if on { t.on_accent() } else { t.palette.text_muted })
 	})
 	.cursor(CursorShape::Pointer)
 	.on_click(move |_| {
@@ -338,11 +362,29 @@ fn pin_button(_cx: &Cx, pinned: Signal<bool>, toggle_pin: impl Fn() + 'static) -
 }
 
 /// Expand button: opens the full notch (state 2).
-fn expand_button(_cx: &Cx, expand: impl Fn(&Cx) + 'static) -> Button {
+fn expand_button(
+	_cx: &Cx,
+	theme: Signal<Theme>,
+	expand: impl Fn(&Cx) + 'static,
+) -> Button {
 	Button::new(
-		Text::new("\u{f065}").style(Style::new().font(icon(11.0)).line_height(0.85).color(TEXT_DIM)),
+		Text::new("\u{f065}").style(move || {
+			let t = theme.get();
+			Style::new()
+				.font(icon(11.0))
+				.line_height(0.85)
+				.color(t.palette.text_muted)
+		}),
 	)
-	.style(Style::new().width(28.0).height(28.0).radius(RADIUS_LG).border(1.0, RIM_LIGHT))
+	.style(move || {
+		let t = theme.get();
+		Style::new()
+			.width(28.0)
+			.height(28.0)
+			.radius(RADIUS_LG)
+			.background(Color::rgba(0, 0, 0, 0))
+			.border(1.0, t.palette.border)
+	})
 	.cursor(CursorShape::Pointer)
 	.on_click(move |cx| {
 		expand(cx);
@@ -353,13 +395,22 @@ fn expand_button(_cx: &Cx, expand: impl Fn(&Cx) + 'static) -> Button {
 /// stops at the control and never reaches the background click-to-expand
 /// catcher behind it.
 fn transport_button(
+	theme: Signal<Theme>,
 	glyph: &'static str,
 	on_click: impl Fn(&Cx) + 'static + Clone,
 ) -> Button {
-	Button::new(Text::new(glyph).style(Style::new().font(icon(13.0)).line_height(0.85).color(TEXT)))
-		.style(Style::new().width(24.0).height(24.0).radius(0.0))
-		.cursor(CursorShape::Pointer)
-		.on_click(move |cx| on_click(cx))
+	Button::new(
+		Text::new(glyph).style(move || {
+			let t = theme.get();
+			Style::new()
+				.font(icon(13.0))
+				.line_height(0.85)
+				.color(t.palette.text)
+		}),
+	)
+	.style(Style::new().width(24.0).height(24.0).radius(0.0))
+	.cursor(CursorShape::Pointer)
+	.on_click(move |cx| on_click(cx))
 }
 
 /// Left column (Media): album art + title/artist + transport controls. Shows
@@ -368,6 +419,7 @@ fn transport_button(
 /// title can never collide with the calendar column to its right.
 fn media_column(
 	_cx: &Cx,
+	theme: Signal<Theme>,
 	has_media: Memo<bool>,
 	playing: Memo<bool>,
 	title: Memo<String>,
@@ -385,13 +437,16 @@ fn media_column(
 				.align(Align::Center)
 				.justify(Justify::Center)
 				.style(
-					Style::new()
-						.width(art_side)
-						.height(art_side)
-						.background(Color::hex("#151519"))
-						.border(1.0, RIM_LIGHT)
-						.radius(RADIUS_LG)
-						.clip(true),
+					move || {
+						let t = theme.get();
+						Style::new()
+							.width(art_side)
+							.height(art_side)
+							.background(t.palette.surface_alt)
+							.border(1.0, t.palette.border)
+							.radius(RADIUS_LG)
+							.clip(true)
+					},
 				)
 				.child_when(
 					move || art_path.get().is_some(),
@@ -407,26 +462,38 @@ fn media_column(
 					move || art_path.get().is_none(),
 					move |_cx| {
 						Text::glyph("\u{f001}")
-							.style(Style::new().font(icon(24.0)).line_height(0.85).color(ACCENT))
+							.style(move || {
+								let t = theme.get();
+								Style::new()
+									.font(icon(24.0))
+									.line_height(0.85)
+									.color(t.palette.accent)
+							})
 					},
 				),
 		)
 		.child(
 			// Small purple app badge at bottom-right corner of the cover art.
 			Column::new()
-				.style(
+				.style(move || {
+					let t = theme.get();
 					Style::new()
 						.left(56.0)
 						.top(56.0)
 						.width(22.0)
 						.height(22.0)
 						.radius(RADIUS_XS)
-						.background(ACCENT)
-						.border(2.0, Color::hex("#050505")),
-				)
+						.background(t.palette.accent)
+						.border(2.0, t.on_accent())
+				})
 				.child(
-					Text::glyph("\u{f001}")
-						.style(Style::new().font(icon(9.0)).line_height(0.85).color(Color::hex("#050505"))),
+					Text::glyph("\u{f001}").style(move || {
+						let t = theme.get();
+						Style::new()
+							.font(icon(9.0))
+							.line_height(0.85)
+							.color(t.on_accent())
+					}),
 				),
 		);
 
@@ -438,7 +505,10 @@ fn media_column(
 				"\u{f04b}".to_string()
 			}
 		})
-		.style(Style::new().font(icon(13.0)).line_height(0.85).color(TEXT)),
+		.style(move || {
+			let t = theme.get();
+			Style::new().font(icon(13.0)).line_height(0.85).color(t.palette.text)
+		}),
 	)
 	.style(Style::new().width(24.0).height(24.0).radius(0.0))
 	.cursor(CursorShape::Pointer)
@@ -449,9 +519,9 @@ fn media_column(
 		.align(Align::Center)
 		.justify(Justify::Center)
 		.style(Style::new().height(24.0))
-		.child(transport_button("\u{f048}", previous))
+		.child(transport_button(theme, "\u{f048}", previous))
 		.child(play)
-		.child(transport_button("\u{f051}", next))
+		.child(transport_button(theme, "\u{f051}", next))
 		.visible(move || has_media.get());
 
 	Column::new()
@@ -473,12 +543,22 @@ fn media_column(
 						.child(
 							Text::new(move || title.get())
 								.elide(Elide::End)
-								.style(Style::new().color(TEXT).font(type_title_medium())),
+								.style(move || {
+									let t = theme.get();
+									Style::new()
+										.color(t.palette.text)
+										.font(type_title_medium())
+								}),
 						)
 						.child(
 							Text::new(move || artist.get())
 								.elide(Elide::End)
-								.style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+								.style(move || {
+									let t = theme.get();
+									Style::new()
+										.color(t.palette.text_muted)
+										.font(type_body_small())
+								}),
 						)
 						.child(Spacer::new())
 						.child(controls),
@@ -492,6 +572,7 @@ fn media_column(
 /// never the real file on disk. Dropping files stages their path references.
 fn tray_column(
 	cx: &Cx,
+	theme: Signal<Theme>,
 	tray_refresh: Signal<u32>,
 	active_path: Signal<Option<String>>,
 	tray_index: Signal<usize>,
@@ -595,32 +676,50 @@ fn tray_column(
 												.align(Align::Center)
 												.justify(Justify::Center)
 												.style(
-													Style::new()
-														.width(PREVIEW)
-														.height(PREVIEW)
-														.radius(RADIUS_SM)
-														.background(Color::hex("#1A1A22"))
-														.border(1.0, RIM_LIGHT),
+													move || {
+														let t = theme.get();
+														Style::new()
+															.width(PREVIEW)
+															.height(PREVIEW)
+															.radius(RADIUS_SM)
+															.background(t.palette.surface_alt)
+															.border(1.0, t.palette.border)
+													},
 												)
 												.child(
 													Text::new(if is_zip { "\u{f187}" } else { "\u{f016}" })
-														.style(Style::new().font(icon(16.0)).color(ACCENT)),
+														.style(move || {
+															let t = theme.get();
+															Style::new()
+																.font(icon(16.0))
+																.color(t.palette.accent)
+														}),
 												)
 										},
 									);
 
 								let remove = Button::new(
-									Text::new("\u{f00d}")
-										.style(Style::new().font(icon(8.0)).color(Color::hex("#F87171"))),
+									Text::new("\u{f00d}").style(move || {
+										let t = theme.get();
+										Style::new()
+											.font(icon(8.0))
+											.color(t.palette.danger)
+									}),
 								)
-								.style(
+								.style(move || {
+									let t = theme.get();
 									Style::new()
 										.width(16.0)
 										.height(16.0)
 										.radius(RADIUS_PILL)
-										.background(Color::hex("#2E151B"))
-										.border(1.0, Color::hex("#F87171")),
-								)
+										.background(Color::rgba(
+											t.palette.danger.r,
+											t.palette.danger.g,
+											t.palette.danger.b,
+											0x3B,
+										))
+										.border(1.0, t.palette.danger)
+								})
 								.cursor(CursorShape::Pointer)
 								.on_click(move |_cx| {
 									remove_shelf_path(&path_rm);
@@ -634,40 +733,43 @@ fn tray_column(
 									.style(move || {
 										let active = active_path.get().as_deref() == Some(path_active.as_str());
 										let focused = index == tray_index.get();
+										let t = theme.get();
 										Style::new()
 											.width(CHIP_W)
 											.height(CHIP_H)
 											.padding(6u32, 6u32)
 											.radius(RADIUS_MD)
-											.background(if active || focused { CHIP_ACTIVE_BG } else { CARD_LIFT })
+											.background(if active || focused { t.palette.surface_alt } else { t.palette.surface })
 											.border(
 												if active || focused { 1.5 } else { 1.0 },
-												if active || focused { ACCENT } else { CARD_BORDER },
+												if active || focused { t.palette.accent } else { t.palette.border },
 											)
 									})
 									.child(preview)
 									.child(
 										Text::new(name.clone())
 											.elide(Elide::Middle)
-											.style(
+											.style(move || {
+												let t = theme.get();
 												Style::new()
 													.width(CONTENT_W)
 													.height(12.0)
-													.color(TEXT)
+													.color(t.palette.text)
 													.font(Font::new(UI_FONT, 10.0).weight(700))
-													.text_align(TextAlign::Center),
-											),
+													.text_align(TextAlign::Center)
+											}),
 									)
 									.child(
 										Text::new(size)
-											.style(
+											.style(move || {
+												let t = theme.get();
 												Style::new()
 													.width(CONTENT_W)
 													.height(10.0)
-													.color(TEXT_MUTED)
+													.color(t.palette.text_muted)
 													.font(Font::new(UI_FONT, 9.0))
-													.text_align(TextAlign::Center),
-											),
+													.text_align(TextAlign::Center)
+											}),
 									);
 
 								Button::new(
@@ -750,14 +852,17 @@ fn tray_column(
 	let tray_inner_h = PEEK_H - 46.0 - 16.0;
 	Column::new()
 		.style(
-			Style::new()
-				.width(PEEK_W - 20.0)
-				.height(PEEK_H - 46.0)
-				.padding(8u32, 12u32)
-				.background(Color::hex("#0C0C0F"))
-				.border(1.0, Color::hex("#2A2A32"))
-				.radius(RADIUS_LG)
-				.clip(true),
+			move || {
+				let t = theme.get();
+				Style::new()
+					.width(PEEK_W - 20.0)
+					.height(PEEK_H - 46.0)
+					.padding(8u32, 12u32)
+					.background(t.palette.bg)
+					.border(1.0, t.palette.border)
+					.radius(RADIUS_LG)
+					.clip(true)
+			},
 		)
 		.child_when(
 			move || items.get().is_empty(),
@@ -773,11 +878,21 @@ fn tray_column(
 							.gap(PANE_GAP as u32)
 							.child(
 								Text::glyph("\u{f07b}")
-									.style(Style::new().font(icon(16.0)).color(Color::hex("#A78BFA"))),
+									.style(move || {
+										let t = theme.get();
+										Style::new()
+											.font(icon(16.0))
+											.color(t.palette.accent)
+									}),
 							)
 							.child(
 								Text::new("Drop files here to stage in Tray")
-									.style(Style::new().color(Color::hex("#A1A1AA")).font(type_body_medium())),
+									.style(move || {
+										let t = theme.get();
+										Style::new()
+											.color(t.palette.text_muted)
+											.font(type_body_medium())
+									}),
 							),
 					)
 			}
@@ -798,6 +913,7 @@ fn tray_column(
 /// today's reminders listed beneath Dec.
 fn calendar_column(
 	reminders: Memo<Vec<(String, String, String)>>,
+	theme: Signal<Theme>,
 ) -> Column {
 	let week = week_days();
 
@@ -811,8 +927,15 @@ fn calendar_column(
 				.align(Align::Center)
 				.justify(Justify::Start)
 				.style(Style::new().height(36.0))
-				.child(Text::new("Dec").style(Style::new().color(TEXT).font(type_display_small())))
-				.child(week_strip(week)),
+				.child(
+					Text::new("Dec").style(move || {
+						let t = theme.get();
+						Style::new()
+							.color(t.palette.text)
+							.font(type_display_small())
+					}),
+				)
+				.child(week_strip(week, theme)),
 		)
 		.child(
 			Stack::new()
@@ -839,15 +962,44 @@ fn calendar_column(
 												.gap(8)
 												.align(Align::Center)
 												.justify(Justify::SpaceBetween)
-												.style(Style::new().width(202.0).height(22.0).padding(0, CARD_PADDING_COMPACT as u32).background(Color::hex("#141419")).border(1.0, Color::hex("#24242C")).radius(RADIUS_SM))
+												.style(move || {
+													let t = theme.get();
+													Style::new()
+														.width(202.0)
+														.height(22.0)
+														.padding(0, CARD_PADDING_COMPACT as u32)
+														.background(t.palette.surface_alt)
+														.border(1.0, t.palette.border)
+														.radius(RADIUS_SM)
+												})
 												.child(
 													Row::new()
 														.gap(8)
 														.align(Align::Center)
-														.child(Text::glyph("\u{f111}").style(Style::new().font(icon(7.0)).line_height(0.85).color(Color::hex("#A78BFA"))))
-														.child(Text::new(r.1.clone()).style(Style::new().color(TEXT).font(type_label_small()))),
+														.child(
+															Text::glyph("\u{f111}").style(move || {
+																let t = theme.get();
+																Style::new()
+																	.font(icon(7.0))
+																	.line_height(0.85)
+																	.color(t.palette.accent)
+															}),
+														)
+														.child(
+															Text::new(r.1.clone()).style(move || {
+																let t = theme.get();
+																Style::new()
+																	.color(t.palette.text)
+																	.font(type_label_small())
+															}),
+														),
 												)
-												.child(Text::new(r.2.clone()).style(Style::new().color(Color::hex("#A78BFA")).font(type_label_small())))
+												.child(Text::new(r.2.clone()).style(move || {
+													let t = theme.get();
+													Style::new()
+														.color(t.palette.accent)
+														.font(type_label_small())
+												}))
 										},
 									)
 							},
@@ -861,7 +1013,13 @@ fn calendar_column(
 										.style(Style::new().height(60.0))
 										.child(
 											Text::new("Nothing for today").style(
-												Style::new().color(TEXT_DIM).font(type_label_small()).line_height(0.85),
+												move || {
+													let t = theme.get();
+													Style::new()
+														.color(t.palette.text_muted)
+														.font(type_label_small())
+														.line_height(0.85)
+												},
 											),
 										)
 								},
@@ -917,7 +1075,7 @@ fn week_days() -> Vec<(String, String, i32)> {
 /// 5-day horizontal week strip: a tapered depth carousel around today.
 /// Today is a filled accent badge, adjacent days are smaller and dimmer,
 /// and the outer two days fade into shadow previews.
-fn week_strip(week: Vec<(String, String, i32)>) -> Row {
+fn week_strip(week: Vec<(String, String, i32)>, theme: Signal<Theme>) -> Row {
 	let mut row = Row::new()
 		.gap(4)
 		.align(Align::Center)
@@ -929,25 +1087,34 @@ fn week_strip(week: Vec<(String, String, i32)>) -> Row {
 				.align(Align::Center)
 				.gap(2)
 				.style(
-					Style::new()
-						.width(32.0)
-						.height(36.0)
-						.radius(RADIUS_SM)
-						.background(ACCENT)
-						.padding(4, 2),
+					move || {
+						let t = theme.get();
+						Style::new()
+							.width(32.0)
+							.height(36.0)
+							.radius(RADIUS_SM)
+							.background(t.palette.accent)
+							.padding(4, 2)
+					},
 				)
 				.child(
 					Text::new(name.clone()).style(
-						Style::new()
-							.color(Color::hex("#050505"))
-							.font(text_bold(8.0)),
+						move || {
+							let t = theme.get();
+							Style::new()
+								.color(t.on_accent())
+								.font(text_bold(8.0))
+						},
 					),
 				)
 				.child(
 					Text::new(num).style(
-						Style::new()
-							.color(Color::hex("#050505"))
-							.font(text_bold(13.0)),
+						move || {
+							let t = theme.get();
+							Style::new()
+								.color(t.on_accent())
+								.font(text_bold(13.0))
+						},
 					),
 				),
 			_ if offset.abs() == 1 => Column::new()
@@ -956,9 +1123,12 @@ fn week_strip(week: Vec<(String, String, i32)>) -> Row {
 				.style(Style::new().width(24.0).height(30.0).opacity(0.75))
 				.child(
 					Text::new(num).style(
-						Style::new()
-							.color(TEXT_MUTED)
-							.font(text(11.5).weight(500)),
+						move || {
+							let t = theme.get();
+							Style::new()
+								.color(t.palette.text_muted)
+								.font(text(11.5).weight(500))
+						},
 					),
 				),
 			_ => Column::new()
@@ -967,9 +1137,12 @@ fn week_strip(week: Vec<(String, String, i32)>) -> Row {
 				.style(Style::new().width(20.0).height(26.0).opacity(0.45))
 				.child(
 					Text::new(num).style(
-						Style::new()
-							.color(TEXT_DIM)
-							.font(text(9.5)),
+						move || {
+							let t = theme.get();
+							Style::new()
+								.color(t.palette.text_muted)
+								.font(text(9.5))
+						},
 					),
 				),
 		});

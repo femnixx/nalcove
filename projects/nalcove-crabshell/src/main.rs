@@ -22,7 +22,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crabshell::prelude::*;
-use crate::ipc::register;
 
 fn main() {
 	crabshell::run(|cx| {
@@ -82,7 +81,6 @@ fn main() {
 		});
 		let osd = crate::osd::Osd::new(cx);
 		let osd_for_output = osd.clone();
-		register(cx, peek, expanded);
 		// Restore the persisted wallpaper after a short delay so the
 		// swww/swaybg daemon is ready and the desktop has a background from
 		// the start (it survives restarts via ~/.config/notch-niri/wallpaper).

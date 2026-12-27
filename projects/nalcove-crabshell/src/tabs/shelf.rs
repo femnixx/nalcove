@@ -165,7 +165,7 @@ fn run(cmd: &str) {
 	let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn();
 }
 
-pub fn shelf_tab(cx: &Cx) -> Stack {
+pub fn shelf_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 	// The shelf holds references to dropped files, never copies. It starts
 	// empty and grows as files are dropped; removal only clears the list.
 	let items = cx.signal(load_shelf_items());
@@ -323,7 +323,7 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 			let mut dropdown = Column::new()
 				.gap(SPACE_XS as u32)
 				.padding(SPACE_XS as u32, SPACE_XS as u32)
-				.style(Style::new().background(Color::hex("#18181D")).border(1.0, Color::hex("#2C2C34")).radius(RADIUS_SM));
+				.style(Style::new().background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_SM));
 			for ext in ["png", "jpg", "webp", "gif"] {
 				let ext = ext.to_string();
 				dropdown = dropdown.child(
@@ -331,7 +331,7 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 						Row::new()
 							.gap(8)
 							.align(Align::Center)
-							.child(Text::new(format!("To {}", ext.to_uppercase())).style(Style::new().color(TEXT).font(type_title_small()))),
+							.child(Text::new(format!("To {}", ext.to_uppercase())).style(Style::new().color(theme.get().palette.text).font(type_title_small()))),
 					)
 					.style(Style::new().height(26.0).padding(0, 10).radius(8.0).background(Color::rgba(0, 0, 0, 0)))
 					.cursor(CursorShape::Pointer)
@@ -351,10 +351,10 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
-				.child(Text::new("\u{f067}").style(Style::new().font(icon(11.0)).color(TEXT)))
-				.child(Text::new("Add").style(Style::new().color(TEXT).font(type_title_small()))),
+				.child(Text::new("\u{f067}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text)))
+				.child(Text::new("Add").style(Style::new().color(theme.get().palette.text).font(type_title_small()))),
 		)
-		.style(Style::new().height(PILL_BTN_H).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_LG).background(Color::hex("#151519")).border(1.0, Color::hex("#28282E")))
+		.style(Style::new().height(PILL_BTN_H).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_LG).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 		.cursor(CursorShape::Pointer)
 		.on_click(move |_| run(&format!("xdg-open {}", shq(&home())))),
 	);
@@ -363,10 +363,10 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
-				.child(Text::new("\u{f187}").style(Style::new().font(icon(11.0)).color(TEXT)))
-				.child(Text::new(if zip_mode.get() { "Cancel" } else { "Zip" }).style(Style::new().color(TEXT).font(type_title_small()))),
+				.child(Text::new("\u{f187}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text)))
+				.child(Text::new(if zip_mode.get() { "Cancel" } else { "Zip" }).style(Style::new().color(theme.get().palette.text).font(type_title_small()))),
 		)
-		.style(Style::new().height(PILL_BTN_H).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_LG).background(Color::hex("#151519")).border(1.0, Color::hex("#28282E")))
+		.style(Style::new().height(PILL_BTN_H).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_LG).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 		.cursor(CursorShape::Pointer)
 		.on_click(move |_| {
 			if zip_mode.get() {
@@ -383,8 +383,8 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 				Row::new()
 					.gap(8)
 					.align(Align::Center)
-					.child(Text::new("\u{f187}").style(Style::new().font(icon(11.0)).color(Color::hex("#050505"))))
-					.child(Text::new(move || format!("Zip ({}) {}", selected_paths().len(), if selected_paths().len() == 1 { "item" } else { "items" })).style(Style::new().color(Color::hex("#050505")).font(type_title_small()))),
+					.child(Text::new("\u{f187}").style(Style::new().font(icon(11.0)).color(theme.get().on_accent())))
+					.child(Text::new(move || format!("Zip ({}) {}", selected_paths().len(), if selected_paths().len() == 1 { "item" } else { "items" })).style(Style::new().color(theme.get().on_accent()).font(type_title_small()))),
 			)
 			.style(move || {
 				let enabled = !selected.get().is_empty();
@@ -392,9 +392,9 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 					.height(PILL_BTN_H)
 					.padding(0, CARD_PADDING_COMPACT as u32)
 					.radius(RADIUS_LG)
-					.background(ACCENT)
-					.border(1.0, ACCENT)
-					.opacity(if enabled { 1.0 } else { 0.40 })
+					.background(theme.get().palette.accent)
+					.border(1.0, theme.get().palette.accent)
+					.opacity(if enabled { 1.0 } else { 0.40 }).color(theme.get().palette.text)
 			})
 			.enabled(move || !selected.get().is_empty())
 			.cursor(move || if !selected.get().is_empty() { CursorShape::Pointer } else { CursorShape::Default })
@@ -406,8 +406,8 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
-				.child(Text::new("\u{f07c}").style(Style::new().font(icon(11.0)).color(if selected.with(|s| s.first().map(|p| p.to_lowercase().ends_with(".zip")).unwrap_or(false)) { TEXT } else { TEXT_MUTED })))
-				.child(Text::new("Unzip").style(Style::new().color(if selected.with(|s| s.first().map(|p| p.to_lowercase().ends_with(".zip")).unwrap_or(false)) { TEXT } else { TEXT_MUTED }).font(type_title_small()))),
+				.child(Text::new("\u{f07c}").style(Style::new().font(icon(11.0)).color(if selected.with(|s| s.first().map(|p| p.to_lowercase().ends_with(".zip")).unwrap_or(false)) { theme.get().palette.text } else { theme.get().palette.text_muted })))
+				.child(Text::new("Unzip").style(Style::new().color(if selected.with(|s| s.first().map(|p| p.to_lowercase().ends_with(".zip")).unwrap_or(false)) { theme.get().palette.text } else { theme.get().palette.text_muted }).font(type_title_small()))),
 		)
 		.style(move || {
 			let enabled = has_zip();
@@ -415,9 +415,9 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 				.height(PILL_BTN_H)
 				.padding(0, CARD_PADDING_COMPACT as u32)
 				.radius(RADIUS_LG)
-				.background(Color::hex("#151519"))
-				.border(1.0, Color::hex("#28282E"))
-				.opacity(if enabled { 1.0 } else { 0.40 })
+				.background(theme.get().palette.surface_alt)
+				.border(1.0, theme.get().palette.border)
+				.opacity(if enabled { 1.0 } else { 0.40 }).color(theme.get().palette.text)
 		})
 		.enabled(move || has_zip())
 		.cursor(move || if has_zip() { CursorShape::Pointer } else { CursorShape::Default })
@@ -428,9 +428,9 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
-				.child(Text::new("\u{f03e}").style(Style::new().font(icon(11.0)).color(TEXT)))
-				.child(Text::new("Convert").style(Style::new().color(TEXT).font(type_title_small())))
-				.child(Text::new("\u{f0d7}").style(Style::new().font(icon(11.0)).color(TEXT_MUTED))),
+				.child(Text::new("\u{f03e}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text)))
+				.child(Text::new("Convert").style(Style::new().color(theme.get().palette.text).font(type_title_small())))
+				.child(Text::new("\u{f0d7}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text_muted))),
 		)
 		.style(move || {
 			let enabled = has_image();
@@ -438,9 +438,9 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 				.height(PILL_BTN_H)
 				.padding(0, CARD_PADDING_COMPACT as u32)
 				.radius(RADIUS_LG)
-				.background(Color::hex("#151519"))
-				.border(1.0, Color::hex("#28282E"))
-				.opacity(if enabled { 1.0 } else { 0.40 })
+				.background(theme.get().palette.surface_alt)
+				.border(1.0, theme.get().palette.border)
+				.opacity(if enabled { 1.0 } else { 0.40 }).color(theme.get().palette.text)
 		})
 		.enabled(move || has_image())
 		.cursor(move || if has_image() { CursorShape::Pointer } else { CursorShape::Default })
@@ -455,24 +455,24 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
-				.child(Text::new("\u{f125}").style(Style::new().font(icon(11.0)).color(TEXT)))
-				.child(Text::new("Capture").style(Style::new().color(TEXT).font(type_title_small()))),
+				.child(Text::new("\u{f125}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text)))
+				.child(Text::new("Capture").style(Style::new().color(theme.get().palette.text).font(type_title_small()))),
 		)
-		.style(Style::new().height(PILL_BTN_H).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_LG).background(Color::hex("#151519")).border(1.0, Color::hex("#28282E")))
+		.style(Style::new().height(PILL_BTN_H).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_LG).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 		.cursor(CursorShape::Pointer)
 		.on_click(move |_| capture()),
 	);
 	toolbar = toolbar.child(
-		Button::new(Text::new("Clear").style(Style::new().color(TEXT).font(type_title_small())))
+		Button::new(Text::new("Clear").style(Style::new().color(theme.get().palette.text).font(type_title_small())))
 			.style(move || {
 				let enabled = has_items();
 				Style::new()
 					.height(PILL_BTN_H)
 					.padding(0, CARD_PADDING_COMPACT as u32)
 					.radius(RADIUS_LG)
-					.background(Color::hex("#151519"))
-					.border(1.0, Color::hex("#28282E"))
-					.opacity(if enabled { 1.0 } else { 0.40 })
+					.background(theme.get().palette.surface_alt)
+					.border(1.0, theme.get().palette.border)
+					.opacity(if enabled { 1.0 } else { 0.40 }).color(theme.get().palette.text)
 			})
 			.enabled(move || has_items())
 			.cursor(move || if has_items() { CursorShape::Pointer } else { CursorShape::Default })
@@ -523,25 +523,25 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 								.width(44.0)
 								.height(44.0)
 								.radius(RADIUS_SM)
-								.background(Color::hex("#1A1A22"))
-								.border(1.0, RIM_LIGHT),
+								.background(theme.get().palette.surface_alt)
+								.border(1.0, theme.get().palette.border),
 						)
 						.child(Text::new(if is_zip { "\u{f187}" } else { "\u{f016}" })
-							.style(Style::new().font(icon(20.0)).color(ACCENT)))
+							.style(Style::new().font(icon(20.0)).color(theme.get().palette.accent)))
 				},
 			);
 		let path_rm = path.clone();
 		let remove_btn = Button::new(
 			Text::new("\u{f00d}")
-				.style(Style::new().font(icon(9.0)).color(Color::hex("#F87171"))),
+				.style(Style::new().font(icon(9.0)).color(theme.get().palette.danger)),
 		)
 		.style(
 			Style::new()
 				.width(18.0)
 				.height(18.0)
 				.radius(RADIUS_PILL)
-				.background(Color::hex("#2E151B"))
-				.border(1.0, Color::hex("#F87171")),
+				.background(Color::rgba(theme.get().palette.danger.r, theme.get().palette.danger.g, theme.get().palette.danger.b, 0x3B))
+				.border(1.0, theme.get().palette.danger).color(theme.get().palette.text),
 		)
 		.cursor(CursorShape::Pointer)
 		.on_click(move |_| {
@@ -580,8 +580,8 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 					.height(166.0)
 					.padding(8u32, 8u32)
 					.radius(RADIUS_MD)
-					.background(if active { CHIP_ACTIVE_BG } else { CARD_LIFT })
-					.border(if active { 1.5 } else { 1.0 }, if active { ACCENT } else { CARD_BORDER }),
+					.background(if active { theme.get().palette.surface_alt } else { theme.get().palette.surface_alt })
+					.border(if active { 1.5 } else { 1.0 }, if active { theme.get().palette.accent } else { theme.get().palette.border }),
 			)
 			.child(thumb_frame)
 			.child(
@@ -591,7 +591,7 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 						Style::new()
 							.width(124.0)
 							.height(18.0)
-							.color(Color::hex("#F2F2F7"))
+							.color(theme.get().palette.text)
 							.font(type_title_small())
 							.text_align(TextAlign::Center),
 					),
@@ -602,7 +602,7 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 						Style::new()
 							.width(124.0)
 							.height(14.0)
-							.color(TEXT_MUTED)
+							.color(theme.get().palette.text_muted)
 							.font(type_label_small())
 							.text_align(TextAlign::Center),
 					),
@@ -623,7 +623,7 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 					.child(remove_btn),
 			);
 		Button::new(stacked)
-			.style(Style::new().width(148.0).height(166.0).padding(0, 0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
+			.style(Style::new().width(148.0).height(166.0).padding(0, 0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)).color(theme.get().palette.text))
 			.cursor(CursorShape::Pointer)
 			.focus(move || index == selected_index.get())
 			.drag_content(Some(DragContent::Uris(vec![path.clone()])))
@@ -700,8 +700,8 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 				.width(TAB_CONTENT_W)
 				.height(192.0)
 				.padding(12u32, 16u32)
-				.background(CARD_BG)
-				.border(1.0, CARD_BORDER)
+				.background(theme.get().palette.surface_alt)
+				.border(1.0, theme.get().palette.border)
 				.radius(RADIUS_LG),
 		)
 		.child_when(
@@ -717,10 +717,10 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 								.align(Align::Center)
 								.justify(Justify::Center)
 								.gap(8)
-								.child(Text::new("\u{f07c}").style(Style::new().font(icon(18.0)).color(ACCENT)))
+								.child(Text::new("\u{f07c}").style(Style::new().font(icon(18.0)).color(theme.get().palette.accent)))
 								.child(
 									Text::new("Drop files here, click + Add to open Files, or Capture a screenshot")
-										.style(Style::new().color(TEXT_MUTED).font(text(12.0))),
+										.style(Style::new().color(theme.get().palette.text_muted).font(text(12.0))),
 								),
 							)
 							.style(
@@ -775,7 +775,8 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 									.background(Color::rgba(0, 0, 0, 0))
 									.border(0.0, Color::rgba(0, 0, 0, 0))
 									.width(TAB_CONTENT_W - 32.0)
-									.height(166.0),
+									.height(166.0)
+									.color(theme.get().palette.text),
 							)
 							.cursor(CursorShape::Default)
 							.on_drop_content(add_dropped)
@@ -805,7 +806,7 @@ pub fn shelf_tab(cx: &Cx) -> Stack {
 		.child(
 			Column::new()
 				.gap(12)
-				.style(Style::new().width(EXPANDED_W).height(EXPANDED_H).padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32).padding_bottom(TAB_MARGIN_BOTTOM as u32))
+				.style(Style::new().width(EXPANDED_W).height(EXPANDED_H).padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32).padding_bottom(TAB_MARGIN_BOTTOM as u32).color(theme.get().palette.text))
 				.child(toolbar)
 				.child_when(move || convert_open.get(), convert_dropdown)
 				.child(files_container),

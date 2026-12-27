@@ -3,6 +3,7 @@
 
 use crabshell::prelude::*;
 use crate::theme::*;
+use crate::ui::{m3_card, m3_card_compact};
 
 const MONTHS: [&str; 12] = [
 	"January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -177,9 +178,10 @@ fn step_button(
 	signal: Signal<i32>,
 	delta: i32,
 	max: i32,
+	theme: Signal<Theme>,
 ) -> Button {
-	Button::new(Text::new(glyph).style(Style::new().font(icon(10.0)).color(TEXT_MUTED)))
-		.style(Style::new().width(22.0).height(28.0).radius(RADIUS_XS).background(Color::hex("#1C1C24")))
+	Button::new(Text::new(glyph).style(Style::new().font(icon(10.0)).color(theme.get().palette.text_muted)))
+		.style(Style::new().width(22.0).height(28.0).radius(RADIUS_XS).background(theme.get().palette.surface_alt).color(theme.get().palette.text))
 		.cursor(CursorShape::Pointer)
 		.on_click(move |_| {
 			let v = signal.get();
@@ -194,28 +196,29 @@ fn time_panel(
 	picked_hour: Signal<i32>,
 	picked_minute: Signal<i32>,
 	time_open: Signal<bool>,
+	theme: Signal<Theme>,
 ) -> Column {
 	Column::new()
 		.padding(SPACE_SM as u32, SPACE_SM as u32)
 		.gap(8)
-		.style(Style::new().width(226.0).background(Color::hex("#131318")).border(1.0, ACCENT).radius(RADIUS_LG))
+		.style(Style::new().width(226.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.accent).radius(RADIUS_LG))
 				.child(
 					Row::new()
 						.gap(4)
 						.align(Align::Center)
 						.child(
-							Button::new(Text::new("24H").style(Style::new().color(if use24.get() { Color::hex("#050505") } else { TEXT_MUTED }).font(text_bold(10.0)).text_align(TextAlign::Center)))
-								.style(Style::new().width(48.0).height(22.0).radius(RADIUS_XS).background(if use24.get() { ACCENT } else { Color::hex("#1C1C24") }))
+							Button::new(Text::new("24H").style(Style::new().color(if use24.get() { theme.get().on_accent() } else { theme.get().palette.text_muted }).font(text_bold(10.0)).text_align(TextAlign::Center)))
+								.style(Style::new().width(48.0).height(22.0).radius(RADIUS_XS).background(if use24.get() { theme.get().palette.accent } else { theme.get().palette.surface_alt }).color(theme.get().palette.text))
 								.on_click(move |_| use24.set(true)),
 						)
 						.child(
-							Button::new(Text::new("AM/PM").style(Style::new().color(if use24.get() { TEXT_MUTED } else { Color::hex("#050505") }).font(text_bold(10.0)).text_align(TextAlign::Center)))
-								.style(Style::new().width(56.0).height(22.0).radius(RADIUS_XS).background(if use24.get() { Color::hex("#1C1C24") } else { ACCENT }))
+							Button::new(Text::new("AM/PM").style(Style::new().color(if use24.get() { theme.get().palette.text_muted } else { theme.get().on_accent() }).font(text_bold(10.0)).text_align(TextAlign::Center)))
+								.style(Style::new().width(56.0).height(22.0).radius(RADIUS_XS).background(if use24.get() { theme.get().palette.surface_alt } else { theme.get().palette.accent }).color(theme.get().palette.text))
 								.on_click(move |_| use24.set(false)),
 						)
 						.child(Spacer::new().style(Style::new().grow(1.0)))
 						.child(
-							Button::new(Text::new("Local").style(Style::new().color(Color::hex("#F87171")).font(text_bold(10.0)).text_align(TextAlign::Center)))
+							Button::new(Text::new("Local").style(Style::new().color(theme.get().palette.danger).font(text_bold(10.0)).text_align(TextAlign::Center)))
 								.style(Style::new().background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 								.on_click(move |_| {
 								time_selected.set(false);
@@ -227,7 +230,7 @@ fn time_panel(
 					Row::new()
 						.gap(4)
 						.align(Align::Center)
-						.child(step_button("\u{f06d}", picked_hour, -1, 24))
+						.child(step_button("\u{f06d}", picked_hour, -1, 24, theme))
 						.child(
 							Text::new(move || {
 								if use24.get() {
@@ -237,20 +240,20 @@ fn time_panel(
 									format!("{}", if h == 0 { 12 } else { h })
 								}
 							})
-							.style(Style::new().color(TEXT).font(type_title_medium()).width(34.0).text_align(TextAlign::Center)),
+							.style(Style::new().color(theme.get().palette.text).font(type_title_medium()).width(34.0).text_align(TextAlign::Center)),
 						)
-						.child(step_button("\u{f067}", picked_hour, 1, 24))
-						.child(Text::new(":").style(Style::new().width(12.0).color(ACCENT).font(text_bold(16.0))))
-						.child(step_button("\u{f06d}", picked_minute, -1, 60))
+						.child(step_button("\u{f067}", picked_hour, 1, 24, theme))
+						.child(Text::new(":").style(Style::new().width(12.0).color(theme.get().palette.accent).font(text_bold(16.0))))
+						.child(step_button("\u{f06d}", picked_minute, -1, 60, theme))
 						.child(
 							Text::new(move || format!("{:02}", picked_minute.get()))
-								.style(Style::new().color(TEXT).font(type_title_medium()).width(34.0).text_align(TextAlign::Center)),
+								.style(Style::new().color(theme.get().palette.text).font(type_title_medium()).width(34.0).text_align(TextAlign::Center)),
 						)
-						.child(step_button("\u{f067}", picked_minute, 1, 60)),
+						.child(step_button("\u{f067}", picked_minute, 1, 60, theme)),
 				)
 				.child(
-					Button::new(Text::new("Set Time").style(Style::new().color(Color::hex("#050505")).font(type_label_small()).text_align(TextAlign::Center)))
-						.style(Style::new().width(206.0).height(26.0).radius(RADIUS_SM).background(ACCENT))
+					Button::new(Text::new("Set Time").style(Style::new().color(theme.get().on_accent()).font(type_label_small()).text_align(TextAlign::Center)))
+						.style(Style::new().width(206.0).height(26.0).radius(RADIUS_SM).background(theme.get().palette.accent).color(theme.get().palette.text))
 						.on_click(move |_| {
 							time_selected.set(true);
 							time_open.set(false);
@@ -258,7 +261,7 @@ fn time_panel(
 				)
 }
 
-pub fn calendar_tab(cx: &Cx) -> Stack {
+pub fn calendar_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 	let clock = cx.clock(Precision::Minute);
 	let today = cx.memo(move || {
 		let z = clock.get();
@@ -369,37 +372,28 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 		view_month.set(nm);
 	};
 
-	let left = Column::new()
-		.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
+	let left = m3_card_compact(theme)
+		.style(Style::new().width(330.0).height(EXPANDED_H - 22.0))
 		.gap(8)
-		.style(
-			Style::new()
-				.width(330.0)
-				.height(EXPANDED_H - 22.0)
-				.background(CARD_BG)
-				.border(1.0, CARD_BORDER)
-				.radius(RADIUS_LG)
-				.clip(true),
-		)
-		.child(Text::new(move || today_label.get()).style(Style::new().color(TEXT_MUTED).font(type_label_small())))
+		.child(Text::new(move || today_label.get()).style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())))
 		.child(
 			Row::new()
 				.gap(4)
 				.align(Align::Center)
 				.style(Style::new().height(26.0))
 				.child(
-					Button::new(Text::new("\u{f053}").style(Style::new().font(icon(11.0)).color(TEXT_MUTED)))
-						.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(Color::hex("#1A1A1F")).border(1.0, CARD_BORDER))
+					Button::new(Text::new("\u{f053}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text_muted)))
+						.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| nav(-1)),
 				)
 				.child(
 					Text::new(move || month_label.get())
-						.style(Style::new().color(TEXT).font(type_title_medium()).text_align(TextAlign::Center)),
+						.style(Style::new().color(theme.get().palette.text).font(type_title_medium()).text_align(TextAlign::Center)),
 				)
 				.child(
-					Button::new(Text::new("\u{f054}").style(Style::new().font(icon(11.0)).color(TEXT_MUTED)))
-						.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(Color::hex("#1A1A1F")).border(1.0, CARD_BORDER))
+					Button::new(Text::new("\u{f054}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text_muted)))
+						.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| nav(1)),
 				),
@@ -415,7 +409,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 					|n| n.clone(),
 					move |_cx, name| {
 						let name = name.get();
-						Button::new(Text::new(name).style(Style::new().color(TEXT_MUTED).font(type_label_small()).text_align(TextAlign::Center)))
+						Button::new(Text::new(name).style(Style::new().color(theme.get().palette.text_muted).font(type_label_small()).text_align(TextAlign::Center)))
 							.style(Style::new().width(39.0).height(16.0).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)).radius(RADIUS_XS))
 					},
 				),
@@ -435,14 +429,14 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 						let cell_key_text = cell_key.clone();
 						let is_today = cell.is_today;
 						let in_month = cell.in_month;
-						let _border = if cell.is_today { ACCENT } else { Color::rgba(0, 0, 0, 0) };
+						let _border = if cell.is_today { theme.get().palette.accent } else { Color::rgba(0, 0, 0, 0) };
 						Button::new(
 							Column::new()
 								.align(Align::Center)
 								.gap(1)
 								.child(
 									Text::new(cell.day.to_string())
-										.style(move || Style::new().color(if selected.get() == cell_key_text { Color::hex("#050505") } else if in_month { TEXT } else { TEXT_DIM }).font(if selected.get() == cell_key_text || is_today { type_label_small() } else { type_body_small() })),
+										.style(move || Style::new().color(if selected.get() == cell_key_text { theme.get().on_accent() } else if in_month { theme.get().palette.text } else { theme.get().palette.text_muted }).font(if selected.get() == cell_key_text || is_today { type_label_small() } else { type_body_small() })),
 								)
 								.child(
 									Column::new()
@@ -459,7 +453,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 														.width(4.0)
 														.height(4.0)
 														.radius(2.0)
-														.background(ACCENT),
+														.background(theme.get().palette.accent),
 												)
 											},
 										),
@@ -467,9 +461,9 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 						)
 						 .style(move || {
 						let is_sel = selected.get() == cell_key;
-						let bg = if is_sel && is_today { ACCENT } else if is_sel { Color::hex("#FFFFFF") } else if is_today { CHIP_ACTIVE_BG } else { Color::rgba(0, 0, 0, 0) };
-						let border = if is_today && !is_sel { ACCENT } else { Color::rgba(0, 0, 0, 0) };
-						Style::new().width(39.0).height(28.0).radius(RADIUS_SM).background(bg).border(1.0, border)
+						let bg = if is_sel && is_today { theme.get().palette.accent } else if is_sel { theme.get().palette.accent } else if is_today { theme.get().palette.surface_alt } else { Color::rgba(0, 0, 0, 0) };
+						let border = if is_today && !is_sel { theme.get().palette.accent } else { Color::rgba(0, 0, 0, 0) };
+						Style::new().width(39.0).height(28.0).radius(RADIUS_SM).background(bg).border(1.0, border).color(theme.get().palette.text)
 					})
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| selected.set(cell.key.clone()))
@@ -477,24 +471,15 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 				),
 		);
 
-	let right = Column::new()
-		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
+	let right = m3_card(theme)
+		.style(Style::new().width(EXPANDED_W - 330.0 - 12.0 - 32.0).height(EXPANDED_H - 22.0))
 		.gap(PANE_GAP as u32)
-		.style(
-			Style::new()
-				.width(EXPANDED_W - 330.0 - 12.0 - 32.0)
-				.height(EXPANDED_H - 22.0)
-				.background(CARD_BG)
-				.border(1.0, CARD_BORDER)
-				.radius(RADIUS_LG)
-				.clip(true),
-		)
 		.child(
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
 				.style(Style::new().height(24.0))
-				.child(Text::new(move || selected_label.get()).style(Style::new().color(TEXT).font(text_bold(16.0))))
+				.child(Text::new(move || selected_label.get()).style(Style::new().color(theme.get().palette.text).font(text_bold(16.0))))
 		)
 		.child(
 			Row::new()
@@ -508,10 +493,10 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 							Style::new()
 								.grow(1.0)
 								.height(INPUT_H)
-								.background(INPUT_BG)
-								.border(1.0, INPUT_BORDER)
+								.background(theme.get().palette.surface_alt)
+								.border(1.0, theme.get().palette.border)
 								.radius(RADIUS_MD)
-								.color(TEXT)
+								.color(theme.get().palette.text)
 								.font(type_body_medium()),
 						)
 						.on_accept(move |_cx, text| {
@@ -535,16 +520,16 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 							.gap(4)
 							.align(Align::Center)
 							.justify(Justify::Center)
-							.child(Text::new("\u{f017}").style(Style::new().font(icon(11.0)).color(if time_selected.get() { ACCENT } else { TEXT_MUTED })))
-							.child(Text::new(move || effective_time(|| clock.get(), move || use24.get(), move || time_selected.get(), move || picked_hour.get(), move || picked_minute.get())).style(Style::new().color(if time_selected.get() { ACCENT } else { TEXT_MUTED }).font(type_body_small()))),
+							.child(Text::new("\u{f017}").style(Style::new().font(icon(11.0)).color(if time_selected.get() { theme.get().palette.accent } else { theme.get().palette.text_muted })))
+							.child(Text::new(move || effective_time(|| clock.get(), move || use24.get(), move || time_selected.get(), move || picked_hour.get(), move || picked_minute.get())).style(Style::new().color(if time_selected.get() { theme.get().palette.accent } else { theme.get().palette.text_muted }).font(type_body_small()))),
 				)
 					.style(move || {
 						Style::new()
-							.background(if time_selected.get() { CHIP_ACTIVE_BG } else { INPUT_BG })
-							.border(1.0, if time_selected.get() { ACCENT } else { INPUT_BORDER })
+							.background(if time_selected.get() { theme.get().palette.surface_alt } else { theme.get().palette.surface_alt })
+							.border(1.0, if time_selected.get() { theme.get().palette.accent } else { theme.get().palette.border })
 							.radius(RADIUS_MD)
 							.padding(0, 10)
-							.height(INPUT_H)
+							.height(INPUT_H).color(theme.get().palette.text)
 					})
 					.cursor(CursorShape::Pointer)
 					.on_click(move |_| {
@@ -562,8 +547,8 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 					}),
 				)
 				.child(
-					Button::new(Text::new("\u{f067}").style(Style::new().font(icon(13.0)).color(Color::hex("#050505")).text_align(TextAlign::Center)))
-						.style(Style::new().width(38.0).height(INPUT_H).radius(RADIUS_MD).background(ACCENT))
+					Button::new(Text::new("\u{f067}").style(Style::new().font(icon(13.0)).color(theme.get().on_accent()).text_align(TextAlign::Center)))
+						.style(Style::new().width(38.0).height(INPUT_H).radius(RADIUS_MD).background(theme.get().palette.accent).color(theme.get().palette.text))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {
 							let text = reminder_input.get();
@@ -584,7 +569,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 	)
 		.child_when(
 			move || time_open.get(),
-			move |_cx| time_panel(use24, time_selected, picked_hour, picked_minute, time_open),
+			move |_cx| time_panel(use24, time_selected, picked_hour, picked_minute, time_open, theme),
 		)
 		.child(
 			Row::new()
@@ -601,7 +586,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 							String::new()
 						}
 					})
-					.style(Style::new().color(TEXT_DIM).font(type_body_medium())),
+					.style(Style::new().color(theme.get().palette.text_muted).font(type_body_medium())),
 				),
 		)
 		.child(
@@ -619,22 +604,22 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 						Row::new()
 							.gap(10)
 							.align(Align::Center)
-							.style(Style::new().height(44.0).padding(0, 12).background(CARD_LIFT).border(1.0, Color::hex("#22222A")).radius(RADIUS_MD))
-							.child(Column::new().style(Style::new().width(6.0).height(6.0).radius(RADIUS_XS).background(ACCENT)))
+							.style(Style::new().height(44.0).padding(0, 12).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_MD))
+							.child(Column::new().style(Style::new().width(6.0).height(6.0).radius(RADIUS_XS).background(theme.get().palette.accent)))
 							.child(
 								Column::new()
 									.style(Style::new().grow(1.0))
-									.child(Text::new(rem.title.clone()).elide(Elide::End).style(Style::new().color(TEXT).font(type_title_small()))),
+									.child(Text::new(rem.title.clone()).elide(Elide::End).style(Style::new().color(theme.get().palette.text).font(type_title_small()))),
 							)
 							.child(
 								Row::new()
 									.gap(4)
 									.align(Align::Center)
-									.style(Style::new().height(22.0).padding(0, 7).background(CHIP_ACTIVE_BG).radius(RADIUS_XS))
-									.child(Text::new(rem.time.clone()).style(Style::new().color(ACCENT).font(text_bold(10.0)))),
+									.style(Style::new().height(22.0).padding(0, 7).background(theme.get().palette.surface_alt).radius(RADIUS_XS))
+									.child(Text::new(rem.time.clone()).style(Style::new().color(theme.get().palette.accent).font(text_bold(10.0)))),
 							)
 							.child(
-								Button::new(Text::new("\u{f00d}").style(Style::new().font(icon(11.0)).color(TEXT_DIM).text_align(TextAlign::Center)))
+								Button::new(Text::new("\u{f00d}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text_muted).text_align(TextAlign::Center)))
 									.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 									.cursor(CursorShape::Pointer)
 					.on_click(move |_| { reminders.update(|v| v.retain(|r| r.id != id)); let sel = selected.get_untracked(); let all = reminders.get(); persist_reminders(&sel, &all); })
@@ -652,7 +637,7 @@ pub fn calendar_tab(cx: &Cx) -> Stack {
 			Row::new()
 				.gap(PANE_GAP as u32)
 				.align(Align::Start)
-				.style(Style::new().height(EXPANDED_H).padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32))
+				.style(Style::new().height(EXPANDED_H).padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32).color(theme.get().palette.text))
 				.child(left)
 				.child(right),
 		)

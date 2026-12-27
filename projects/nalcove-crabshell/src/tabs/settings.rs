@@ -1,8 +1,8 @@
 //! Settings tab: strict M3 card layout inside the expanded hub.
 //!
-//! The outer container is transparent so the `#050505` notch background shows
-//! through; the left category card and right settings card use the dark M3
-//! tokens (`CARD_BG`, `CARD_LIFT`, `CARD_BORDER`, `ACCENT`, ...). Every row is
+//! The outer container is transparent so the notch background shows
+//! through; the left category card and right settings card use the active
+//! theme palette (`surface`, `border`, `accent`, ...). Every row is
 //! a 48px row with a 40x22 pill switch. Config changes are written atomically
 //! to `~/.config/nalcove/settings.json`; the legacy `settings.txt` format is
 //! migrated on load. The header seeds from [`saved_theme`] and updates its
@@ -14,18 +14,17 @@ use std::process::Command;
 use crabshell_reactive::Signal;
 use crabshell_ui::prelude::*;
 use crabshell_ui::{ScrollView, TextInput};
+use crate::ui::{m3_card, m3_card_compact, m3_row_title, m3_slider, m3_subtitle, m3_switch, m3_title};
 use serde::{Deserialize, Serialize};
 
 use crate::theme::{
   atomic_write, build_theme, wallpaper_palette, Theme,
-  Tone, Polarity, WallpaperMode, DEFAULT_THEME, ACCENT_DEEP, palette_by_id, palettes,
-  safe_palette,
-  // M3 tokens used by the card layout.
-  ACCENT, CARD_BG, CARD_BORDER, CARD_LIFT, CARD_PADDING, CARD_PADDING_COMPACT, CHIP_ACTIVE_BG,
-  EXPANDED_H, EXPANDED_W, INPUT_BG, INPUT_BORDER, NOTCH_FILL, PANE_GAP, RADIUS_LG, RADIUS_MD,
-  RADIUS_SM, RADIUS_PILL, TAB_CONTENT_H, TAB_CONTENT_W, TAB_MARGIN_BOTTOM, TAB_MARGIN_TOP,
-  TAB_MARGIN_X, TEXT, TEXT_MUTED, TRACK, type_body_small, type_title_medium, type_title_small,
-  icon,
+  Tone, Polarity, WallpaperMode, DEFAULT_THEME, palette_by_id, palettes,
+safe_palette,
+  // Geometry used by the card layout.
+  CARD_PADDING, EXPANDED_H, EXPANDED_W, PANE_GAP, RADIUS_LG, RADIUS_MD,
+  RADIUS_SM, TAB_CONTENT_H, TAB_CONTENT_W, TAB_MARGIN_BOTTOM, TAB_MARGIN_TOP,
+  TAB_MARGIN_X, type_body_small, type_title_medium, icon,
 };
 
 pub const CONFIG_VERSION: u32 = 2;
@@ -188,6 +187,13 @@ pub enum WindowLayer {
   Bottom,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ShellStyle {
+  #[default]
+  Notch,
+  Bar,
+}
 impl Default for WindowLayer {
   fn default() -> Self {
     WindowLayer::Overlay
@@ -232,6 +238,8 @@ pub struct GeneralSettings {
   pub exclusive_zone: bool,
   #[serde(default)]
   pub top_margin_px: i32,
+  #[serde(default)]
+  pub shell_style: ShellStyle,
 }
 
 impl Default for GeneralSettings {
@@ -255,6 +263,7 @@ impl Default for GeneralSettings {
       hide_on_fullscreen: false,
       exclusive_zone: false,
       top_margin_px: 0,
+      shell_style: ShellStyle::Notch,
     }
   }
 }
@@ -935,6 +944,7 @@ struct GeneralSignals {
   hide_on_fullscreen: Signal<bool>,
   exclusive_zone: Signal<bool>,
   top_margin_px: Signal<i32>,
+  shell_style: Signal<ShellStyle>,
 }
 
 impl AppearanceSignals {
@@ -974,6 +984,7 @@ impl GeneralSignals {
       hide_on_fullscreen: self.hide_on_fullscreen.get(),
       exclusive_zone: self.exclusive_zone.get(),
       top_margin_px: self.top_margin_px.get(),
+      shell_style: self.shell_style.get(),
     }
   }
 }
@@ -1092,6 +1103,7 @@ impl Draft {
       hide_on_fullscreen: cx.signal(config.general.hide_on_fullscreen),
       exclusive_zone: cx.signal(config.general.exclusive_zone),
       top_margin_px: cx.signal(config.general.top_margin_px),
+      shell_style: cx.signal(config.general.shell_style),
     };
     let appearance = AppearanceSignals {
       theme: cx.signal(config.appearance.theme.clone()),
@@ -1427,7 +1439,11 @@ impl Draft {
 // M3 widgets
 // ---------------------------------------------------------------------------
 
-fn category_pill(cat: Category, category: Signal<String>) -> Button {
+fn category_pill(
+  cat: Category,
+  category: Signal<String>,
+  theme_signal: Signal<Theme>,
+) -> Button {
   Button::new(
     Row::new()
       .gap(4)
@@ -1435,91 +1451,53 @@ fn category_pill(cat: Category, category: Signal<String>) -> Button {
       .child(
         Text::new(cat.icon).style(move || {
           let active = category.get() == cat.id;
+          let palette = theme_signal.get().palette;
           Style::new()
             .font(icon(12.0))
-            .color(if active { ACCENT } else { TEXT_MUTED })
+            .color(if active { palette.accent } else { palette.text_muted })
         }),
       )
       .child(
         Text::new(cat.label).style(move || {
           let active = category.get() == cat.id;
+          let palette = theme_signal.get().palette;
           Style::new()
             .font(type_body_small())
-            .color(if active { ACCENT } else { TEXT_MUTED })
+            .color(if active { palette.accent } else { palette.text_muted })
         }),
       ),
   )
   .style(move || {
     let active = category.get() == cat.id;
+    let palette = theme_signal.get().palette;
     Style::new()
       .width(186.0)
       .height(32.0)
       .padding(8, 8)
       .radius(RADIUS_SM)
-      .background(if active { CHIP_ACTIVE_BG } else { CARD_LIFT })
-      .border(1.0, if active { ACCENT } else { CARD_BORDER })
-      .color(if active { ACCENT } else { TEXT_MUTED })
+      .background(if active { palette.surface_alt } else { palette.surface })
+      .border(1.0, if active { palette.accent } else { palette.border })
+      .color(if active { palette.accent } else { palette.text_muted })
   })
   .cursor(CursorShape::Pointer)
   .on_click(move |_| category.set(cat.id.to_owned()))
 }
 
-fn toggle_button(draft: &Draft, key: &'static str) -> Button {
+fn toggle_button(
+  draft: &Draft,
+  theme_signal: Signal<Theme>,
+  cx: &Cx,
+  key: &'static str,
+) -> Button {
   let signal = draft.signal(key);
   let draft = draft.clone();
-  Button::new(
-    Row::new()
-      .style(Style::new().width(34.0).height(16.0))
-      .child_when(
-        move || signal.get(),
-        move |_| {
-          Row::new()
-            .style(Style::new().width(34.0).height(16.0))
-            .child(Spacer::new().style(Style::new().width(18.0)))
-            .child(
-              Column::new().style(
-                Style::new()
-                  .width(16.0)
-                  .height(16.0)
-                  .radius(8.0)
-                  .background(NOTCH_FILL),
-              ),
-            )
-        },
-      )
-      .child_when(
-        move || !signal.get(),
-        move |_| {
-          Row::new()
-            .style(Style::new().width(34.0).height(16.0))
-            .child(
-              Column::new().style(
-                Style::new()
-                  .width(16.0)
-                  .height(16.0)
-                  .radius(8.0)
-                  .background(TEXT_MUTED),
-              ),
-            )
-            .child(Spacer::new().style(Style::new().width(18.0)))
-        },
-      ),
-  )
-  .style(move || {
-    let on = signal.get();
-    Style::new()
-      .width(40.0)
-      .height(22.0)
-      .radius(RADIUS_PILL)
-      .background(if on { ACCENT } else { TRACK })
-      .padding(0, 3)
-  })
-  .cursor(CursorShape::Pointer)
-  .on_click(move |_| {
-    let on = signal.get();
-    draft.set(key, !on);
-  })
+  m3_switch(cx, theme_signal, signal, move |on| draft.set(key, on))
 }
+
+const SHELL_OPTIONS: &[(&str, &str)] = &[
+  ("Notch", "notch"),
+  ("Bar", "bar"),
+];
 
 const TONE_OPTIONS: &[(&str, &str)] = &[
   ("Auto", "auto"),
@@ -1561,10 +1539,11 @@ fn option_label(
     .unwrap_or_else(|| value.to_owned())
 }
 
-fn popup_style() -> Style {
+fn popup_style(theme_signal: Signal<Theme>) -> Style {
+  let palette = theme_signal.get().palette;
   Style::new()
-    .background(CARD_BG)
-    .border(1.0, CARD_BORDER)
+    .background(palette.surface)
+    .border(1.0, palette.border)
     .radius(RADIUS_LG)
     .padding(8, 8)
 }
@@ -1574,29 +1553,39 @@ fn option_button(
   selected: bool,
   on_select: impl Fn(&str) + 'static + Clone,
   value: &'static str,
+  theme_signal: Signal<Theme>,
 ) -> Button {
   Button::new(
     Row::new()
       .gap(8)
       .align(Align::Center)
       .child(
-        Text::new(label).style(Style::new().color(if selected { ACCENT } else { TEXT }).font(type_body_small())),
+        Text::new(label).style(move || {
+          let palette = theme_signal.get().palette;
+          Style::new()
+            .color(if selected { palette.accent } else { palette.text })
+            .font(type_body_small())
+        }),
       )
       .child(
-        Text::new(if selected { "\u{2713}" } else { "" }).style(
-          Style::new().color(ACCENT).font(type_body_small()),
-        ),
+        Text::new(if selected { "\u{2713}" } else { "" }).style(move || {
+          let palette = theme_signal.get().palette;
+          Style::new()
+            .color(palette.accent)
+            .font(type_body_small())
+        }),
       ),
   )
   .style(move || {
+    let palette = theme_signal.get().palette;
     Style::new()
       .width(220.0)
       .height(30.0)
       .padding(0, 10)
       .radius(RADIUS_SM)
-      .background(if selected { CHIP_ACTIVE_BG } else { CARD_LIFT })
-      .border(1.0, if selected { ACCENT } else { CARD_BORDER })
-      .color(if selected { ACCENT } else { TEXT })
+      .background(if selected { palette.surface_alt } else { palette.surface })
+      .border(1.0, if selected { palette.accent } else { palette.border })
+      .color(if selected { palette.accent } else { palette.text })
   })
   .cursor(CursorShape::Pointer)
   .on_click(move |cx| {
@@ -1609,6 +1598,7 @@ fn select_button(
   current: impl Fn() -> String + Copy + 'static,
   options: &'static [(&'static str, &'static str)],
   on_select: impl Fn(&str) + 'static + Clone,
+  theme_signal: Signal<Theme>,
 ) -> Button {
   let on_select = on_select;
   Button::new(
@@ -1617,19 +1607,32 @@ fn select_button(
       .align(Align::Center)
       .child(
         Text::new(move || option_label(options, &current()))
-          .style(Style::new().color(TEXT).font(type_body_small())),
+          .style(move || {
+            let palette = theme_signal.get().palette;
+            Style::new()
+              .color(palette.text)
+              .font(type_body_small())
+          }),
       )
-      .child(Text::new("\u{25bc}").style(Style::new().color(TEXT_MUTED).font(type_body_small()))),
+      .child(
+        Text::new("\u{25bc}").style(move || {
+          let palette = theme_signal.get().palette;
+          Style::new()
+            .color(palette.text_muted)
+            .font(type_body_small())
+        }),
+      ),
   )
   .style(move || {
+    let palette = theme_signal.get().palette;
     Style::new()
       .width(220.0)
       .height(32.0)
       .padding(0, 10)
       .radius(RADIUS_SM)
-      .background(INPUT_BG)
-      .border(1.0, INPUT_BORDER)
-      .color(TEXT)
+      .background(palette.surface_alt)
+      .border(1.0, palette.border)
+      .color(palette.text)
   })
   .cursor(CursorShape::Pointer)
   .on_click(move |cx| {
@@ -1639,32 +1642,43 @@ fn select_button(
       let mut list = Column::new().gap(2);
       for &(label, value) in options {
         let selected = current() == value;
-        list = list.child(option_button(label, selected, on_select.clone(), value));
+        list = list.child(option_button(
+          label,
+          selected,
+          on_select.clone(),
+          value,
+          theme_signal,
+        ));
       }
-      PopupWindow::new().style(popup_style()).child(list)
+      PopupWindow::new().style(move || popup_style(theme_signal)).child(list)
     });
   })
 }
 
-fn swatch(hex: &str, size: f32) -> Column {
-  Column::new()
-    .style(
-      Style::new()
-        .width(size)
-        .height(size)
-        .radius(3.0)
-        .background(Color::parse(hex).unwrap_or(ACCENT))
-        .border(1.0, CARD_BORDER),
-    )
+fn swatch(hex: &'static str, size: f32, theme_signal: Signal<Theme>) -> Column {
+  Column::new().style(move || {
+    let palette = theme_signal.get().palette;
+    Style::new()
+      .width(size)
+      .height(size)
+      .radius(3.0)
+      .background(Color::parse(hex).unwrap_or(palette.accent))
+      .border(1.0, palette.border)
+  })
 }
 
-fn theme_popup(draft: &Draft) -> PopupWindow {
+fn theme_popup(draft: &Draft, theme_signal: Signal<Theme>) -> PopupWindow {
   let current = draft.appearance.theme.get();
   let mut list = Column::new()
     .gap(2)
     .child(
       Text::new("Built-in themes")
-        .style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+        .style(move || {
+          let palette = theme_signal.get().palette;
+          Style::new()
+            .color(palette.text_muted)
+            .font(type_body_small())
+        }),
     );
   for spec in palettes() {
     let selected = current == spec.id;
@@ -1676,21 +1690,32 @@ fn theme_popup(draft: &Draft) -> PopupWindow {
         Row::new()
           .gap(8)
           .align(Align::Center)
-          .child(swatch(spec.colors[0], 12.0))
-          .child(swatch(spec.colors[6], 12.0))
-          .child(swatch(spec.colors[4], 12.0))
-          .child(Text::new(name).style(Style::new().color(if selected { ACCENT } else { TEXT }).font(type_body_small())))
-          .child(Text::new(if selected { "\u{2713}" } else { "" }).style(Style::new().color(ACCENT))),
+          .child(swatch(spec.colors[0], 12.0, theme_signal))
+          .child(swatch(spec.colors[6], 12.0, theme_signal))
+          .child(swatch(spec.colors[4], 12.0, theme_signal))
+          .child(Text::new(name).style(move || {
+            let palette = theme_signal.get().palette;
+            Style::new()
+              .color(if selected { palette.accent } else { palette.text })
+              .font(type_body_small())
+          }))
+          .child(Text::new(if selected { "\u{2713}" } else { "" }).style(move || {
+            let palette = theme_signal.get().palette;
+            Style::new()
+              .color(palette.accent)
+              .font(type_body_small())
+          })),
       )
       .style(move || {
+        let palette = theme_signal.get().palette;
         Style::new()
           .width(260.0)
           .height(30.0)
           .padding(0, 10)
           .radius(RADIUS_SM)
-          .background(if selected { CHIP_ACTIVE_BG } else { CARD_LIFT })
-          .border(1.0, if selected { ACCENT } else { CARD_BORDER })
-          .color(if selected { ACCENT } else { TEXT })
+          .background(if selected { palette.surface_alt } else { palette.surface })
+          .border(1.0, if selected { palette.accent } else { palette.border })
+          .color(if selected { palette.accent } else { palette.text })
       })
       .cursor(CursorShape::Pointer)
       .on_click(move |cx| {
@@ -1700,10 +1725,12 @@ fn theme_popup(draft: &Draft) -> PopupWindow {
       }),
     );
   }
-  PopupWindow::new().style(popup_style()).child(list)
+  PopupWindow::new()
+    .style(move || popup_style(theme_signal))
+    .child(list)
 }
 
-fn accent_popup(draft: &Draft) -> PopupWindow {
+fn accent_popup(draft: &Draft, theme_signal: Signal<Theme>) -> PopupWindow {
   let current = draft.appearance.accent.get();
   let mut grid = Column::new().gap(6);
   for chunk in ACCENT_CHOICES.chunks(6) {
@@ -1715,15 +1742,21 @@ fn accent_popup(draft: &Draft) -> PopupWindow {
       row = row.child(
         Button::new(
           Column::new()
-            .style(
+            .style(move || {
+              let palette = theme_signal.get().palette;
               Style::new()
                 .width(22.0)
                 .height(22.0)
                 .radius(6.0)
-                .background(Color::parse(hex).unwrap_or(ACCENT))
-                .border(2.0, if selected { ACCENT } else { CARD_BORDER }),
-            )
-            .child(Text::new(if selected { "\u{2713}" } else { "" }).style(Style::new().color(TEXT).font(type_body_small()))),
+                .background(Color::parse(hex).unwrap_or(palette.accent))
+                .border(2.0, if selected { palette.accent } else { palette.border })
+            })
+            .child(Text::new(if selected { "\u{2713}" } else { "" }).style(move || {
+              let palette = theme_signal.get().palette;
+              Style::new()
+                .color(palette.text)
+                .font(type_body_small())
+            })),
         )
         .style(
           Style::new()
@@ -1750,15 +1783,21 @@ fn accent_popup(draft: &Draft) -> PopupWindow {
       .child(
         Button::new(
           Column::new()
-            .style(
+            .style(move || {
+              let palette = theme_signal.get().palette;
               Style::new()
                 .width(22.0)
                 .height(22.0)
                 .radius(6.0)
-                .background(CARD_LIFT)
-                .border(2.0, if default_selected { ACCENT } else { CARD_BORDER }),
-            )
-            .child(Text::new(if default_selected { "\u{2713}" } else { "" }).style(Style::new().color(TEXT_MUTED).font(type_body_small()))),
+                .background(palette.surface_alt)
+                .border(2.0, if default_selected { palette.accent } else { palette.border })
+            })
+            .child(Text::new(if default_selected { "\u{2713}" } else { "" }).style(move || {
+              let palette = theme_signal.get().palette;
+              Style::new()
+                .color(palette.text_muted)
+                .font(type_body_small())
+            })),
         )
         .style(
           Style::new()
@@ -1773,14 +1812,19 @@ fn accent_popup(draft: &Draft) -> PopupWindow {
           crate::notch::set_popups(false);
         }),
       )
-      .child(Text::new("Default").style(Style::new().color(TEXT_MUTED).font(type_body_small()))),
+      .child(Text::new("Default").style(move || {
+        let palette = theme_signal.get().palette;
+        Style::new()
+          .color(palette.text_muted)
+          .font(type_body_small())
+      })),
   );
   PopupWindow::new()
-    .style(popup_style())
+    .style(move || popup_style(theme_signal))
     .child(Column::new().gap(6).child(grid))
 }
 
-fn theme_control(draft: &Draft) -> Button {
+fn theme_control(draft: &Draft, theme_signal: Signal<Theme>) -> Button {
   let draft = draft.clone();
   Button::new(
     Row::new()
@@ -1795,7 +1839,7 @@ fn theme_control(draft: &Draft) -> Button {
             .height(12.0)
             .radius(3.0)
             .background(palette.accent)
-            .border(1.0, CARD_BORDER)
+            .border(1.0, theme_signal.get().palette.border)
         }),
       )
       .child(Text::new(move || {
@@ -1803,27 +1847,33 @@ fn theme_control(draft: &Draft) -> Button {
           .map(|palette| palette.name)
           .unwrap_or_else(|| DEFAULT_THEME.to_owned())
       })
-      .style(Style::new().color(TEXT).font(type_body_small()))),
+      .style(move || {
+        let palette = theme_signal.get().palette;
+        Style::new()
+          .color(palette.text)
+          .font(type_body_small())
+      })),
   )
   .style(move || {
+    let palette = theme_signal.get().palette;
     Style::new()
       .width(240.0)
       .height(32.0)
       .padding(0, 10)
       .radius(RADIUS_SM)
-      .background(INPUT_BG)
-      .border(1.0, INPUT_BORDER)
-      .color(TEXT)
+      .background(palette.surface_alt)
+      .border(1.0, palette.border)
+      .color(palette.text)
   })
   .cursor(CursorShape::Pointer)
   .on_click(move |cx| {
     let draft = draft.clone();
     crate::notch::set_popups(true);
-    cx.open_popup(move |_| theme_popup(&draft));
+    cx.open_popup(move |_| theme_popup(&draft, theme_signal));
   })
 }
 
-fn accent_control(draft: &Draft) -> Button {
+fn accent_control(draft: &Draft, theme_signal: Signal<Theme>) -> Button {
   let draft = draft.clone();
   Button::new(
     Row::new()
@@ -1832,15 +1882,15 @@ fn accent_control(draft: &Draft) -> Button {
       .child(Column::new().style(move || {
         let accent = draft.appearance.accent.get();
         let color = match accent.as_deref() {
-          Some(hex) => Color::parse(hex).unwrap_or(ACCENT),
-          None => ACCENT,
+          Some(hex) => Color::parse(hex).unwrap_or_else(|| theme_signal.get().palette.accent),
+          None => theme_signal.get().palette.accent,
         };
         Style::new()
           .width(12.0)
           .height(12.0)
           .radius(3.0)
           .background(color)
-          .border(1.0, CARD_BORDER)
+          .border(1.0, theme_signal.get().palette.border)
       }))
       .child(Text::new(move || {
         draft
@@ -1850,23 +1900,29 @@ fn accent_control(draft: &Draft) -> Button {
           .map(|hex| format!("Accent {hex}"))
           .unwrap_or_else(|| "Accent".to_owned())
       })
-      .style(Style::new().color(TEXT).font(type_body_small()))),
+      .style(move || {
+        let palette = theme_signal.get().palette;
+        Style::new()
+          .color(palette.text)
+          .font(type_body_small())
+      })),
   )
   .style(move || {
+    let palette = theme_signal.get().palette;
     Style::new()
       .width(240.0)
       .height(32.0)
       .padding(0, 10)
       .radius(RADIUS_SM)
-      .background(INPUT_BG)
-      .border(1.0, INPUT_BORDER)
-      .color(TEXT)
+      .background(palette.surface_alt)
+      .border(1.0, palette.border)
+      .color(palette.text)
   })
   .cursor(CursorShape::Pointer)
   .on_click(move |cx| {
     let draft = draft.clone();
     crate::notch::set_popups(true);
-    cx.open_popup(move |_| accent_popup(&draft));
+    cx.open_popup(move |_| accent_popup(&draft, theme_signal));
   })
 }
 
@@ -1876,6 +1932,7 @@ fn stepper_control(
   min: u32,
   max: u32,
   set: impl Fn(u32) + 'static + Clone,
+  theme_signal: Signal<Theme>,
 ) -> Row {
   let minus = {
     let set = set.clone();
@@ -1896,33 +1953,41 @@ fn stepper_control(
     .align(Align::Center)
     .child(
       Button::new(Text::new("-"))
-        .style(
+        .style(move || {
+          let palette = theme_signal.get().palette;
           Style::new()
             .width(44.0)
             .height(32.0)
             .radius(RADIUS_SM)
-            .background(CARD_LIFT)
-            .border(1.0, CARD_BORDER)
-            .color(TEXT),
-        )
+            .background(palette.surface_alt)
+            .border(1.0, palette.border)
+            .color(palette.text)
+        })
         .cursor(CursorShape::Pointer)
         .on_click(minus),
     )
     .child(
       Text::new(move || format!("{} ms", value()))
-        .style(Style::new().width(110.0).color(TEXT).font(type_body_small())),
+        .style(move || {
+          let palette = theme_signal.get().palette;
+          Style::new()
+            .width(110.0)
+            .color(palette.text)
+            .font(type_body_small())
+        }),
     )
     .child(
       Button::new(Text::new("+"))
-        .style(
+        .style(move || {
+          let palette = theme_signal.get().palette;
           Style::new()
             .width(44.0)
             .height(32.0)
             .radius(RADIUS_SM)
-            .background(CARD_LIFT)
-            .border(1.0, CARD_BORDER)
-            .color(TEXT),
-        )
+            .background(palette.surface_alt)
+            .border(1.0, palette.border)
+            .color(palette.text)
+        })
         .cursor(CursorShape::Pointer)
         .on_click(plus),
     )
@@ -1934,40 +1999,39 @@ fn row_shell(
   control: Box<dyn Widget>,
   row_w: f32,
   height: f32,
+  theme_signal: Signal<Theme>,
 ) -> Row {
   Row::new()
     .gap(10)
     .align(Align::Center)
     .justify(Justify::SpaceBetween)
-    .style(
+    .style(move || {
+      let palette = theme_signal.get().palette;
       Style::new()
         .width(row_w)
         .height(height)
         .padding(10, 12)
         .radius(RADIUS_MD)
-        .background(CARD_LIFT)
-        .border(1.0, CARD_BORDER),
-    )
+        .background(palette.surface_alt)
+        .border(1.0, palette.border)
+    })
     .child(
       Column::new()
         .gap(2)
         .style(Style::new().grow(1.0).min_width(0.0))
         .child(
-          Text::new(title)
-            .max_lines(2)
-            .style(Style::new().color(TEXT).font(type_title_small())),
+          m3_row_title(theme_signal, title).max_lines(2),
         )
         .child(
-          Text::new(desc)
+          m3_subtitle(theme_signal, desc)
             .max_lines(2)
-            .elide(Elide::End)
-            .style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+            .elide(Elide::End),
         ),
     )
     .child(control)
 }
 
-fn visible_tabs_control(draft: &Draft) -> Column {
+fn visible_tabs_control(draft: &Draft, theme_signal: Signal<Theme>) -> Column {
   let mut columns = Column::new().gap(6);
   for chunk in HUB_TABS.chunks(4) {
     let mut row = Row::new().gap(6).align(Align::Center);
@@ -1975,24 +2039,30 @@ fn visible_tabs_control(draft: &Draft) -> Column {
       let tab = *tab;
       let draft = draft.clone();
       row = row.child(
-        Button::new(Text::new(tab).style(Style::new().color(TEXT).font(type_body_small())))
-          .style(move || {
-            let on = draft
-              .modules
-              .visible_hub_tabs
-              .get()
-              .iter()
-              .any(|current| current == tab);
-            Style::new()
-              .height(28.0)
-              .padding(0, 10)
-              .radius(RADIUS_SM)
-              .background(if on { CHIP_ACTIVE_BG } else { CARD_LIFT })
-              .border(1.0, if on { ACCENT } else { CARD_BORDER })
-              .color(if on { ACCENT } else { TEXT_MUTED })
-          })
-          .cursor(CursorShape::Pointer)
-          .on_click(move |_| draft.toggle_visible_hub_tab(tab)),
+        Button::new(Text::new(tab).style(move || {
+          let palette = theme_signal.get().palette;
+          Style::new()
+            .color(palette.text_muted)
+            .font(type_body_small())
+        }))
+        .style(move || {
+          let on = draft
+            .modules
+            .visible_hub_tabs
+            .get()
+            .iter()
+            .any(|current| current == tab);
+          let palette = theme_signal.get().palette;
+          Style::new()
+            .height(28.0)
+            .padding(0, 10)
+            .radius(RADIUS_SM)
+            .background(if on { palette.surface_alt } else { palette.surface })
+            .border(1.0, if on { palette.accent } else { palette.border })
+            .color(if on { palette.accent } else { palette.text_muted })
+        })
+        .cursor(CursorShape::Pointer)
+        .on_click(move |_| draft.toggle_visible_hub_tab(tab)),
       );
     }
     columns = columns.child(row);
@@ -2000,7 +2070,7 @@ fn visible_tabs_control(draft: &Draft) -> Column {
   columns
 }
 
-fn wallpaper_path_control(draft: &Draft) -> Row {
+fn wallpaper_path_control(draft: &Draft, theme_signal: Signal<Theme>) -> Row {
   let path = draft.appearance.wallpaper_path;
   let apply = draft.clone();
   Row::new()
@@ -2009,28 +2079,30 @@ fn wallpaper_path_control(draft: &Draft) -> Row {
     .child(
       TextInput::new(path)
         .placeholder("/path/to/wallpaper.png")
-        .style(
+        .style(move || {
+          let palette = theme_signal.get().palette;
           Style::new()
             .width(250.0)
             .height(32.0)
             .padding(0, 10)
-            .background(INPUT_BG)
-            .border(1.0, INPUT_BORDER)
-            .color(TEXT)
-            .font(type_body_small()),
-        ),
+            .background(palette.surface_alt)
+            .border(1.0, palette.border)
+            .color(palette.text)
+            .font(type_body_small())
+        }),
     )
     .child(
       Button::new(Text::new("Apply"))
-        .style(
+        .style(move || {
+          let palette = theme_signal.get().palette;
           Style::new()
             .width(72.0)
             .height(32.0)
             .radius(RADIUS_SM)
-            .background(CHIP_ACTIVE_BG)
-            .border(1.0, ACCENT)
-            .color(ACCENT),
-        )
+            .background(palette.surface_alt)
+            .border(1.0, palette.accent)
+            .color(palette.accent)
+        })
         .cursor(CursorShape::Pointer)
         .on_click(move |_| {
           let path = apply.appearance.wallpaper_path.get();
@@ -2039,68 +2111,70 @@ fn wallpaper_path_control(draft: &Draft) -> Row {
     )
 }
 
-fn blur_control(draft: &Draft) -> Row {
+fn blur_control(draft: &Draft, theme_signal: Signal<Theme>) -> Row {
   let draft = draft.clone();
+  let persist = draft.clone();
   Row::new()
     .gap(8)
     .align(Align::Center)
     .child(
-      Slider::new(draft.appearance.blur)
-        .range(0.0, 20.0)
-        .step(1.0)
-        .style(
-          Style::new()
-            .width(240.0)
-            .height(20.0)
-            .background(CARD_LIFT)
-            .border(1.0, CARD_BORDER),
-        )
-        .fill_style(Style::new().background(ACCENT).radius(2.0))
-        .handle_style(
-          Style::new()
-            .width(16.0)
-            .height(16.0)
-            .radius(8.0)
-            .background(TEXT)
-            .border(1.0, CARD_BORDER),
-        ),
+      m3_slider(
+        theme_signal,
+        draft.appearance.blur,
+        0.0,
+        20.0,
+        240.0,
+        move |value| persist.appearance.blur.set(value.round()),
+      ),
     )
     .child(
       Text::new(move || format!("{:.0}%", draft.appearance.blur.get()))
-        .style(Style::new().width(56.0).color(TEXT_MUTED).font(type_body_small())),
+        .style(move || {
+          let palette = theme_signal.get().palette;
+          Style::new()
+            .width(56.0)
+            .color(palette.text_muted)
+            .font(type_body_small())
+        }),
     )
 }
 
-fn reset_confirm(draft: &Draft, status: Signal<String>) -> PopupWindow {
+fn reset_confirm(
+  draft: &Draft,
+  status: Signal<String>,
+  theme_signal: Signal<Theme>,
+) -> PopupWindow {
   let draft = draft.clone();
   PopupWindow::new()
-    .style(popup_style())
+    .style(move || popup_style(theme_signal))
     .child(
       Column::new()
         .gap(10)
-        .child(Text::new("Reset all settings?").style(Style::new().color(TEXT).font(type_title_medium())))
         .child(
-          Text::new("All settings return to defaults and the safe contrast palette.")
-            .max_lines(3)
-            .style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+          m3_title(theme_signal, "Reset all settings?"),
+        )
+        .child(
+          m3_subtitle(theme_signal, "All settings return to defaults and the safe contrast palette.")
+            .max_lines(3),
         )
         .child(
           Row::new()
             .gap(8)
             .align(Align::Center)
             .justify(Justify::End)
-            .style(Style::new().width(f32::MAX))
+            .style(Style::new().width(360.0))
             .child(
               Button::new(Text::new("Cancel"))
-                .style(
+                .style(move || {
+                  let palette = theme_signal.get().palette;
                   Style::new()
                     .width(80.0)
                     .height(32.0)
                     .radius(RADIUS_SM)
-                    .background(CARD_LIFT)
-                    .border(1.0, CARD_BORDER)
-                    .color(TEXT),
-                )
+                    .background(palette.surface_alt)
+                    .border(1.0, palette.border)
+                    .color(palette.text)
+                })
                 .cursor(CursorShape::Pointer)
                 .on_click(|cx| {
                   crate::notch::set_popups(false);
@@ -2109,15 +2183,16 @@ fn reset_confirm(draft: &Draft, status: Signal<String>) -> PopupWindow {
             )
             .child(
               Button::new(Text::new("Reset"))
-                .style(
+                .style(move || {
+                  let palette = theme_signal.get().palette;
                   Style::new()
                     .width(80.0)
                     .height(32.0)
                     .radius(RADIUS_SM)
-                    .background(ACCENT_DEEP)
-                    .color(TEXT)
-                    .font(type_body_small()),
-                )
+                    .background(palette.danger)
+                    .color(theme_signal.get().on_accent())
+                    .font(type_body_small())
+                })
                 .cursor(CursorShape::Pointer)
                 .on_click(move |cx| {
                   draft.reset_all();
@@ -2130,7 +2205,11 @@ fn reset_confirm(draft: &Draft, status: Signal<String>) -> PopupWindow {
     )
 }
 
-fn about_actions_control(draft: &Draft, status: Signal<String>) -> Column {
+fn about_actions_control(
+  draft: &Draft,
+  status: Signal<String>,
+  theme_signal: Signal<Theme>,
+) -> Column {
   let draft = draft.clone();
   let restart_draft = draft.clone();
   let folder_draft = draft.clone();
@@ -2152,7 +2231,12 @@ Theme: {}",
             .unwrap_or_else(|| DEFAULT_THEME.to_owned())
         )
       })
-      .style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+      .style(move || {
+        let palette = theme_signal.get().palette;
+        Style::new()
+          .color(palette.text_muted)
+          .font(type_body_small())
+      }),
     )
     .child(
       Column::new()
@@ -2162,16 +2246,17 @@ Theme: {}",
             .gap(6)
             .child(
               Button::new(Text::new("Restart shell"))
-                .style(
+                .style(move || {
+                  let palette = theme_signal.get().palette;
                   Style::new()
                     .height(32.0)
                     .padding(0, 12)
                     .radius(RADIUS_SM)
-                    .background(CARD_LIFT)
-                    .border(1.0, CARD_BORDER)
-                    .color(TEXT)
-                    .font(type_body_small()),
-                )
+                    .background(palette.surface_alt)
+                    .border(1.0, palette.border)
+                    .color(palette.text)
+                    .font(type_body_small())
+                })
                 .cursor(CursorShape::Pointer)
                 .on_click(move |_| {
                   let _ = Command::new("niri")
@@ -2183,16 +2268,17 @@ Theme: {}",
             )
             .child(
               Button::new(Text::new("Open config folder"))
-                .style(
+                .style(move || {
+                  let palette = theme_signal.get().palette;
                   Style::new()
                     .height(32.0)
                     .padding(0, 12)
                     .radius(RADIUS_SM)
-                    .background(CARD_LIFT)
-                    .border(1.0, CARD_BORDER)
-                    .color(TEXT)
-                    .font(type_body_small()),
-                )
+                    .background(palette.surface_alt)
+                    .border(1.0, palette.border)
+                    .color(palette.text)
+                    .font(type_body_small())
+                })
                 .cursor(CursorShape::Pointer)
                 .on_click(move |_| {
                   let _ = Command::new("sh")
@@ -2208,35 +2294,37 @@ Theme: {}",
             .gap(6)
             .child(
               Button::new(Text::new("Reset defaults"))
-                .style(
+                .style(move || {
+                  let palette = theme_signal.get().palette;
                   Style::new()
                     .height(32.0)
                     .padding(0, 12)
                     .radius(RADIUS_SM)
-                    .background(CARD_LIFT)
-                    .border(1.0, CARD_BORDER)
-                    .color(TEXT)
-                    .font(type_body_small()),
-                )
+                    .background(palette.surface_alt)
+                    .border(1.0, palette.border)
+                    .color(palette.text)
+                    .font(type_body_small())
+                })
                 .cursor(CursorShape::Pointer)
                 .on_click(move |cx| {
                   let draft = reset_draft.clone();
                   crate::notch::set_popups(true);
-                  cx.open_popup(move |_| reset_confirm(&draft, status));
+                  cx.open_popup(move |_| reset_confirm(&draft, status, theme_signal));
                 }),
             )
             .child(
               Button::new(Text::new("Check updates"))
-                .style(
+                .style(move || {
+                  let palette = theme_signal.get().palette;
                   Style::new()
                     .height(32.0)
                     .padding(0, 12)
                     .radius(RADIUS_SM)
-                    .background(CARD_LIFT)
-                    .border(1.0, CARD_BORDER)
-                    .color(TEXT)
-                    .font(type_body_small()),
-                )
+                    .background(palette.surface_alt)
+                    .border(1.0, palette.border)
+                    .color(palette.text)
+                    .font(type_body_small())
+                })
                 .cursor(CursorShape::Pointer)
                 .on_click(move |_| {
                   update_status.set("Unavailable: update check is not wired".to_owned());
@@ -2270,6 +2358,7 @@ fn category_rows(cat: &'static Category) -> Vec<RowItem> {
       rows.push(RowItem::Custom("general.keep_open_during_drag"));
       rows.push(RowItem::Custom("general.close_on_app_launch"));
       rows.push(RowItem::Custom("general.window_layer"));
+      rows.push(RowItem::Custom("general.shell_style"));
       rows.push(RowItem::Custom("general.hide_on_fullscreen"));
       rows.push(RowItem::Custom("general.exclusive_zone"));
       rows.push(RowItem::Custom("general.top_margin_px"));
@@ -2295,7 +2384,7 @@ fn category_rows(cat: &'static Category) -> Vec<RowItem> {
   rows
 }
 
-fn delay_pills_control(draft: &Draft) -> Row {
+fn delay_pills_control(draft: &Draft, theme_signal: Signal<Theme>) -> Row {
   let options: [(u64, &str); 4] = [
     (0, "Instant 0ms"),
     (250, "Fast 250ms"),
@@ -2310,14 +2399,15 @@ fn delay_pills_control(draft: &Draft) -> Row {
         .style(move || {
           let selected = control_draft.general.auto_close_delay_ms.get() == ms;
           let smart = control_draft.general.smart_auto_close.get();
+          let palette = theme_signal.get().palette;
           Style::new()
             .width(136.0)
             .height(28.0)
             .padding(0, 10)
             .radius(RADIUS_SM)
-            .background(if selected { CHIP_ACTIVE_BG } else { CARD_LIFT })
-            .border(1.0, if selected { ACCENT } else { CARD_BORDER })
-            .color(if selected { ACCENT } else { TEXT_MUTED })
+            .background(if selected { palette.surface_alt } else { palette.surface })
+            .border(1.0, if selected { palette.accent } else { palette.border })
+            .color(if selected { palette.accent } else { palette.text_muted })
             .opacity(if smart { 1.0 } else { 0.40 })
         })
         .enabled(move || control_draft.general.smart_auto_close.get())
@@ -2328,7 +2418,7 @@ fn delay_pills_control(draft: &Draft) -> Row {
   row
 }
 
-fn layer_pills_control(draft: &Draft) -> Row {
+fn layer_pills_control(draft: &Draft, theme_signal: Signal<Theme>) -> Row {
   let options: [(WindowLayer, &str); 3] = [
     (WindowLayer::Overlay, "Always on Top"),
     (WindowLayer::Top, "Normal"),
@@ -2341,14 +2431,15 @@ fn layer_pills_control(draft: &Draft) -> Row {
       Button::new(Text::new(label).style(Style::new().font(type_body_small())))
         .style(move || {
           let selected = control_draft.general.window_layer.get() == layer;
+          let palette = theme_signal.get().palette;
           Style::new()
             .width(136.0)
             .height(28.0)
             .padding(0, 10)
             .radius(RADIUS_SM)
-            .background(if selected { CHIP_ACTIVE_BG } else { CARD_LIFT })
-            .border(1.0, if selected { ACCENT } else { CARD_BORDER })
-            .color(if selected { ACCENT } else { TEXT_MUTED })
+            .background(if selected { palette.surface_alt } else { palette.surface })
+            .border(1.0, if selected { palette.accent } else { palette.border })
+            .color(if selected { palette.accent } else { palette.text_muted })
         })
         .cursor(CursorShape::Pointer)
         .on_click(move |_| control_draft.set_window_layer(layer)),
@@ -2357,7 +2448,7 @@ fn layer_pills_control(draft: &Draft) -> Row {
   row
 }
 
-fn margin_pills_control(draft: &Draft) -> Row {
+fn margin_pills_control(draft: &Draft, theme_signal: Signal<Theme>) -> Row {
   let options: [i32; 4] = [0, 4, 8, 12];
   let mut row = Row::new().gap(6).align(Align::Center);
   for margin in options {
@@ -2366,14 +2457,15 @@ fn margin_pills_control(draft: &Draft) -> Row {
       Button::new(Text::new(format!("{margin}px")).style(Style::new().font(type_body_small())))
         .style(move || {
           let selected = control_draft.general.top_margin_px.get() == margin;
+          let palette = theme_signal.get().palette;
           Style::new()
             .width(72.0)
             .height(28.0)
             .padding(0, 10)
             .radius(RADIUS_SM)
-            .background(if selected { CHIP_ACTIVE_BG } else { CARD_LIFT })
-            .border(1.0, if selected { ACCENT } else { CARD_BORDER })
-            .color(if selected { ACCENT } else { TEXT_MUTED })
+            .background(if selected { palette.surface_alt } else { palette.surface })
+            .border(1.0, if selected { palette.accent } else { palette.border })
+            .color(if selected { palette.accent } else { palette.text_muted })
         })
         .cursor(CursorShape::Pointer)
         .on_click(move |_| control_draft.set_top_margin_px(margin)),
@@ -2387,6 +2479,8 @@ fn custom_row(
   status: Signal<String>,
   key: &str,
   row_w: f32,
+  cx: &Cx,
+  theme_signal: Signal<Theme>,
 ) -> Row {
   let draft = draft.clone();
   match key {
@@ -2402,17 +2496,20 @@ fn custom_row(
           0,
           5000,
           move |value| set_draft.set_auto_collapse_delay(value),
+          theme_signal,
         )
       }),
       row_w,
       72.0,
+      theme_signal,
     ),
     "general.clock_24h" => row_shell(
       "24-hour clock",
       "Use 24-hour time in the hub and peek.",
-      Box::new(toggle_button(&draft, "clock_24h")),
+      Box::new(toggle_button(&draft, theme_signal, cx, "clock_24h")),
       row_w,
       48.0,
+      theme_signal,
     ),
     "general.default_peek_tab" => row_shell(
       "Default peek tab",
@@ -2424,31 +2521,36 @@ fn custom_row(
           move || current_draft.general.default_peek_tab.get(),
           DEFAULT_PEEK_OPTIONS,
           move |tab| set_draft.set_default_peek_tab(tab.to_owned()),
+          theme_signal,
         )
       }),
       row_w,
       48.0,
+      theme_signal,
     ),
     "appearance.theme" => row_shell(
       "Theme",
       "Built-in palette or wallpaper extraction.",
-      Box::new(theme_control(&draft)),
+      Box::new(theme_control(&draft, theme_signal)),
       row_w,
       48.0,
+      theme_signal,
     ),
     "appearance.accent" => row_shell(
       "Accent color",
       "Override the palette accent, or use the default.",
-      Box::new(accent_control(&draft)),
+      Box::new(accent_control(&draft, theme_signal)),
       row_w,
       48.0,
+      theme_signal,
     ),
     "appearance.wallpaper_path" => row_shell(
       "Wallpaper path",
       "Image used when extracting a wallpaper palette.",
-      Box::new(wallpaper_path_control(&draft)),
+      Box::new(wallpaper_path_control(&draft, theme_signal)),
       row_w,
       72.0,
+      theme_signal,
     ),
     "appearance.tone" => row_shell(
       "Tone",
@@ -2469,9 +2571,11 @@ fn custom_row(
           };
           draft.set_tone(tone);
         },
+        theme_signal,
       )),
       row_w,
       48.0,
+      theme_signal,
     ),
     "appearance.polarity" => row_shell(
       "Polarity",
@@ -2491,23 +2595,27 @@ fn custom_row(
           };
           draft.set_polarity(polarity);
         },
+        theme_signal,
       )),
       row_w,
       48.0,
+      theme_signal,
     ),
     "appearance.blur" => row_shell(
       "Hub blur",
       "Blur strength for the hub background.",
-      Box::new(blur_control(&draft)),
+      Box::new(blur_control(&draft, theme_signal)),
       row_w,
       72.0,
+      theme_signal,
     ),
     "modules.visible_tabs" => row_shell(
       "Visible hub tabs",
       "Choose which tabs appear in the expanded hub.",
-      Box::new(visible_tabs_control(&draft)),
+      Box::new(visible_tabs_control(&draft, theme_signal)),
       row_w,
       190.0,
+      theme_signal,
     ),
     "keybinds.hover_trigger" => row_shell(
       "Hover trigger",
@@ -2516,9 +2624,11 @@ fn custom_row(
         move || draft.keybinds.hover_trigger.get(),
         HOVER_TRIGGER_OPTIONS,
         move |value| draft.set_hover_trigger(value.to_owned()),
+        theme_signal,
       )),
       row_w,
       48.0,
+      theme_signal,
     ),
     "keybinds.hover_delay" => row_shell(
       "Hover delay",
@@ -2532,10 +2642,12 @@ fn custom_row(
           0,
           2000,
           move |value| set_draft.set_hover_delay(value),
+          theme_signal,
         )
       }),
       row_w,
       72.0,
+      theme_signal,
     ),
     "keybinds.click_outside" => row_shell(
       "Click outside",
@@ -2544,9 +2656,11 @@ fn custom_row(
         move || draft.keybinds.click_outside.get(),
         CLICK_OUTSIDE_OPTIONS,
         move |value| draft.set_click_outside(value.to_owned()),
+        theme_signal,
       )),
       row_w,
       48.0,
+      theme_signal,
     ),
     "keybinds.wheel_scroll" => row_shell(
       "Wheel scroll",
@@ -2555,81 +2669,116 @@ fn custom_row(
         move || draft.keybinds.wheel_scroll.get(),
         WHEEL_OPTIONS,
         move |value| draft.set_wheel_scroll(value.to_owned()),
+        theme_signal,
       )),
       row_w,
       48.0,
+      theme_signal,
     ),
     "general.smart_auto_close" => row_shell(
       "Smart auto-close",
       "Intelligently keep the hub open while typing, dragging, or pinned.",
-      Box::new(toggle_button(&draft, "smart_auto_close")),
+      Box::new(toggle_button(&draft, theme_signal, cx, "smart_auto_close")),
       row_w,
       48.0,
+      theme_signal,
     ),
     "general.auto_close_delay" => row_shell(
       "Collapse delay",
       "Grace period before collapsing when the pointer leaves.",
-      Box::new(delay_pills_control(&draft)),
+      Box::new(delay_pills_control(&draft, theme_signal)),
       row_w,
       48.0,
+      theme_signal,
     ),
     "general.keep_open_while_typing" => row_shell(
       "Hold open while typing",
       "Stay expanded when a search or text field is focused.",
-      Box::new(toggle_button(&draft, "keep_open_while_typing")),
+      Box::new(toggle_button(&draft, theme_signal, cx, "keep_open_while_typing")),
       row_w,
       48.0,
+      theme_signal,
     ),
     "general.keep_open_during_drag" => row_shell(
       "Hold open during drag",
       "Stay expanded while dragging files or arranging displays.",
-      Box::new(toggle_button(&draft, "keep_open_during_drag")),
+      Box::new(toggle_button(&draft, theme_signal, cx, "keep_open_during_drag")),
       row_w,
       48.0,
+      theme_signal,
     ),
     "general.close_on_app_launch" => row_shell(
       "Collapse after app launch",
       "Return to pill immediately after opening an app.",
-      Box::new(toggle_button(&draft, "close_on_app_launch")),
+      Box::new(toggle_button(&draft, theme_signal, cx, "close_on_app_launch")),
       row_w,
       48.0,
+      theme_signal,
     ),
     "general.window_layer" => row_shell(
       "Window layer",
       "Choose whether the notch stays above fullscreen windows or yields to them.",
-      Box::new(layer_pills_control(&draft)),
+      Box::new(layer_pills_control(&draft, theme_signal)),
       row_w,
       48.0,
+      theme_signal,
+    ),
+    "general.shell_style" => row_shell(
+      "Shell layout",
+      "Notch popup or a full-width top bar.",
+      Box::new({
+        let current_draft = draft.clone();
+        select_button(
+          move || match current_draft.general.shell_style.get() {
+            ShellStyle::Bar => "bar",
+            ShellStyle::Notch => "notch",
+          }
+          .to_owned(),
+          SHELL_OPTIONS,
+          move |value| {
+            let style = if value == "bar" { ShellStyle::Bar } else { ShellStyle::Notch };
+            current_draft.general.shell_style.set(style);
+          },
+          theme_signal,
+        )
+      }),
+      row_w,
+      48.0,
+      theme_signal,
     ),
     "general.hide_on_fullscreen" => row_shell(
       "Yield to fullscreen apps",
       "Automatically hide behind fullscreen games and videos.",
-      Box::new(toggle_button(&draft, "hide_on_fullscreen")),
+      Box::new(toggle_button(&draft, theme_signal, cx, "hide_on_fullscreen")),
       row_w,
       48.0,
+      theme_signal,
     ),
     "general.exclusive_zone" => row_shell(
       "Reserve top bar space",
       "Push tiled windows below the collapsed notch pill.",
-      Box::new(toggle_button(&draft, "exclusive_zone")),
+      Box::new(toggle_button(&draft, theme_signal, cx, "exclusive_zone")),
       row_w,
       48.0,
+      theme_signal,
     ),
     "general.top_margin_px" => row_shell(
       "Notch top margin",
       "Vertical offset from the top monitor edge.",
-      Box::new(margin_pills_control(&draft)),
+      Box::new(margin_pills_control(&draft, theme_signal)),
       row_w,
       48.0,
+      theme_signal,
     ),
     "about.actions" => row_shell(
       "About",
       "Diagnostics, config location and shell actions.",
-      Box::new(about_actions_control(&draft, status)),
+      Box::new(about_actions_control(&draft, status, theme_signal)),
       row_w,
       190.0,
+      theme_signal,
     ),
-    _ => row_shell("Settings", "", Box::new(Column::new()), row_w, 48.0),
+    _ => row_shell("Settings", "", Box::new(Column::new()), row_w, 48.0, theme_signal),
   }
 }
 
@@ -2638,11 +2787,13 @@ fn render_row(
   status: Signal<String>,
   row_w: f32,
   item: &RowItem,
+  cx: &Cx,
+  theme_signal: Signal<Theme>,
 ) -> Box<dyn Widget> {
   match item {
-    RowItem::Setting(setting) => Box::new(setting_row_in(draft, None, setting, row_w)),
-    RowItem::Search(cat, setting) => Box::new(setting_row_in(draft, Some(cat), setting, row_w)),
-    RowItem::Custom(key) => Box::new(custom_row(draft, status, key, row_w)),
+    RowItem::Setting(setting) => Box::new(setting_row_in(draft, None, setting, row_w, cx, theme_signal)),
+    RowItem::Search(cat, setting) => Box::new(setting_row_in(draft, Some(cat), setting, row_w, cx, theme_signal)),
+    RowItem::Custom(key) => Box::new(custom_row(draft, status, key, row_w, cx, theme_signal)),
   }
 }
 
@@ -2651,22 +2802,25 @@ fn setting_row_in(
   category: Option<&'static Category>,
   setting: &Setting,
   row_w: f32,
+  cx: &Cx,
+  theme_signal: Signal<Theme>,
 ) -> Row {
-  let toggle = toggle_button(draft, setting.key);
+  let toggle = toggle_button(draft, theme_signal, cx, setting.key);
 
   Row::new()
     .gap(8)
     .align(Align::Center)
     .justify(Justify::SpaceBetween)
-    .style(
+    .style(move || {
+      let palette = theme_signal.get().palette;
       Style::new()
         .width(row_w)
         .height(48.0)
         .padding(0, 12)
         .radius(RADIUS_MD)
-        .background(CARD_LIFT)
-        .border(1.0, CARD_BORDER),
-    )
+        .background(palette.surface_alt)
+        .border(1.0, palette.border)
+    })
     .child(
       Column::new()
         .gap(2)
@@ -2680,20 +2834,23 @@ fn setting_row_in(
                 .unwrap_or_default()
                 .to_uppercase(),
             )
-            .style(Style::new().color(ACCENT).font(type_body_small()))
+            .style(move || {
+              let palette = theme_signal.get().palette;
+              Style::new()
+                .color(palette.accent)
+                .font(type_body_small())
+            })
           },
         )
         .child(
-          Text::new(setting.label)
+          m3_row_title(theme_signal, setting.label)
             .max_lines(1)
-            .elide(Elide::End)
-            .style(Style::new().color(TEXT).font(type_title_small())),
+            .elide(Elide::End),
         )
         .child(
-          Text::new(setting.desc)
+          m3_subtitle(theme_signal, setting.desc)
             .max_lines(2)
-            .elide(Elide::End)
-            .style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+            .elide(Elide::End),
         ),
     )
     .child(toggle)
@@ -2719,31 +2876,24 @@ pub fn settings_tab(cx: &crabshell_ui::Cx, theme_signal: Signal<Theme>) -> Colum
   let right_w = TAB_CONTENT_W - 210.0 - PANE_GAP;
   let inner_w = right_w - CARD_PADDING * 2.0;
 
-  let left = Column::new()
-    .style(
-      Style::new()
-        .width(210.0)
-        .height(TAB_CONTENT_H)
-        .background(CARD_BG)
-        .border(1.0, CARD_BORDER)
-        .radius(RADIUS_LG)
-        .padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32),
-    )
+  let left = m3_card_compact(theme_signal)
+    .style(Style::new().width(210.0).height(TAB_CONTENT_H))
     .gap(6)
     .child(
       TextInput::new(search)
         .placeholder("Search settings...")
-        .style(
+        .style(move || {
+          let palette = theme_signal.get().palette;
           Style::new()
             .width(186.0)
             .height(32.0)
             .padding(0, 10)
-            .background(INPUT_BG)
-            .border(1.0, INPUT_BORDER)
+            .background(palette.surface_alt)
+            .border(1.0, palette.border)
             .radius(RADIUS_SM)
-            .color(TEXT)
-            .font(type_body_small()),
-        ),
+            .color(palette.text)
+            .font(type_body_small())
+        }),
     )
     .child(
       Column::new()
@@ -2751,20 +2901,12 @@ pub fn settings_tab(cx: &crabshell_ui::Cx, theme_signal: Signal<Theme>) -> Colum
         .children_keyed(
           move || CATEGORIES.to_vec(),
           |cat| cat.id.to_owned(),
-          move |_cx, cat| category_pill(cat.get(), category),
+          move |_cx, cat| category_pill(cat.get(), category, theme_signal),
         ),
     );
 
-  let right = Column::new()
-    .style(
-      Style::new()
-        .width(right_w)
-        .height(TAB_CONTENT_H)
-        .background(CARD_BG)
-        .border(1.0, CARD_BORDER)
-        .radius(RADIUS_LG)
-        .padding(CARD_PADDING as u32, CARD_PADDING as u32),
-    )
+  let right = m3_card(theme_signal)
+    .style(Style::new().width(right_w).height(TAB_CONTENT_H))
     .child(
       Row::new()
         .gap(8)
@@ -2778,7 +2920,12 @@ pub fn settings_tab(cx: &crabshell_ui::Cx, theme_signal: Signal<Theme>) -> Colum
               "\u{f002}".to_owned()
             }
           })
-          .style(Style::new().font(icon(14.0)).color(ACCENT)),
+          .style(move || {
+            let palette = theme_signal.get().palette;
+            Style::new()
+              .font(icon(14.0))
+              .color(palette.accent)
+          }),
         )
         .child(
           Column::new()
@@ -2792,7 +2939,12 @@ pub fn settings_tab(cx: &crabshell_ui::Cx, theme_signal: Signal<Theme>) -> Colum
                   format!("Search \u{201c}{} \u{201d}", search.get())
                 }
               })
-              .style(Style::new().color(TEXT).font(type_title_medium())),
+              .style(move || {
+                let palette = theme_signal.get().palette;
+                Style::new()
+                  .color(palette.text)
+                  .font(type_title_medium())
+              }),
             )
             .child(
               Text::new(move || {
@@ -2805,14 +2957,19 @@ pub fn settings_tab(cx: &crabshell_ui::Cx, theme_signal: Signal<Theme>) -> Colum
                   )
                 }
               })
-              .style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+              .style(move || {
+                let palette = theme_signal.get().palette;
+                Style::new()
+                  .color(palette.text_muted)
+                  .font(type_body_small())
+              }),
             ),
         ),
     )
     .child(
       ScrollView::new(
         Column::new()
-          .style(Style::new().width(inner_w))
+          .style(Style::new().width(inner_w).padding_top(CARD_PADDING as u32))
           .gap(6)
           .children_keyed(
             move || {
@@ -2833,7 +2990,8 @@ pub fn settings_tab(cx: &crabshell_ui::Cx, theme_signal: Signal<Theme>) -> Colum
             },
             move |_cx, item| {
               let item = item.get();
-              render_row(&draft, status, inner_w, &item)
+              let row_cx = _cx.clone();
+              render_row(&draft, status, inner_w, &item, &row_cx, theme_signal)
             },
           )
           .child_when(
@@ -2842,7 +3000,12 @@ pub fn settings_tab(cx: &crabshell_ui::Cx, theme_signal: Signal<Theme>) -> Colum
             },
             move |_| {
               Text::new("No settings match")
-                .style(Style::new().color(TEXT_MUTED).font(type_body_small()))
+                .style(move || {
+                  let palette = theme_signal.get().palette;
+                  Style::new()
+                    .color(palette.text_muted)
+                    .font(type_body_small())
+                })
             },
           ),
       )
@@ -2850,13 +3013,15 @@ pub fn settings_tab(cx: &crabshell_ui::Cx, theme_signal: Signal<Theme>) -> Colum
     );
 
   Column::new()
-    .style(
+    .style(move || {
+      let t = theme_signal.get();
       Style::new()
         .width(EXPANDED_W)
         .height(EXPANDED_H)
         .padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
-        .padding_bottom(TAB_MARGIN_BOTTOM as u32),
-    )
+        .padding_bottom(TAB_MARGIN_BOTTOM as u32)
+        .color(t.palette.text)
+    })
     .child(
       Row::new()
         .gap(PANE_GAP as u32)
@@ -3244,8 +3409,6 @@ mod tests {
       assert!(contrast_ratio(adjusted, palette.bg) >= 4.5);
       let _ = pick_text_on(palette.bg);
     }
-    assert!(contrast_ratio(TEXT, CARD_BG) >= 4.5);
-    assert!(contrast_ratio(TEXT_MUTED, CARD_LIFT) >= 4.5);
   }
 
   #[test]

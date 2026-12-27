@@ -5,6 +5,7 @@
 use crabshell::prelude::*;
 use crate::tabs::watch_change;
 use crate::theme::*;
+use crate::ui::m3_slider;
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -57,7 +58,7 @@ fn parse_lyrics(text: &str) -> String {
 		.to_string()
 }
 
-pub fn media_tab(cx: &Cx) -> Column {
+pub fn media_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 	let mpris = cx.mpris();
 	let players = mpris.players();
 	let active_player = cx.memo(move || {
@@ -256,31 +257,10 @@ pub fn media_tab(cx: &Cx) -> Column {
 		.style(Style::new().width(content_w).height(20.0))
 		.child(
 			Text::new(move || fmt_sec(position.get().map_or(0.0, |d| d.as_secs_f32())))
-				.style(Style::new().color(TEXT_DIM).font(type_label_small()).width(38.0)),
+				.style(Style::new().color(theme.get().palette.text_muted).font(type_label_small()).width(38.0)),
 		)
 		.child(
-			Slider::new(scrub)
-				.range(0.0, len_secs.max(1.0))
-				.style(
-						Style::new()
-							.grow(1.0)
-							.height(4.0)
-							.radius(2.0)
-							.background(TRACK),
-				)
-				.fill_style(
-					Style::new()
-						.height(4.0)
-						.radius(2.0)
-						.background(ACCENT),
-				)
-				.handle_style(
-					Style::new()
-						.width(12.0)
-						.height(12.0)
-						.radius(RADIUS_XS)
-						.background(Color::hex("#FFFFFF")),
-				)
+			m3_slider(theme, scrub, 0.0, len_secs.max(1.0), 290.0, move |_v| {})
 		)
 		.child(
 			Text::new(move || {
@@ -292,7 +272,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 					"--:--".to_string()
 				}
 			})
-			.style(Style::new().color(TEXT_DIM).font(type_label_small()).width(44.0)),
+			.style(Style::new().color(theme.get().palette.text_muted).font(type_label_small()).width(44.0)),
 		);
 
 	let transport = Row::new()
@@ -301,30 +281,30 @@ pub fn media_tab(cx: &Cx) -> Column {
 		.justify(Justify::Center)
 		.style(Style::new().height(40.0))
 		.child(
-			Button::new(Text::new("\u{f074}").style(Style::new().font(icon(11.0)).line_height(0.85).color(if shuffle.get() { Color::hex("#050505") } else { TEXT_MUTED })))
+			Button::new(Text::new("\u{f074}").style(Style::new().font(icon(11.0)).line_height(0.85).color(if shuffle.get() { theme.get().on_accent() } else { theme.get().palette.text_muted })))
 				.style(move || {
 					let on = shuffle.get();
 					Style::new()
 						.width(28.0)
 						.height(28.0)
 						.radius(RADIUS_LG)
-						.background(if on { ACCENT } else { Color::hex("#00000000") })
-						.border(1.0, if on { ACCENT } else { Color::hex("#00000000") })
-						.color(if on { Color::hex("#050505") } else { TEXT_MUTED })
+						.background(if on { theme.get().palette.accent } else { Color::rgba(0, 0, 0, 0) })
+						.border(1.0, if on { theme.get().palette.accent } else { Color::rgba(0, 0, 0, 0) })
+						.color(if on { theme.get().on_accent() } else { theme.get().palette.text_muted })
 				})
 				.cursor(CursorShape::Pointer)
 				.on_click(toggle_shuffle),
 		)
 		.child(
-			Button::new(Text::glyph("\u{f048}").style(Style::new().font(icon(16.0)).line_height(0.85).color(if has_player.get() { TEXT } else { TEXT_DIM })))
-				.style(Style::new().width(32.0).height(32.0).radius(16.0).background(Color::hex("#00000000")))
+			Button::new(Text::glyph("\u{f048}").style(Style::new().font(icon(16.0)).line_height(0.85).color(if has_player.get() { theme.get().palette.text } else { theme.get().palette.text_muted })))
+				.style(Style::new().width(32.0).height(32.0).radius(16.0).background(Color::rgba(0, 0, 0, 0)))
 				.cursor(CursorShape::Pointer)
 				.on_click(previous),
 		)
 		.child(
 			Button::new(
 				Text::new(move || if playing.get() { "\u{f04c}" } else { "\u{f04b}" }.to_string())
-					.style(Style::new().font(icon(16.0)).line_height(0.85).color(TEXT)),
+					.style(Style::new().font(icon(16.0)).line_height(0.85).color(theme.get().palette.text)),
 			)
 			.style(move || {
 				let on = playing.get();
@@ -332,30 +312,30 @@ pub fn media_tab(cx: &Cx) -> Column {
 					.width(40.0)
 					.height(40.0)
 					.radius(20.0)
-					.background(if on { ACCENT } else { Color::hex("#131317") })
-					.border(1.0, if on { ACCENT } else { Color::hex("#222228") })
-					.color(if on { Color::hex("#050505") } else { TEXT })
+					.background(if on { theme.get().palette.accent } else { theme.get().palette.surface_alt })
+					.border(1.0, if on { theme.get().palette.accent } else { theme.get().palette.border })
+					.color(if on { theme.get().on_accent() } else { theme.get().palette.text })
 			})
 			.cursor(CursorShape::Pointer)
 			.on_click(play_pause),
 		)
 		.child(
-			Button::new(Text::glyph("\u{f051}").style(Style::new().font(icon(16.0)).line_height(0.85).color(if has_player.get() { TEXT } else { TEXT_DIM })))
-				.style(Style::new().width(32.0).height(32.0).radius(16.0).background(Color::hex("#00000000")))
+			Button::new(Text::glyph("\u{f051}").style(Style::new().font(icon(16.0)).line_height(0.85).color(if has_player.get() { theme.get().palette.text } else { theme.get().palette.text_muted })))
+				.style(Style::new().width(32.0).height(32.0).radius(16.0).background(Color::rgba(0, 0, 0, 0)))
 				.cursor(CursorShape::Pointer)
 				.on_click(next),
 		)
 		.child(
-			Button::new(Text::new("\u{f01e}").style(Style::new().font(icon(11.0)).line_height(0.85).color(if loop_active.get() { Color::hex("#050505") } else { TEXT_MUTED })))
+			Button::new(Text::new("\u{f01e}").style(Style::new().font(icon(11.0)).line_height(0.85).color(if loop_active.get() { theme.get().on_accent() } else { theme.get().palette.text_muted })))
 				.style(move || {
 					let on = loop_active.get();
 					Style::new()
 						.width(28.0)
 						.height(28.0)
 						.radius(RADIUS_LG)
-						.background(if on { ACCENT } else { Color::hex("#00000000") })
-						.border(1.0, if on { ACCENT } else { Color::hex("#00000000") })
-						.color(if on { Color::hex("#050505") } else { TEXT_MUTED })
+						.background(if on { theme.get().palette.accent } else { Color::rgba(0, 0, 0, 0) })
+						.border(1.0, if on { theme.get().palette.accent } else { Color::rgba(0, 0, 0, 0) })
+						.color(if on { theme.get().on_accent() } else { theme.get().palette.text_muted })
 				})
 				.cursor(CursorShape::Pointer)
 				.on_click(toggle_loop),
@@ -365,34 +345,13 @@ pub fn media_tab(cx: &Cx) -> Column {
 		.gap(PANE_GAP as u32)
 		.align(Align::Center)
 		.style(Style::new().width(content_w).height(28.0))
-		.child(Text::glyph("\u{f028}").style(Style::new().font(icon(12.0)).color(TEXT_MUTED)))
+		.child(Text::glyph("\u{f028}").style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)))
 		.child(
-			Slider::new(vol)
-				.range(0.0, 100.0)
-				.style(
-						Style::new()
-							.grow(1.0)
-							.height(4.0)
-							.radius(2.0)
-							.background(TRACK),
-				)
-				.fill_style(
-					Style::new()
-						.height(4.0)
-						.radius(2.0)
-						.background(ACCENT),
-				)
-				.handle_style(
-					Style::new()
-						.width(12.0)
-						.height(12.0)
-						.radius(RADIUS_XS)
-						.background(Color::hex("#FFFFFF")),
-				),
+			m3_slider(theme, vol, 0.0, 100.0, 360.0, move |_v| {})
 		);
 
 	Column::new()
-		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
+		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H).color(theme.get().palette.text))
 		.child(
 			Row::new()
 				.gap(SPACE_XL as u32)
@@ -407,8 +366,8 @@ pub fn media_tab(cx: &Cx) -> Column {
 							Style::new()
 								.width(EXPANDED_H - 32.0)
 								.height(EXPANDED_H - 32.0)
-								.background(Color::hex("#141419"))
-								.border(1.0, Color::hex("#222228"))
+								.background(theme.get().palette.surface_alt)
+								.border(1.0, theme.get().palette.border)
 								.radius(RADIUS_LG)
 								.clip(true),
 						)
@@ -426,7 +385,7 @@ pub fn media_tab(cx: &Cx) -> Column {
 						.child_when(
 							move || art_path.get().is_none(),
 							move |_cx| {
-								Text::glyph("\u{f001}").style(Style::new().font(icon(48.0)).line_height(0.85).color(ACCENT))
+								Text::glyph("\u{f001}").style(Style::new().font(icon(48.0)).line_height(0.85).color(theme.get().palette.accent))
 							},
 						),
 				)
@@ -444,12 +403,12 @@ pub fn media_tab(cx: &Cx) -> Column {
 					.child(
 						Text::new(move || title.get())
 							.elide(Elide::End)
-							.style(Style::new().color(TEXT).font(text_bold(18.0)).width(content_w).text_align(TextAlign::Center)),
+							.style(Style::new().color(theme.get().palette.text).font(text_bold(18.0)).width(content_w).text_align(TextAlign::Center)),
 					)
 						.child(
 							Text::new(move || artist.get())
 								.elide(Elide::End)
-								.style(Style::new().color(TEXT_MUTED).font(text(13.0))),
+								.style(Style::new().color(theme.get().palette.text_muted).font(text(13.0))),
 						)
 						.child(
 							Row::new()
@@ -458,15 +417,15 @@ pub fn media_tab(cx: &Cx) -> Column {
 								.style(Style::new().height(22.0))
 								.child(
 									Text::new(move || identity.get())
-										.style(Style::new().color(TEXT_DIM).font(type_body_small())),
+										.style(Style::new().color(theme.get().palette.text_muted).font(type_body_small())),
 								)
 								.child(
 									Text::new("\u{f017}")
-										.style(Style::new().font(icon(10.0)).color(ACCENT)),
+										.style(Style::new().font(icon(10.0)).color(theme.get().palette.accent)),
 								)
 								.child(
 									Text::new(move || if playing.get() { "Playing".to_string() } else { "Paused".to_string() })
-										.style(Style::new().color(if playing.get() { ACCENT } else { TEXT_DIM }).font(type_label_small())),
+										.style(Style::new().color(if playing.get() { theme.get().palette.accent } else { theme.get().palette.text_muted }).font(type_label_small())),
 								),
 						)
 						.child(scrub_row)
@@ -482,19 +441,19 @@ pub fn media_tab(cx: &Cx) -> Column {
 							Style::new()
 								.width(300.0)
 								.height(EXPANDED_H - 32.0)
-								.background(CARD_BG)
-								.border(1.0, CARD_BORDER)
+								.background(theme.get().palette.surface_alt)
+								.border(1.0, theme.get().palette.border)
 								.radius(RADIUS_LG)
 								.padding(CARD_PADDING as u32, CARD_PADDING as u32),
 						)
 						.child(
 							Text::new(move || lyrics_status.get())
-								.style(Style::new().color(TEXT_MUTED).font(text_bold(10.0))),
+								.style(Style::new().color(theme.get().palette.text_muted).font(text_bold(10.0))),
 						)
 						.child(
 							Text::new(move || lyrics.get())
 								.elide(Elide::End)
-								.style(Style::new().color(TEXT).font(type_body_medium()).line_height(1.4)),
+								.style(Style::new().color(theme.get().palette.text).font(type_body_medium()).line_height(1.4)),
 						),
 				),
 		)

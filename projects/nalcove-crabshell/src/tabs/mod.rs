@@ -29,6 +29,7 @@ pub use clipboard::clipboard_tab;
 pub use home::home_tab;
 pub use media::media_tab;
 pub use monitor::monitor_tab;
+
 pub use network::network_tab;
 pub use notifs::notifs_tab;
 pub use notes::notes_tab;
@@ -46,14 +47,14 @@ use crabshell::prelude::*;
 use crate::theme::*;
 
 #[allow(dead_code)]
-pub(crate) fn card(width: f32, height: f32, radius: f32) -> Column {
+pub(crate) fn card(width: f32, height: f32, radius: f32, theme: Signal<Theme>) -> Column {
 	Column::new()
 		.style(
 			Style::new()
 				.width(width)
 				.height(height)
-				.background(CARD_BG)
-				.border(1.0, CARD_BORDER)
+				.background(theme.get().palette.surface_alt)
+				.border(1.0, theme.get().palette.border)
 				.radius(radius),
 		)
 		.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
@@ -63,23 +64,24 @@ pub(crate) fn card(width: f32, height: f32, radius: f32) -> Column {
 pub(crate) fn small_icon_button(
 	glyph: &'static str,
 	on_click: impl Fn() + 'static + Clone,
+	theme: Signal<Theme>,
 ) -> Button {
 	Button::new(Text::new(glyph.to_string()).style(
-		Style::new().font(icon(10.0)).line_height(0.85).color(TEXT_MUTED),
+		Style::new().font(icon(10.0)).line_height(0.85).color(theme.get().palette.text_muted),
 	))
 	.style(move || {
 		Style::new()
 			.width(20.0)
 			.height(20.0)
 			.radius(RADIUS_XS)
-			.background(Color::hex("#1C1C22"))
-			.border(1.0, Color::hex("#2E2E37"))
-			.color(TEXT_MUTED)
+			.background(theme.get().palette.surface_alt)
+			.border(1.0, theme.get().palette.border)
+			.color(theme.get().palette.text_muted)
 	})
 	.hover_style(
 		Style::new()
-			.background(Color::hex("#2A2A32"))
-			.color(ACCENT),
+			.background(theme.get().palette.surface_alt)
+			.color(theme.get().palette.accent),
 	)
 	.cursor(CursorShape::Pointer)
 	.on_click(move |_| on_click())
@@ -90,23 +92,24 @@ pub(crate) fn small_icon_button(
 pub(crate) fn icon_button(
 	glyph: &'static str,
 	on_click: impl Fn() + 'static + Clone,
+	theme: Signal<Theme>,
 ) -> Button {
 	Button::new(Text::new(glyph.to_string()).style(
-		Style::new().font(icon(11.0)).line_height(0.85).color(TEXT_MUTED),
+		Style::new().font(icon(11.0)).line_height(0.85).color(theme.get().palette.text_muted),
 	))
 	.style(move || {
 		Style::new()
 			.width(26.0)
 			.height(26.0)
 			.radius(RADIUS_SM)
-			.background(Color::hex("#1C1C22"))
-			.border(1.0, Color::hex("#2E2E37"))
-			.color(TEXT_MUTED)
+			.background(theme.get().palette.surface_alt)
+			.border(1.0, theme.get().palette.border)
+			.color(theme.get().palette.text_muted)
 	})
 	.hover_style(
 		Style::new()
-			.background(Color::hex("#2A2A32"))
-			.color(ACCENT),
+			.background(theme.get().palette.surface_alt)
+			.color(theme.get().palette.accent),
 	)
 	.cursor(CursorShape::Pointer)
 	.on_click(move |_| on_click())
@@ -121,16 +124,17 @@ pub(crate) fn dropdown_popup(
 	accent: Color,
 	width: f32,
 	on_pick: impl Fn(String) + Clone + 'static,
+	theme: Signal<Theme>,
 ) -> PopupWindow {
 	let mut list = Column::new()
 		.padding(SPACE_SM as u32, SPACE_SM as u32)
 		.gap(SPACE_XS as u32)
 		.style(Style::new().width(width))
-		.child(Text::new(title).style(Style::new().color(TEXT_MUTED).font(type_label_small())));
+		.child(Text::new(title).style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())));
 	for (name, desc) in items {
 		let on_pick = on_pick.clone();
 		list = list.child(
-			Button::new(Text::new(desc).elide(Elide::End).style(Style::new().color(TEXT).font(type_body_small())))
+			Button::new(Text::new(desc).elide(Elide::End).style(Style::new().color(theme.get().palette.text).font(type_body_small())))
 				.style(
 					Style::new()
 						.width(width - 16.0)
@@ -149,7 +153,7 @@ pub(crate) fn dropdown_popup(
 	PopupWindow::new()
 		.style(
 			Style::new()
-				.background(Color::hex("#14141A"))
+				.background(theme.get().palette.surface_alt)
 				.border(1.0, accent)
 				.radius(RADIUS_MD),
 		)

@@ -42,6 +42,7 @@ struct Clip {
 pub fn clipboard_tab(
 	cx: &Cx,
 	ocr_texts: Signal<HashMap<u64, String>>,
+	theme: Signal<Theme>,
 ) -> Column {
 	let clipboard = cx.clipboard();
 	let search = cx.signal(String::new());
@@ -113,15 +114,15 @@ pub fn clipboard_tab(
 		let is_image = clip.is_image;
 		let image_path = clip.image_path.clone();
 
-		let icon_bg = if is_image { ACCENT } else { Color::hex("#1E1E24") };
-		let icon_color = if is_image { Color::hex("#050505") } else { ACCENT };
+		let icon_bg = if is_image { theme.get().palette.accent } else { theme.get().palette.surface_alt };
+		let icon_color = if is_image { theme.get().on_accent() } else { theme.get().palette.accent };
 
 		let icon_col = match image_path {
 			Some(ref path) => {
 				Column::new()
 					.align(Align::Center)
 					.justify(Justify::Center)
-					.style(Style::new().width(36.0).height(36.0).radius(RADIUS_SM).background(Color::hex("#101014")).border(1.0, RIM_LIGHT).clip(true))
+					.style(Style::new().width(36.0).height(36.0).radius(RADIUS_SM).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).clip(true))
 					.child(Image::new(path.clone()).fit(Fit::Cover).style(Style::new().width(36.0).height(36.0)))
 			}
 			None => {
@@ -141,28 +142,28 @@ pub fn clipboard_tab(
 			.style(Style::new().grow(1.0))
 			.child(
 				Text::new(preview).elide(Elide::End).style(
-					Style::new().color(TEXT).font(type_title_small()),
+					Style::new().color(theme.get().palette.text).font(type_title_small()),
 				),
 			)
 			.child(
 				Text::new(if is_image { "Image" } else { "Text" }).style(
-					Style::new().color(TEXT_DIM).font(type_label_small()),
+					Style::new().color(theme.get().palette.text_muted).font(type_label_small()),
 				),
 			);
 
 		let copy_btn = Button::new(Text::glyph("\u{f0c5}").style(
-			Style::new().font(icon(12.0)).color(TEXT_MUTED),
+			Style::new().font(icon(12.0)).color(theme.get().palette.text_muted),
 		))
 		.style(Style::new().width(24.0).height(24.0).radius(RADIUS_MD).background(Color::hex("#00000000")))
-		.hover_style(Style::new().background(Color::hex("#1A1A20")).color(ACCENT))
+		.hover_style(Style::new().background(theme.get().palette.surface_alt).color(theme.get().palette.accent))
 		.cursor(CursorShape::Pointer)
 		.on_click(move |_| copy_clip(id_copy));
 
 		let del_btn = Button::new(Text::glyph("\u{f1f8}").style(
-			Style::new().font(icon(12.0)).color(TEXT_MUTED),
+			Style::new().font(icon(12.0)).color(theme.get().palette.text_muted),
 		))
 		.style(Style::new().width(24.0).height(24.0).radius(RADIUS_MD).background(Color::hex("#00000000")))
-		.hover_style(Style::new().background(Color::hex("#2E151B")).color(Color::hex("#F87171")))
+		.hover_style(Style::new().background(Color::rgba(theme.get().palette.danger.r, theme.get().palette.danger.g, theme.get().palette.danger.b, 0x3B)).color(theme.get().palette.danger))
 		.cursor(CursorShape::Pointer)
 		.on_click(move |_| delete_clip(id_del));
 
@@ -179,8 +180,8 @@ pub fn clipboard_tab(
 			.style(
 				Style::new()
 					.width(EXPANDED_W - 32.0)
-					.background(CARD_LIFT)
-					.border(1.0, CARD_BORDER)
+					.background(theme.get().palette.surface_alt)
+					.border(1.0, theme.get().palette.border)
 					.radius(RADIUS_MD),
 			)
 			.padding(SPACE_SM as u32, SPACE_SM as u32)
@@ -201,29 +202,29 @@ pub fn clipboard_tab(
 		)
 		.child(
 			Text::new("Clipboard history is empty — copy text or an image to test")
-				.style(Style::new().color(TEXT_MUTED).font(type_body_medium()))
+				.style(Style::new().color(theme.get().palette.text_muted).font(type_body_medium()))
 				.visible(move || history.get().is_empty()),
 		);
 
 	let clear_btn = Button::new(Text::new("Clear").style(
-		Style::new().color(Color::hex("#F87171")).font(type_title_small()),
+		Style::new().color(theme.get().palette.danger).font(type_title_small()),
 	))
-	.style(Style::new().grow(1.0).height(40.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
+	.style(Style::new().grow(1.0).height(40.0).radius(RADIUS_SM).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 	.cursor(CursorShape::Pointer)
 	.on_click(move |_| wipe_all());
 
 	let search_row = Row::new()
 		.gap(8)
 		.align(Align::Center)
-		.style(Style::new().height(40.0).radius(RADIUS_MD).background(Color::hex("#151519")).border(1.0, Color::hex("#2C2C33")).padding(0, CARD_PADDING_COMPACT as u32))
-		.child(Text::glyph("\u{f002}").style(Style::new().font(icon(12.0)).color(TEXT_MUTED)))
+		.style(Style::new().height(40.0).radius(RADIUS_MD).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).padding(0, CARD_PADDING_COMPACT as u32))
+		.child(Text::glyph("\u{f002}").style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)))
 		.child(
 			TextInput::new(search.clone())
 				.placeholder("Search clips…")
 				.style(
 					Style::new()
 						.grow(1.0)
-						.color(TEXT)
+						.color(theme.get().palette.text)
 						.font(type_body_medium())
 						.background(Color::hex("#00000000"))
 						.border(1.0, Color::hex("#00000000")),
@@ -233,7 +234,7 @@ pub fn clipboard_tab(
 	Column::new()
 		.padding(CARD_PADDING as u32, CARD_PADDING_COMPACT as u32)
 		.gap(PANE_GAP as u32)
-		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H))
+		.style(Style::new().width(EXPANDED_W).height(EXPANDED_H).color(theme.get().palette.text))
 		.child(search_row)
 		.child(
 			ScrollView::new(list_view).style(Style::new().height(EXPANDED_H - 92.0).grow(1.0)),

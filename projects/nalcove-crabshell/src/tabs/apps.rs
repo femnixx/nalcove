@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 
 const FALLBACK_GLYPH: &str = "\u{f013}";
 const GENERIC_ICON: &str = "application-x-executable";
-const DARK_TEXT: Color = Color::hex("#050505");
 
 fn icon_dirs() -> Vec<PathBuf> {
 	let mut dirs: Vec<PathBuf> = vec![
@@ -99,6 +98,59 @@ fn scan_icon_file(icon: &str) -> Option<PathBuf> {
 /// The reactive icon source and whether the icon is still missing. The
 /// theme lookup runs in the binding; the directory scan is a one-time
 /// last resort for names the theme does not know.
+/// Candidate icon names for an app id / desktop id. Window app ids such as
+/// `org.mozilla.firefox` or `org.telegram.desktop` usually differ from the
+/// icon name (`firefox`, `telegram`), so try the full id, its `.desktop`
+/// suffix, the last `.`/`.` and `-` segment, and lowercase before giving up.
+fn icon_candidates(name: &str) -> Vec<String> {
+	let mut out: Vec<String> = Vec::new();
+	let push = |v: &mut Vec<String>, s: String| {
+		if !s.is_empty() && !v.contains(&s) {
+			v.push(s);
+		}
+	};
+	push(&mut out, name.to_string());
+	let bare = name.strip_suffix(".desktop").unwrap_or(name);
+	push(&mut out, bare.to_string());
+	for base in [bare, name] {
+		if let Some((_, last)) = base.rsplit_once('.') {
+			push(&mut out, last.to_string());
+			// `org.telegram.desktop` -> `telegram`, `org.mozilla.firefox`
+			// already yields `firefox`.
+			if matches!(last, "desktop" | "app" | "binary") {
+				if let Some((prior, _)) = base.rsplit_once('.') {
+					push(&mut out, prior.to_string());
+				}
+			}
+		}
+		if let Some((_, last)) = base.rsplit_once('-') {
+			push(&mut out, last.to_string());
+		}
+	}
+	push(&mut out, name.to_lowercase());
+	out
+}
+
+/// A shared 5s tick so icon sources can re-scan and recover icons that
+/// were missing when first resolved (icon theme not loaded, file appearing).
+fn icon_refresh(cx: &Cx) -> Signal<u64> {
+	thread_local! {
+		static REFRESH: std::cell::RefCell<Option<Signal<u64>>> = std::cell::RefCell::new(None);
+	}
+	REFRESH.with(|cell| {
+		if let Some(s) = cell.borrow().as_ref() {
+			return *s;
+		}
+		let s = cx.signal(0u64);
+		let ticker = s;
+		cx.interval(std::time::Duration::from_millis(5000), move || {
+			ticker.update(|v| *v = v.wrapping_add(1));
+		});
+		*cell.borrow_mut() = Some(s);
+		s
+	})
+}
+
 fn icon_sources(
 	cx: &Cx,
 	name: &str,
@@ -107,31 +159,66 @@ fn icon_sources(
 	impl Fn() -> IconSource + 'static,
 	impl Fn() -> bool + Clone + 'static,
 ) {
-	let cx_source = cx.clone();
-	let cx_missing = cx.clone();
-	let name_source = name.to_string();
-	let name_missing = name.to_string();
-	let scanned = scan_icon_file(&name);
-	let scanned_missing = scanned.clone();
-	let source = move || {
-		cx_source
-			.app_icon(&name_source, size)
-			.or_else(|| match IconSource::parse(&name_source) {
-				Some(IconSource::File(path)) if path.is_file() => Some(IconSource::File(path)),
-				_ => None,
-			})
-			.or_else(|| {
-				scanned
-					.clone()
-					.filter(|path| path.is_file())
-					.map(IconSource::File)
-			})
-			.unwrap_or_else(|| IconSource::Name(GENERIC_ICON.into()))
+	let tick = icon_refresh(cx);
+	let candidates = std::rc::Rc::new(icon_candidates(name));
+	let scanned: std::rc::Rc<std::cell::RefCell<Vec<Option<std::path::PathBuf>>>> =
+		std::rc::Rc::new(std::cell::RefCell::new(
+			candidates.iter().map(|c| scan_icon_file(c)).collect(),
+		));
+	let last_tick = std::rc::Rc::new(std::cell::Cell::new(0u64));
+	let refresh = {
+		let candidates = candidates.clone();
+		let scanned = scanned.clone();
+		let last_tick = last_tick.clone();
+		let tick = tick;
+		move || {
+			let t = tick.get();
+			if last_tick.get() != t {
+				last_tick.set(t);
+				for (i, c) in candidates.iter().enumerate() {
+					scanned.borrow_mut()[i] = scan_icon_file(c);
+				}
+			}
+		}
 	};
-	let missing = move || {
-		cx_missing.app_icon(&name_missing, size).is_none()
-			&& !matches!(IconSource::parse(&name_missing), Some(IconSource::File(path)) if path.is_file())
-			&& scanned_missing.is_none()
+	let cx_source = cx.clone();
+	let source = {
+		let candidates = candidates.clone();
+		let scanned = scanned.clone();
+		let refresh = refresh.clone();
+		move || {
+			refresh();
+			for (i, c) in candidates.iter().enumerate() {
+				if let Some(src) = cx_source.app_icon(c, size) {
+					return src;
+				}
+				if let Some(IconSource::File(path)) = IconSource::parse(c)
+					&& path.is_file()
+				{
+					return IconSource::File(path);
+				}
+				if let Some(Some(path)) = scanned.borrow().get(i)
+					&& path.is_file()
+				{
+					return IconSource::File(path.clone());
+				}
+			}
+			IconSource::Name(GENERIC_ICON.into())
+		}
+	};
+	let cx_missing = cx.clone();
+	let missing = {
+		let candidates = candidates.clone();
+		let scanned = scanned.clone();
+		let refresh = refresh.clone();
+		move || {
+			refresh();
+			!candidates.iter().enumerate().any(|(i, c)| {
+				cx_missing.app_icon(c, size).is_some()
+					|| matches!(IconSource::parse(c), Some(IconSource::File(path)) if path.is_file())
+					|| matches!(scanned.borrow().get(i), Some(Some(path)) if path.is_file())
+			})
+		}
 	};
 	(source, missing)
 }
@@ -141,6 +228,7 @@ fn app_icon_row(
 	name: &str,
 	size: u32,
 	selected: impl Fn() -> bool + Clone + 'static,
+	theme: Signal<Theme>,
 ) -> Box<dyn Widget> {
 	let (source, missing) = icon_sources(cx, name, size);
 	let missing_icon = missing.clone();
@@ -150,7 +238,7 @@ fn app_icon_row(
 		.size(size)
 		.tint(move || {
 			if selected_icon() {
-				Some(DARK_TEXT)
+				Some(theme.get().on_accent())
 			} else {
 				None
 			}
@@ -162,16 +250,21 @@ fn app_icon_row(
 			Style::new()
 				.font(icon(size as f32))
 				.color(if selected_fallback() {
-					DARK_TEXT
+					theme.get().on_accent()
 				} else {
-					ACCENT
+					theme.get().palette.accent
 				})
 		})
 		.visible(move || missing_fallback());
 	Box::new(Stack::new().child(icon_node).child(fallback))
 }
 
-fn app_icon_widget(cx: &Cx, name: &str, size: u32) -> Box<dyn Widget> {
+fn app_icon_widget(
+	cx: &Cx,
+	name: &str,
+	size: u32,
+	theme: Signal<Theme>,
+) -> Box<dyn Widget> {
 	let (source, missing) = icon_sources(cx, name, size);
 	let missing_icon = missing.clone();
 	let missing_fallback = missing;
@@ -179,7 +272,9 @@ fn app_icon_widget(cx: &Cx, name: &str, size: u32) -> Box<dyn Widget> {
 		.size(size)
 		.visible(move || !missing_icon());
 	let fallback = Text::glyph(FALLBACK_GLYPH)
-		.style(Style::new().font(icon(size as f32)).color(ACCENT))
+		.style(
+			Style::new().font(icon(size as f32)).color(theme.get().palette.accent),
+		)
 		.visible(move || missing_fallback());
 	Box::new(Stack::new().child(icon_node).child(fallback))
 }
@@ -196,7 +291,7 @@ fn suspend_session() {
 	}
 }
 
-pub fn apps_tab(cx: &Cx) -> Stack {
+pub fn apps_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 	let entries = cx.desktop_entries();
 	let apps = entries.applications();
 	let loaded = entries.loaded();
@@ -304,9 +399,9 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 						let active = active.clone();
 						move || {
 							Style::new().font(icon(10.0)).color(if active() {
-								DARK_TEXT
+								theme.get().on_accent()
 							} else {
-								TEXT_MUTED
+								theme.get().palette.text_muted
 							})
 						}
 					}))
@@ -314,9 +409,9 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 						let active = active.clone();
 						move || {
 							Style::new().font(type_label_small()).color(if active() {
-								DARK_TEXT
+								theme.get().on_accent()
 							} else {
-								TEXT_MUTED
+								theme.get().palette.text_muted
 							})
 						}
 					})),
@@ -330,18 +425,23 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 						.padding(0, 10)
 						.radius(RADIUS_SM)
 						.background(if active {
-							ACCENT
+							theme.get().palette.accent
 						} else {
 							Color::rgba(0, 0, 0, 0)
 						})
 						.border(
 							1.0,
 							if active {
-								ACCENT
+								theme.get().palette.accent
 							} else {
 								Color::rgba(0, 0, 0, 0)
 							},
 						)
+						.color(if active {
+							theme.get().on_accent()
+						} else {
+							theme.get().palette.text_muted
+						})
 				}
 			})
 			.cursor(CursorShape::Pointer)
@@ -360,9 +460,9 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 				let active = active.clone();
 				move || {
 					Style::new().font(type_label_small()).color(if active() {
-						TEXT
+						theme.get().palette.text
 					} else {
-						TEXT_MUTED
+						theme.get().palette.text_muted
 					})
 				}
 			}))
@@ -375,18 +475,23 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 						.padding(0, 8)
 						.radius(RADIUS_SM)
 						.background(if active {
-							Color::hex("#1E1E22")
+							theme.get().palette.surface_alt
 						} else {
 							Color::rgba(0, 0, 0, 0)
 						})
 						.border(
 							1.0,
 							if active {
-								Color::hex("#3A3A44")
+								theme.get().palette.border
 							} else {
 								Color::rgba(0, 0, 0, 0)
 							},
 						)
+						.color(if active {
+							theme.get().palette.text
+						} else {
+							theme.get().palette.text_muted
+						})
 				}
 			})
 			.cursor(CursorShape::Pointer)
@@ -402,15 +507,15 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 				"\u{f00a}".to_string()
 			}
 		})
-		.style(Style::new().font(icon(11.0)).color(TEXT_MUTED)),
+		.style(Style::new().font(icon(11.0)).color(theme.get().palette.text_muted)),
 	)
 	.style(
 		Style::new()
 			.width(28.0)
 			.height(28.0)
 			.radius(RADIUS_SM)
-			.background(Color::hex("#18181D"))
-			.border(1.0, Color::hex("#2C2C33")),
+			.background(theme.get().palette.surface_alt)
+			.border(1.0, theme.get().palette.border).color(theme.get().palette.text),
 	)
 	.cursor(CursorShape::Pointer)
 	.on_click(move |_| {
@@ -424,14 +529,14 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 	});
 
 	let refresh_btn =
-		Button::new(Text::new("\u{f021}").style(Style::new().font(icon(11.0)).color(TEXT_MUTED)))
+		Button::new(Text::new("\u{f021}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text_muted)))
 			.style(
 				Style::new()
 					.width(28.0)
 					.height(28.0)
 					.radius(RADIUS_SM)
-					.background(Color::hex("#18181D"))
-					.border(1.0, Color::hex("#2C2C33")),
+					.background(theme.get().palette.surface_alt)
+					.border(1.0, theme.get().palette.border).color(theme.get().palette.text),
 			)
 			.cursor(CursorShape::Pointer)
 			.on_click(move |_| refresh.update(|v| *v = v.wrapping_add(1)));
@@ -448,8 +553,8 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 						.height(PILL_BTN_H + 8.0)
 						.padding(4, 6)
 						.radius(RADIUS_LG)
-						.background(CARD_BG)
-						.border(1.0, CARD_BORDER),
+						.background(theme.get().palette.surface_alt)
+						.border(1.0, theme.get().palette.border),
 				)
 				.child(
 					Row::new()
@@ -510,19 +615,19 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 			};
 
 			let sel_icon = is_selected.clone();
-			let icon_widget = app_icon_row(cx, &icon_name, 30, sel_icon);
+			let icon_widget = app_icon_row(cx, &icon_name, 30, sel_icon, theme);
 
 			let sel_name = is_selected.clone();
 			let title = Text::new(name.clone()).elide(Elide::End).style(move || {
 				Style::new()
-					.color(if sel_name() { DARK_TEXT } else { TEXT })
+					.color(if sel_name() { theme.get().on_accent() } else { theme.get().palette.text })
 					.font(type_title_small())
 			});
 
 			let sel_desc = is_selected.clone();
 			let comment = Text::new(desc.clone()).elide(Elide::End).style(move || {
 				Style::new()
-					.color(if sel_desc() { DARK_TEXT } else { TEXT_MUTED })
+					.color(if sel_desc() { theme.get().on_accent() } else { theme.get().palette.text_muted })
 					.font(type_body_small())
 			});
 
@@ -530,9 +635,9 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 			let badge_icon = Text::glyph("\u{f1b2}")
 				.style(move || {
 					Style::new().font(icon(11.0)).color(if sel_badge() {
-						DARK_TEXT
+						theme.get().on_accent()
 					} else {
-						TEXT_MUTED
+						theme.get().palette.text_muted
 					})
 				})
 				.visible(move || has_badge);
@@ -572,27 +677,27 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 						.padding(0, 0)
 						.radius(RADIUS_MD)
 						.background(if sel() {
-							ACCENT
+							theme.get().palette.accent
 						} else {
 							Color::rgba(0, 0, 0, 0)
 						})
 						.border(
 							1.0,
 							if sel() {
-								ACCENT
+								theme.get().palette.accent
 							} else {
 								Color::rgba(0, 0, 0, 0)
 							},
-						)
+						).color(theme.get().palette.text)
 				}
 			})
 			.hover_style({
 				let sel = is_selected.clone();
-				move || Style::new().background(if sel() { ACCENT } else { SURFACE_LITE })
+				move || Style::new().background(if sel() { theme.get().palette.accent } else { theme.get().palette.surface_alt })
 			})
 			.pressed_style(move || {
 				let sel = is_selected.clone();
-				Style::new().background(if sel() { ACCENT } else { RIM_LIGHT })
+				Style::new().background(if sel() { theme.get().palette.accent } else { theme.get().palette.border })
 			})
 			.cursor(CursorShape::Pointer)
 			.on_click(move |_| {
@@ -624,6 +729,8 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 			Row::new()
 				.wrap(true)
 				.gap(SPACE_SM as u32)
+				.align(Align::Center)
+				.justify(Justify::Center)
 				.style(Style::new().width(TAB_CONTENT_W))
 				.children_keyed(
 					move || filtered.get(),
@@ -641,19 +748,19 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 										.height(74.0)
 										.padding(SPACE_XS as u32, SPACE_XS as u32)
 										.radius(RADIUS_SM)
-										.background(Color::hex("#16161C"))
-										.border(1.0, Color::hex("#262630")),
+										.background(theme.get().palette.surface_alt)
+										.border(1.0, theme.get().palette.border),
 								)
-								.child(app_icon_widget(cx, &app.icon, 32))
+								.child(app_icon_widget(cx, &app.icon, 32, theme))
 								.child(
 									Text::new(app.name.clone())
 										.elide(Elide::End)
-										.style(Style::new().color(TEXT).font(type_body_small())),
+										.style(Style::new().color(theme.get().palette.text).font(type_body_small())),
 								),
 						)
-						.style(Style::new().width(96.0).height(74.0))
-						.hover_style(move || Style::new().background(Color::hex("#21212B")))
-						.pressed_style(move || Style::new().background(RIM_LIGHT))
+						.style(Style::new().width(96.0).height(74.0).color(theme.get().palette.text))
+						.hover_style(move || Style::new().background(theme.get().palette.surface_alt))
+						.pressed_style(move || Style::new().background(theme.get().palette.border))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| launch_click(app.clone()))
 					},
@@ -668,11 +775,11 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 			Style::new()
 				.width(TAB_CONTENT_W)
 				.padding(SPACE_LG as u32, SPACE_MD as u32)
-				.background(CARD_BG)
-				.border(1.0, CARD_BORDER)
+				.background(theme.get().palette.surface_alt)
+				.border(1.0, theme.get().palette.border)
 				.radius(RADIUS_LG),
 		)
-		.child(Text::glyph("\u{f00a}").style(Style::new().font(icon(24.0)).color(ACCENT)))
+		.child(Text::glyph("\u{f00a}").style(Style::new().font(icon(24.0)).color(theme.get().palette.accent)))
 		.child(
 			Text::new(move || {
 				if loaded.get() {
@@ -681,7 +788,7 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 					"Loading applications...".to_string()
 				}
 			})
-			.style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+			.style(Style::new().color(theme.get().palette.text_muted).font(type_body_small())),
 		);
 
 	let viewport = Column::new()
@@ -711,19 +818,19 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 				.width(TAB_CONTENT_W)
 				.height(40.0)
 				.padding(0, 10)
-				.background(Color::hex("#0C0C0F"))
-				.border(1.0, Color::hex("#24242C"))
+				.background(theme.get().palette.bg)
+				.border(1.0, theme.get().palette.border)
 				.radius(RADIUS_MD),
 		)
 		.child(
-			Button::new(Text::glyph("\u{f002}").style(Style::new().font(icon(12.0)).color(ACCENT)))
+			Button::new(Text::glyph("\u{f002}").style(Style::new().font(icon(12.0)).color(theme.get().palette.accent)))
 				.style(
 					Style::new()
 						.width(26.0)
 						.height(26.0)
 						.radius(RADIUS_PILL)
 						.background(Color::rgba(0, 0, 0, 0))
-						.border(1.5, ACCENT),
+						.border(1.5, theme.get().palette.accent).color(theme.get().palette.text),
 				)
 				.cursor(CursorShape::Pointer)
 				.on_click(move |_| cycle_mode()),
@@ -736,15 +843,15 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 						.grow(1.0)
 						.height(30.0)
 						.radius(RADIUS_SM)
-						.background(INPUT_BG)
-						.border(1.0, ACCENT)
-						.color(TEXT)
+						.background(theme.get().palette.surface_alt)
+						.border(1.0, theme.get().palette.accent)
+						.color(theme.get().palette.text)
 						.font(text(11.0)),
 				),
 		)
 		.child(
 			Button::new(
-				Text::glyph("\u{f011}").style(Style::new().font(icon(12.0)).color(TEXT_MUTED)),
+				Text::glyph("\u{f011}").style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)),
 			)
 			.style(
 				Style::new()
@@ -752,7 +859,8 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 					.height(26.0)
 					.radius(RADIUS_PILL)
 					.background(Color::rgba(0, 0, 0, 0))
-					.border(0.0, Color::rgba(0, 0, 0, 0)),
+					.border(0.0, Color::rgba(0, 0, 0, 0))
+					.color(theme.get().palette.text_muted),
 			)
 			.cursor(CursorShape::Pointer)
 			.on_click(|_| suspend_session()),
@@ -768,7 +876,8 @@ pub fn apps_tab(cx: &Cx) -> Stack {
 						.padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
 						.padding_bottom(TAB_MARGIN_BOTTOM as u32)
 						.width(EXPANDED_W)
-						.height(EXPANDED_H),
+						.height(EXPANDED_H)
+						.color(theme.get().palette.text),
 				)
 				.child(top_row)
 				.child(category_bar)

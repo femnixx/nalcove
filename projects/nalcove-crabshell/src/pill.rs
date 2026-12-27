@@ -14,7 +14,7 @@ const THUMB: f32 = 32.0;
 /// date/time view.
 const IDLE_MS: u64 = 5_000;
 
-pub fn pill(cx: &Cx) -> Stack {
+pub fn pill(cx: &Cx, theme: Signal<Theme>) -> Stack {
 	let mpris = cx.mpris();
 	let players = mpris.players();
 	let active_player = cx.memo(move || {
@@ -51,14 +51,16 @@ pub fn pill(cx: &Cx) -> Stack {
 	let bar = move |phase: f32, amp: f32, freq: f32| {
 		let time = time;
 		let playing = playing;
+		let theme = theme;
 		Stack::new().style(move || {
-			let t = time.get().as_secs_f32();
+			let t = theme.get();
+			let time = time.get().as_secs_f32();
 			let h = if playing.get() {
-				4.0 + amp * (t * freq + phase).sin().abs()
+				4.0 + amp * (time * freq + phase).sin().abs()
 			} else {
 				4.0
 			};
-			Style::new().width(4.0).height(h).radius(RADIUS_XS).background(ACCENT)
+			Style::new().width(4.0).height(h).radius(RADIUS_XS).background(t.palette.accent)
 		})
 	};
 
@@ -93,13 +95,16 @@ pub fn pill(cx: &Cx) -> Stack {
 			// Thumbnail
 			Stack::new()
 				.style(
-					Style::new()
-						.width(THUMB)
-						.height(THUMB)
-						.background(Color::hex("#141419"))
-						.border(1.0, RIM_LIGHT)
-						.radius(RADIUS_SM)
-						.clip(true),
+					move || {
+						let t = theme.get();
+						Style::new()
+							.width(THUMB)
+							.height(THUMB)
+							.background(t.palette.surface_alt)
+							.border(1.0, t.palette.border)
+							.radius(RADIUS_SM)
+							.clip(true)
+					},
 				)
 				.child_when(
 					move || art_path.get().is_some(),
@@ -120,7 +125,13 @@ pub fn pill(cx: &Cx) -> Stack {
 							.style(Style::new().width(THUMB).height(THUMB))
 							.child(
 								Text::glyph("\u{f001}")
-									.style(Style::new().font(icon(18.0)).line_height(0.85).color(ACCENT)),
+									.style(move || {
+										let t = theme.get();
+										Style::new()
+											.font(icon(18.0))
+											.line_height(0.85)
+											.color(t.palette.accent)
+									}),
 							)
 					},
 				),
@@ -132,7 +143,10 @@ pub fn pill(cx: &Cx) -> Stack {
 				format!("{}  •  {}", t, a)
 			})
 				.elide(Elide::End)
-				.style(Style::new().color(TEXT).font(type_title_small()).grow(1.0)),
+				.style(move || {
+					let t = theme.get();
+					Style::new().color(t.palette.text).font(type_title_small()).grow(1.0)
+				}),
 		)
 		.child(
 			// Visualizer
@@ -155,12 +169,18 @@ pub fn pill(cx: &Cx) -> Stack {
 		.align(Align::Center)
 		.style(Style::new().width(PILL_W - 32.0).height(PILL_H - 8.0))
 		.child(Text::new(clock_time).style(
-			Style::new().color(TEXT).font(type_title_medium()),
+			move || {
+				let t = theme.get();
+				Style::new().color(t.palette.text).font(type_title_medium())
+			},
 		))
 		.child(Spacer::new())
 		.child(
 			Text::new(clock_date).style(
-				Style::new().color(TEXT_MUTED).font(type_body_small()),
+				move || {
+					let t = theme.get();
+					Style::new().color(t.palette.text_muted).font(type_body_small())
+				},
 			),
 		)
 		.visible(move || !show_media.get());

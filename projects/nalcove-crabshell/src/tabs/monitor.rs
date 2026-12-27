@@ -15,19 +15,43 @@ use crate::ui::*;
 use crate::theme::*;
 use crabshell::prelude::*;
 
-const RIGHT_W: f32 = 420.0;
-const LEFT_W: f32 = 560.0;
-const CANVAS_W: f32 = 528.0;
-const CANVAS_H: f32 = 180.0;
 const CANVAS_PADDING: f32 = 24.0;
-const CANVAS_CENTER_X: f32 = 264.0;
-const CANVAS_CENTER_Y: f32 = 90.0;
 const MIN_ZOOM: f32 = 0.4;
 const MAX_ZOOM: f32 = 2.5;
 const SNAP_THRESHOLD: f32 = 14.0;
 
 /// Debounce interval for ddcutil brightness writes while dragging.
 const DDC_DEBOUNCE_MS: u64 = 80;
+
+const INSPECTOR_LABEL_W: f32 = 72.0;
+const INSPECTOR_READOUT_W: f32 = 36.0;
+const MODE_LABEL_W: f32 = 44.0;
+const ORIENTATION_LABEL_W: f32 = 70.0;
+const POSITION_LABEL_W: f32 = 70.0;
+const OUTPUT_DROPDOWN_W: f32 = 196.0;
+const SUBTITLE_W: f32 = 112.0;
+const SWITCH_W: f32 = 44.0;
+const ROW_HEIGHT: f32 = 32.0;
+const PILL_HEIGHT: f32 = 26.0;
+const COMPACT_BUTTON_H: f32 = 28.0;
+const SLIDER_ROW_H: f32 = 24.0;
+const LEFT_HEADER_H: f32 = 24.0;
+const PENDING_BANNER_H: f32 = 40.0;
+const PENDING_PAD: f32 = 8.0;
+const CANVAS_OVERLAY_H: f32 = 20.0;
+const CANVAS_OVERLAY_PAD: u32 = 6;
+const INPUT_W: f32 = 64.0;
+const INPUT_H: f32 = 24.0;
+const PRESET_GAP: f32 = 6.0;
+const INSPECTOR_GAP: f32 = 2.0;
+
+fn dim_label(palette: &Palette) -> Color {
+	tint(palette.text_muted, palette.bg, 0.35)
+}
+
+fn scrim(palette: &Palette) -> Color {
+	with_alpha(mix(palette.bg, palette.text, 0.5), 160)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 struct Mode {
@@ -119,14 +143,25 @@ struct CanvasFit {
 	base_scale: f32,
 	center_x: f32,
 	center_y: f32,
+	canvas_w: f32,
+	canvas_h: f32,
+	canvas_padding: f32,
 }
 
-fn compute_canvas_fit(infos: &[OutputInfo]) -> CanvasFit {
+fn compute_canvas_fit(
+	infos: &[OutputInfo],
+	canvas_w: f32,
+	canvas_h: f32,
+	canvas_padding: f32,
+) -> CanvasFit {
 	if infos.is_empty() {
 		return CanvasFit {
 			base_scale: 1.0,
 			center_x: 0.0,
 			center_y: 0.0,
+			canvas_w,
+			canvas_h,
+			canvas_padding,
 		};
 	}
 	let min_x = infos.iter().map(|info| info.x).min().unwrap_or(0);
@@ -143,12 +178,15 @@ fn compute_canvas_fit(infos: &[OutputInfo]) -> CanvasFit {
 		.unwrap_or(min_y);
 	let bbox_w = (max_x - min_x).max(1) as f32;
 	let bbox_h = (max_y - min_y).max(1) as f32;
-	let base_scale = ((CANVAS_W - 2.0 * CANVAS_PADDING).max(1.0) / bbox_w)
-		.min((CANVAS_H - 2.0 * CANVAS_PADDING).max(1.0) / bbox_h);
+	let base_scale = ((canvas_w - 2.0 * canvas_padding).max(1.0) / bbox_w)
+		.min((canvas_h - 2.0 * canvas_padding).max(1.0) / bbox_h);
 	CanvasFit {
 		base_scale: base_scale.clamp(0.001, 4.0),
 		center_x: (min_x + max_x) as f32 / 2.0,
 		center_y: (min_y + max_y) as f32 / 2.0,
+		canvas_w,
+		canvas_h,
+		canvas_padding,
 	}
 }
 
@@ -594,6 +632,46 @@ fn apply_output_config(backend: &str, output: &Output) {
 	}
 }
 
+fn config_niri_dir() -> std::io::Result<std::path::PathBuf> {
+	let base = std::env::var_os("XDG_CONFIG_HOME")
+		.map(std::path::PathBuf::from)
+		.filter(|p| p.is_absolute())
+		.or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
+		.unwrap_or_else(|| std::path::PathBuf::from("."));
+	Ok(base.join("niri"))
+}
+
+fn write_outputs_kdl(outputs: &[Output]) -> std::io::Result<()> {
+	let dir = config_niri_dir()?;
+	std::fs::create_dir_all(&dir)?;
+	let mut kdl = String::from("// Managed by Crabshell monitor.\n");
+	for output in outputs {
+		let mode = output.current_mode();
+		let transform = match output.transform.as_str() {
+			"90°" => "90",
+			"180°" => "180",
+			"270°" => "270",
+			_ => "normal",
+		};
+		kdl.push_str(&format!("output \"{}\" {{\n", output.name));
+		if output.enabled {
+			kdl.push_str(&format!(
+				"    mode \"{}x{}@{}\"\n",
+				mode.width,
+				mode.height,
+				trim_hz(mode.refresh)
+			));
+			kdl.push_str(&format!("    scale {}\n", output.scale));
+			kdl.push_str(&format!("    transform \"{}\"\n", transform));
+			kdl.push_str(&format!("    position x={} y={}\n", output.x, output.y));
+		} else {
+			kdl.push_str("    off\n");
+		}
+		kdl.push_str("}\n");
+	}
+	std::fs::write(dir.join("crabshell-outputs.kdl"), kdl)
+}
+
 fn output_infos(outputs: &[Output]) -> Vec<OutputInfo> {
 	outputs
 		.iter()
@@ -674,6 +752,69 @@ fn build_desired_from_state(
 		.collect()
 }
 
+fn logical_size_ceil(output: &Output) -> (i32, i32) {
+	let mode = output.current_mode();
+	let scale = output.scale.max(0.01);
+	let width = (mode.width as f32 / scale).ceil().max(1.0) as i32;
+	let height = (mode.height as f32 / scale).ceil().max(1.0) as i32;
+	(width, height)
+}
+
+/// Niri rejects overlapping outputs, even by one pixel. Scale/mode rounding
+/// can make neighbours overlap by a pixel, so nudge them apart before
+/// applying and writing the KDL. Shifts the rightmost monitor right (or the
+/// lower one down when x matches) and repeats until the layout is clean.
+fn resolve_output_overlaps(monitors: &mut [Output]) {
+	for _ in 0..64 {
+		let mut moved = false;
+		for i in 0..monitors.len() {
+			for j in 0..monitors.len() {
+				if i == j || !monitors[i].enabled || !monitors[j].enabled {
+					continue;
+				}
+				let (aw, ah) = logical_size_ceil(&monitors[i]);
+				let (bw, bh) = logical_size_ceil(&monitors[j]);
+				let (ax, ay, ax2, ay2) = (
+					monitors[i].x,
+					monitors[i].y,
+					monitors[i].x + aw,
+					monitors[i].y + ah,
+				);
+				let (bx, by, bx2, by2) = (
+					monitors[j].x,
+					monitors[j].y,
+					monitors[j].x + bw,
+					monitors[j].y + bh,
+				);
+				let ox = ax2.min(bx2) - ax.max(bx);
+				let oy = ay2.min(by2) - ay.max(by);
+				if ox <= 0 || oy <= 0 {
+					continue;
+				}
+				if monitors[i].x > monitors[j].x {
+					monitors[i].x += ox;
+				} else if monitors[j].x > monitors[i].x {
+					monitors[j].x += ox;
+				} else if monitors[i].y > monitors[j].y {
+					monitors[i].y += oy;
+				} else if monitors[j].y > monitors[i].y {
+					monitors[j].y += oy;
+				} else {
+					monitors[j].x += ox;
+				}
+				moved = true;
+				break;
+			}
+			if moved {
+				break;
+			}
+		}
+		if !moved {
+			return;
+		}
+	}
+}
+
 fn monitor_screen_rect(
 	mon: &OutputInfo,
 	fit: CanvasFit,
@@ -682,8 +823,8 @@ fn monitor_screen_rect(
 	pan_y: f32,
 ) -> (f32, f32, f32, f32) {
 	let effective_scale = fit.base_scale * zoom;
-	let left = CANVAS_CENTER_X + (mon.x as f32 - fit.center_x) * effective_scale + pan_x;
-	let top = CANVAS_CENTER_Y + (mon.y as f32 - fit.center_y) * effective_scale + pan_y;
+	let left = fit.canvas_w / 2.0 + (mon.x as f32 - fit.center_x) * effective_scale + pan_x;
+	let top = fit.canvas_h / 2.0 + (mon.y as f32 - fit.center_y) * effective_scale + pan_y;
 	let right = left + mon.width as f32 * effective_scale;
 	let bottom = top + mon.height as f32 * effective_scale;
 	(left, top, right, bottom)
@@ -964,6 +1105,7 @@ fn monitor_panel(
 	output: &Output,
 	scale: impl Fn() -> f32 + Copy + 'static,
 	selected_output: Signal<String>,
+	theme: Signal<Theme>,
 ) -> Stack {
 	let name = output.name.clone();
 	let logical_width = output.logical_width;
@@ -987,46 +1129,47 @@ fn monitor_panel(
 		.justify(Justify::Center)
 		.align(Align::Center)
 		.style(move || {
+			let t = theme.get();
 			Style::new()
 				.height(20.0)
 				.padding(0, 8)
 				.radius(RADIUS_PILL)
-				.background(if badge_bg() { ACCENT } else { SURFACE_LITE })
-				.border(1.0, if badge_bg() { ACCENT } else { CARD_BORDER })
+				.background(if badge_bg() { t.palette.accent } else { t.palette.surface_alt })
+				.border(1.0, if badge_bg() { t.palette.accent } else { t.palette.border })
 		})
 		.child(
 			Text::new(format!("{} · {}", output.index, output.name))
 			.elide(Elide::End)
 			.selectable(false)
 			.style(move || {
-				Style::new().font(type_label_small()).color(if badge_fg() {
-					Color::hex("#050505")
-				} else {
-					TEXT_MUTED
-				})
+				let t = theme.get();
+				Style::new()
+					.font(type_label_small())
+					.color(if badge_fg() { t.on_accent() } else { t.palette.text_muted })
 			}),
 		);
 
 	let rect = Column::new().style(move || {
+		let t = theme.get();
 		let (rect_w, rect_h) = size();
 		Style::new()
 			.width(rect_w)
 			.height(rect_h)
 			.background(if rect_bg() {
-				Color::rgba(167, 139, 250, 36)
+				tint(t.palette.accent, t.palette.bg, 0.18)
 			} else if output_enabled {
-				Color::hex("#1A1A20")
+				t.palette.surface_alt
 			} else {
-				Color::hex("#141419")
+				t.palette.bg
 			})
 			.border(
 				if border_width() { 1.5 } else { 1.0 },
 				if rect_border() {
-					ACCENT
+					t.palette.accent
 				} else if output_enabled {
-					CARD_BORDER
+					t.palette.border
 				} else {
-					Color::hex("#2A2A30")
+					tint(t.palette.border, t.palette.bg, 0.5)
 				},
 			)
 			.radius(RADIUS_SM)
@@ -1036,21 +1179,27 @@ fn monitor_panel(
 		"{}×{}",
 		output.logical_width, output.logical_height
 	))
-.elide(Elide::End)
+	.elide(Elide::End)
 		.selectable(false)
-		.style(Style::new().font(type_label_small()).color(TEXT_MUTED));
+		.style(move || {
+			let t = theme.get();
+			Style::new()
+				.font(type_label_small())
+				.color(t.palette.text_muted)
+		});
 
 	let overlay = Row::new()
 		.gap(6)
 		.align(Align::Center)
 		.justify(Justify::SpaceBetween)
 		.style(move || {
+			let t = theme.get();
 			let (rect_w, _) = size();
 			Style::new()
 				.width(rect_w)
-				.height(20.0)
-				.padding(0, 6)
-				.background(Color::rgba(0, 0, 0, 160))
+				.height(CANVAS_OVERLAY_H)
+				.padding(0, CANVAS_OVERLAY_PAD)
+				.background(scrim(&t.palette))
 				.radius(RADIUS_SM)
 		})
 		.child(badge)
@@ -1065,12 +1214,12 @@ fn monitor_panel(
 		.child(
 			overlay.style(move || {
 				let (_, rect_h) = size();
-				Style::new().left(0.0).top((rect_h - 20.0).max(0.0))
+				Style::new().left(0.0).top((rect_h - CANVAS_OVERLAY_H).max(0.0))
 			}),
 		)
 }
 
-pub fn monitor_tab(cx: &Cx) -> Column {
+pub fn monitor_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 	let outputs = cx.signal(Vec::<Output>::new());
 	let outputs_state = cx.signal(Vec::<OutputInfo>::new());
 	let backend = cx.signal(String::new());
@@ -1123,6 +1272,9 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 	});
 
 	// Apply brightness changes to hardware, debouncing ddcutil writes.
+	// This effect deliberately does not write brightness_by_output: the sync
+	// effect above reads that map and writes brightness_signal, so writing
+	// both directions here creates a reactive dependency cycle.
 	cx.effect(move || {
 		let percent = brightness_signal.get().round().clamp(0.0, 100.0);
 		let name = selected_output.get();
@@ -1131,11 +1283,6 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 		}
 		let outputs = outputs.get();
 		let Some(output) = outputs.iter().find(|o| o.name == name) else { return };
-
-		// Update the per-output map.
-		let mut map = brightness_by_output.get();
-		map.insert(name.clone(), percent);
-		brightness_by_output.set(map);
 
 		let now = Instant::now();
 		let debounce = |display: i32, pct: f32| {
@@ -1157,6 +1304,7 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 	});
 
 	let mode_open = cx.signal(false);
+	let output_open = cx.signal(false);
 	let drag_state = cx.signal(Option::<DragState>::None);
 	let drag_snapshot = cx.signal(Vec::<Output>::new());
 	let drag_consumed = cx.signal(false);
@@ -1247,11 +1395,22 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 		}
 	});
 
-	let left_w = LEFT_W;
+	let left_w = (TAB_CONTENT_W * 0.58).floor();
+	let right_w = (TAB_CONTENT_W - left_w - PANE_GAP).max(1.0);
 	let left_content_w = left_w - 2.0 * CARD_PADDING;
-	let inspector_w = RIGHT_W - 2.0 * CARD_PADDING;
+	let inspector_w = right_w - 2.0 * CARD_PADDING_COMPACT;
+	const CANVAS_GAP: f32 = 8.0;
+	let canvas_w = left_content_w;
+	let canvas_h = (TAB_CONTENT_H
+		- 2.0 * CARD_PADDING
+		- 24.0
+		- 28.0
+		- 2.0 * CANVAS_GAP)
+		.max(1.0);
 
-	let canvas_fit = cx.memo(move || compute_canvas_fit(&fit_outputs.get()));
+	let canvas_fit = cx.memo(move || {
+		compute_canvas_fit(&fit_outputs.get(), canvas_w, canvas_h, CANVAS_PADDING)
+	});
 
 	let effective_scale = cx.memo(move || canvas_fit.get().base_scale * zoom.get());
 
@@ -1266,6 +1425,9 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 				if old.map(|item| item != output).unwrap_or(true) {
 					apply_output_config(&backend_name, output);
 				}
+			}
+			if let Err(e) = write_outputs_kdl(&desired) {
+				eprintln!("[monitor] write crabshell-outputs.kdl: {e}");
 			}
 			let generation = confirm_gen.get() + 1;
 			confirm_gen.set(generation);
@@ -1294,6 +1456,9 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 				if old.map(|item| item != output).unwrap_or(true) {
 					apply_output_config(&backend_name, output);
 				}
+			}
+			if let Err(e) = write_outputs_kdl(&snapshot) {
+				eprintln!("[monitor] write crabshell-outputs.kdl: {e}");
 			}
 			outputs.set(snapshot.clone());
 			outputs_state.set(output_infos(&snapshot));
@@ -1334,7 +1499,14 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 				pos_x.set(info.x.to_string());
 				pos_y.set(info.y.to_string());
 			}
-			let desired = build_desired_from_state(&full, &state, None, None, None, None, None);
+			let mut desired = build_desired_from_state(&full, &state, None, None, None, None, None);
+			resolve_output_overlaps(&mut desired);
+			outputs.set(desired.clone());
+			outputs_state.set(output_infos(&desired));
+			if let Some(info) = desired.iter().find(|info| info.name == selected_output.get()) {
+				pos_x.set(info.x.to_string());
+				pos_y.set(info.y.to_string());
+			}
 			start_confirmation(drag_snapshot.get(), desired);
 		}
 	};
@@ -1646,11 +1818,8 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 	let empty_state = Column::new()
 		.align(Align::Center)
 		.justify(Justify::Center)
-		.style(Style::new().width(CANVAS_W).height(CANVAS_H))
-		.child(
-			Text::new("No connected outputs")
-				.style(Style::new().color(TEXT_MUTED).font(type_body_small())),
-		);
+		.style(Style::new().width(canvas_w).height(canvas_h))
+		.child(m3_subtitle(theme, "No connected outputs"));
 
 	let background = {
 		let outputs_state = outputs_state;
@@ -1668,8 +1837,8 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 		Button::new(Spacer::new().style(Style::new().width(1.0).height(1.0)))
 			.style(
 				Style::new()
-					.width(CANVAS_W)
-					.height(CANVAS_H)
+					.width(canvas_w)
+					.height(canvas_h)
 					.background(Color::rgba(0, 0, 0, 0))
 					.border(0.0, Color::rgba(0, 0, 0, 0)),
 			)
@@ -1714,15 +1883,16 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 	};
 
 	let monitors_canvas = Stack::new()
-		.style(
+		.style(move || {
+			let t = theme.get();
 			Style::new()
-				.width(CANVAS_W)
-				.height(CANVAS_H)
-				.background(OBSIDIAN)
-				.border(1.0, CARD_BORDER)
+				.width(canvas_w)
+				.height(canvas_h)
+				.background(t.palette.bg)
+				.border(1.0, t.palette.border)
 				.radius(RADIUS_MD)
-				.clip(true),
-		)
+				.clip(true)
+		})
 		.child(background)
 		.children_keyed(
 			move || tile_items.get(),
@@ -1748,7 +1918,7 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 					current_mode: 0,
 					index: model.index,
 				};
-				let panel = monitor_panel(&output, move || effective_scale.get(), selected_output);
+				let panel = monitor_panel(&output, move || effective_scale.get(), selected_output, theme);
 				let name = model.name.clone();
 				let style_name = name.clone();
 				let model_width = model.width;
@@ -1767,9 +1937,9 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 						let pan_y = pan_y.get();
 						let scale = fit.base_scale * zoom;
 						let left =
-							CANVAS_CENTER_X + (x as f32 - fit.center_x) * scale + pan_x;
+							fit.canvas_w / 2.0 + (x as f32 - fit.center_x) * scale + pan_x;
 						let top =
-							CANVAS_CENTER_Y + (y as f32 - fit.center_y) * scale + pan_y;
+							fit.canvas_h / 2.0 + (y as f32 - fit.center_y) * scale + pan_y;
 						let width = model_width as f32 * scale;
 						let height = model_height as f32 * scale;
 						Style::new()
@@ -1833,22 +2003,22 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 					let bg = bg.clone();
 					let border = border.clone();
 					move || {
+						let t = theme.get();
 						Style::new()
 							.width(pill_w)
 							.height(28.0)
 							.padding(0, 6)
 							.radius(RADIUS_PILL)
-							.background(if bg() { ACCENT } else { SURFACE_LITE })
-							.border(1.0, if border() { ACCENT } else { CARD_BORDER })
+							.background(if bg() { t.palette.accent } else { t.palette.surface_alt })
+							.border(1.0, if border() { t.palette.accent } else { t.palette.border })
 					}
 				};
 				Button::new(
 					Text::new(format!("• {}. {}", output.index, output.name)).style(move || {
-						Style::new().font(type_label_small()).color(if fg() {
-							Color::hex("#050505")
-						} else {
-							TEXT_MUTED
-						})
+						let t = theme.get();
+						Style::new()
+							.font(type_label_small())
+							.color(if fg() { t.on_accent() } else { t.palette.text_muted })
 					}),
 				)
 				.style(pill_style)
@@ -1873,15 +2043,12 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 	let left_header = Row::new()
 		.justify(Justify::SpaceBetween)
 		.align(Align::Center)
-		.style(Style::new().width(left_content_w).height(24.0))
+		.style(Style::new().width(left_content_w).height(LEFT_HEADER_H))
 		.child(
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
-				.child(
-					Text::new("DISPLAYS")
-						.style(Style::new().color(TEXT_MUTED).font(type_label_small())),
-				)
+				.child(m3_overline(theme, "DISPLAYS"))
 				.child(
 					Row::new()
 						.align(Align::Center)
@@ -1890,12 +2057,16 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 								.height(20.0)
 								.padding(0, 8)
 								.radius(RADIUS_PILL)
-								.background(SURFACE_LITE)
-								.border(1.0, CARD_BORDER),
+								.background(theme.get().palette.surface_alt)
+								.border(1.0, theme.get().palette.border),
 						)
 						.child(
 							Text::new(move || format!("{}", outputs.get().len()))
-								.style(Style::new().color(TEXT_MUTED).font(type_label_small())),
+								.style(
+									Style::new()
+										.color(theme.get().palette.text_muted)
+										.font(type_label_small()),
+								),
 						),
 				),
 		)
@@ -1905,22 +2076,31 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 				.align(Align::Center)
 				.child(
 					Text::new("Drag screens to arrange")
-						.style(Style::new().color(TEXT_MUTED).font(type_label_small())),
+						.style(
+							Style::new()
+								.color(theme.get().palette.text_muted)
+								.font(type_label_small()),
+						),
 				)
 				.child(
 					Button::new(
 						Text::glyph("\u{f021}")
-							.style(Style::new().font(icon(12.0)).color(TEXT_MUTED)),
+							.style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)),
 					)
-					.style(
+					.style(move || {
+						let t = theme.get();
 						Style::new()
 							.width(28.0)
 							.height(28.0)
 							.radius(RADIUS_SM)
-							.background(SURFACE_LITE)
-							.border(1.0, CARD_BORDER),
-					)
-					.hover_style(Style::new().background(Color::hex("#24242C")).color(ACCENT))
+							.background(t.palette.surface_alt)
+							.border(1.0, t.palette.border)
+					})
+					.hover_style(move || {
+						let t = theme.get();
+						Style::new()
+							.background(tint(t.palette.accent, t.palette.bg, 0.22))
+					})
 					.cursor(CursorShape::Pointer)
 					.on_click(move |_: &Cx| {
 						refresh_outputs(
@@ -1941,72 +2121,92 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 					Row::new()
 						.gap(4)
 						.align(Align::Center)
-						.style(Style::new().height(24.0))
+						.style(Style::new().height(LEFT_HEADER_H))
 						.child(
 							Button::new(
-								Text::new("-").style(Style::new().font(type_label_small()).color(TEXT_MUTED)),
+								Text::new("-").style(
+									Style::new()
+										.font(type_label_small())
+										.color(theme.get().palette.text_muted),
+								),
 							)
-							.style(
+							.style(move || {
+								let t = theme.get();
 								Style::new()
 									.width(22.0)
 									.height(22.0)
 									.radius(RADIUS_SM)
-									.background(SURFACE_LITE)
-									.border(1.0, CARD_BORDER),
-							)
+									.background(t.palette.surface_alt)
+									.border(1.0, t.palette.border)
+							})
 							.cursor(CursorShape::Pointer)
 							.on_click(zoom_out),
 						)
 						.child(
 							Button::new(
 								Text::new(move || format!("{}%", (zoom.get() * 100.0).round() as u32))
-									.style(Style::new().font(type_label_small()).color(TEXT_MUTED)),
+									.style(
+										Style::new()
+											.font(type_label_small())
+											.color(theme.get().palette.text_muted),
+									),
 							)
-							.style(
+							.style(move || {
+								let t = theme.get();
 								Style::new()
 									.width(46.0)
 									.height(22.0)
 									.padding(0, 4)
 									.radius(RADIUS_SM)
-									.background(SURFACE_LITE)
-									.border(1.0, CARD_BORDER),
-							)
+									.background(t.palette.surface_alt)
+									.border(1.0, t.palette.border)
+							})
 							.cursor(CursorShape::Pointer)
 							.on_click(reset_fit),
 						)
 						.child(
-							Button::new(Text::new("Fit").style(Style::new().font(type_label_small()).color(TEXT_MUTED)))
-								.style(
-									Style::new()
-										.width(38.0)
-										.height(22.0)
-										.padding(0, 4)
-										.radius(RADIUS_SM)
-										.background(SURFACE_LITE)
-										.border(1.0, CARD_BORDER),
-								)
-								.cursor(CursorShape::Pointer)
-								.on_click(reset_fit),
+							Button::new(Text::new("Fit").style(
+								Style::new()
+									.font(type_label_small())
+									.color(theme.get().palette.text_muted),
+							))
+							.style(move || {
+								let t = theme.get();
+								Style::new()
+									.width(38.0)
+									.height(22.0)
+									.padding(0, 4)
+									.radius(RADIUS_SM)
+									.background(t.palette.surface_alt)
+									.border(1.0, t.palette.border)
+							})
+							.cursor(CursorShape::Pointer)
+							.on_click(reset_fit),
 						)
 						.child(
 							Button::new(
-								Text::new("+").style(Style::new().font(type_label_small()).color(TEXT_MUTED)),
+								Text::new("+").style(
+									Style::new()
+										.font(type_label_small())
+										.color(theme.get().palette.text_muted),
+								),
 							)
-							.style(
+							.style(move || {
+								let t = theme.get();
 								Style::new()
 									.width(22.0)
 									.height(22.0)
 									.radius(RADIUS_SM)
-									.background(SURFACE_LITE)
-									.border(1.0, CARD_BORDER),
-							)
+									.background(t.palette.surface_alt)
+									.border(1.0, t.palette.border)
+							})
 							.cursor(CursorShape::Pointer)
 							.on_click(zoom_in),
 						),
 				),
 		);
 
-	let left_card = m3_card()
+	let left_card = m3_card(theme)
 		.style(Style::new().width(left_w).height(TAB_CONTENT_H))
 		.gap(8)
 		.child(left_header)
@@ -2045,7 +2245,7 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 			let scale_value = scale.get();
 			let transform_value = transform.get();
 			let on = enabled.get();
-			let desired = build_desired_from_state(
+			let mut desired = build_desired_from_state(
 				&snapshot,
 				&outputs_state.get(),
 				Some(&name),
@@ -2054,6 +2254,7 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 				Some(&transform_value),
 				Some(on),
 			);
+			resolve_output_overlaps(&mut desired);
 			outputs.set(desired.clone());
 			outputs_state.set(output_infos(&desired));
 			if let Some(info) = outputs_state.get().iter().find(|info| info.name == name) {
@@ -2064,21 +2265,31 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 		}
 	};
 
-	// Brightness row using m3_slider bound to per-monitor brightness.
+	// Brightness row using the M3 slider bound to per-monitor brightness.
 	let brightness_row = {
 		let inspector_w = inspector_w;
 		let selected_output = selected_output;
 		let brightness_by_output = brightness_by_output;
 
+		let label_width = INSPECTOR_LABEL_W;
+		let readout_width = INSPECTOR_READOUT_W;
+		let slider_w = (inspector_w - label_width - readout_width - 3.0 * SPACE_SM).max(1.0);
+
 		let label = Text::new("BRIGHTNESS")
-			.style(Style::new().color(TEXT_DIM).font(type_label_small()));
+			.style(move || {
+				let t = theme.get();
+				Style::new()
+					.color(dim_label(&t.palette))
+					.font(type_label_small())
+					.width(label_width)
+			});
 
 		let slider = m3_slider(
+			theme,
 			brightness_signal,
 			0.0,
 			100.0,
-			220.0,
-			ACCENT,
+			slider_w,
 			move |new_val| {
 				// Write into the per-output map.
 				let name = selected_output.get();
@@ -2098,85 +2309,115 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 				.unwrap_or(100.0);
 			format!("{:.0}%", pct.round())
 		})
-		.style(Style::new().color(TEXT).font(type_body_small()));
+		.style(
+			Style::new()
+				.color(theme.get().palette.text)
+				.font(type_body_small())
+				.width(readout_width),
+		);
 
 		Row::new()
 			.align(Align::Center)
-			.gap(8)
-			.style(Style::new().width(inspector_w).height(24.0))
-			.child(Text::glyph("\u{f185}").style(Style::new().font(icon(14.0)).color(TEXT_MUTED)))
+			.gap(SPACE_SM as u32)
+			.style(Style::new().width(inspector_w).height(SLIDER_ROW_H))
+			.child(
+				Text::glyph("\u{f185}")
+					.style(Style::new().font(icon(14.0)).color(theme.get().palette.text_muted)),
+			)
 			.child(label)
 			.child(slider)
 			.child(readout)
 	};
 
-	let mode_section = Column::new()
-		.gap(4)
-		.style(Style::new().width(inspector_w))
-		.child(Text::new("MODE").style(Style::new().color(TEXT_DIM).font(type_label_small())))
-		.child(m3_dropdown(
-			mode_open,
-			move || {
-				selected_modes
-					.get()
-					.get(mode_idx.get())
-					.map(|(_, mode)| mode.label())
-					.or_else(|| {
-						selected_data
-							.get()
-							.map(|output| output.current_mode().label())
-					})
-					.unwrap_or_else(|| "--".to_string())
-			},
-			move || {
-				selected_modes
-					.get()
-					.into_iter()
-					.map(|(index, mode)| (index.to_string(), mode.label()))
-					.collect()
-			},
-			inspector_w,
-			move |n| {
-				if let Ok(index) = n.parse::<usize>() {
-					mode_idx.set(index);
-				}
-			},
-		));
+	let mode_row = {
+		let label_width = MODE_LABEL_W;
+		let dropdown_w = (inspector_w - label_width - SPACE_SM).max(1.0);
+		Row::new()
+			.align(Align::Center)
+			.gap(SPACE_SM as u32)
+			.style(Style::new().width(inspector_w).height(ROW_HEIGHT))
+			.child(
+				Text::new("MODE")
+					.style(move || {
+						let t = theme.get();
+						Style::new()
+							.color(dim_label(&t.palette))
+							.font(type_label_small())
+							.width(label_width)
+					}),
+			)
+			.child(m3_dropdown(
+				theme,
+				mode_open,
+				move || {
+					selected_modes
+						.get()
+						.get(mode_idx.get())
+						.map(|(_, mode)| mode.label())
+						.or_else(|| {
+							selected_data
+								.get()
+								.map(|output| output.current_mode().label())
+						})
+						.unwrap_or_else(|| "--".to_string())
+				},
+				move || {
+					selected_modes
+						.get()
+						.into_iter()
+						.map(|(index, mode)| (index.to_string(), mode.label()))
+						.collect()
+				},
+				dropdown_w,
+				move |n| {
+					if let Ok(index) = n.parse::<usize>() {
+						mode_idx.set(index);
+					}
+					output_open.set(false);
+				},
+			))
+	};
 
 	let orientation_row = {
+		let label_width = ORIENTATION_LABEL_W;
+		let gap = SPACE_SM as f32;
+		let pill_w = ((inspector_w - label_width - 3.0 * gap) / 4.0).max(1.0);
 		let mut row = Row::new()
-			.gap(SPACE_SM as u32)
+			.gap(gap as u32)
 			.align(Align::Center)
-			.style(Style::new().width(inspector_w));
+			.style(Style::new().width(inspector_w).height(PILL_HEIGHT))
+			.child(
+				Text::new("ORIENTATION")
+					.style(move || {
+						let t = theme.get();
+						Style::new()
+							.color(dim_label(&t.palette))
+							.font(type_label_small())
+							.width(label_width)
+					}),
+			);
 		for option in ["Normal", "90°", "180°", "270°"] {
 			row = row.child(
 				Button::new(Text::new(option).style(move || {
+					let t = theme.get();
 					Style::new()
 						.font(type_label_small())
 						.color(if transform.get() == option {
-							Color::hex("#050505")
+							t.on_accent()
 						} else {
-							TEXT_MUTED
+							t.palette.text_muted
 						})
 				}))
 				.style(move || {
+					let t = theme.get();
+					let selected = transform.get() == option;
 					Style::new()
-						.height(26.0)
-						.padding(0, 10)
+						.width(pill_w)
+						.height(PILL_HEIGHT)
+						.padding(0, 4)
 						.radius(RADIUS_PILL)
-						.background(if transform.get() == option {
-							ACCENT
-						} else {
-							SURFACE_LITE
-						})
-						.border(
-							1.0,
-							if transform.get() == option {
-								ACCENT
-							} else {
-								CARD_BORDER
-							},
-						)
+						.background(if selected { t.palette.accent } else { t.palette.surface_alt })
+						.border(1.0, if selected { t.palette.accent } else { t.palette.border })
 				})
 				.cursor(CursorShape::Pointer)
 				.on_click(move |_: &Cx| transform.set(option.to_string())),
@@ -2186,6 +2427,9 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 	};
 
 	let scale_row = {
+		let label_width = MODE_LABEL_W;
+		let gap = SPACE_SM as f32;
+		let pill_w = ((inspector_w - label_width - 4.0 * gap) / 5.0).max(1.0);
 		let options = [
 			("1×", 1.0f32),
 			("1.25×", 1.25),
@@ -2194,38 +2438,41 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 			("2×", 2.0),
 		];
 		let mut row = Row::new()
-			.gap(SPACE_SM as u32)
+			.gap(gap as u32)
 			.align(Align::Center)
-			.style(Style::new().width(inspector_w));
+			.style(Style::new().width(inspector_w).height(PILL_HEIGHT))
+			.child(
+				Text::new("SCALE")
+					.style(move || {
+						let t = theme.get();
+						Style::new()
+							.color(dim_label(&t.palette))
+							.font(type_label_small())
+							.width(label_width)
+					}),
+			);
 		for (label, value) in options {
 			row = row.child(
 				Button::new(Text::new(label).style(move || {
-					Style::new().font(type_label_small()).color(
-						if (scale.get() - value).abs() < 0.001 {
-							Color::hex("#050505")
+					let t = theme.get();
+					Style::new()
+						.font(type_label_small())
+						.color(if (scale.get() - value).abs() < 0.001 {
+							t.on_accent()
 						} else {
-							TEXT_MUTED
-						},
-					)
+							t.palette.text_muted
+						})
 				}))
 				.style(move || {
+					let t = theme.get();
+					let selected = (scale.get() - value).abs() < 0.001;
 					Style::new()
-						.height(26.0)
-						.padding(0, 10)
+						.width(pill_w)
+						.height(PILL_HEIGHT)
+						.padding(0, 2)
 						.radius(RADIUS_PILL)
-						.background(if (scale.get() - value).abs() < 0.001 {
-							ACCENT
-						} else {
-							SURFACE_LITE
-						})
-						.border(
-							1.0,
-							if (scale.get() - value).abs() < 0.001 {
-								ACCENT
-							} else {
-								CARD_BORDER
-							},
-						)
+						.background(if selected { t.palette.accent } else { t.palette.surface_alt })
+						.border(1.0, if selected { t.palette.accent } else { t.palette.border })
 				})
 				.cursor(CursorShape::Pointer)
 				.on_click(move |_: &Cx| scale.set(value)),
@@ -2234,140 +2481,132 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 		row
 	};
 
-	let position_section = Column::new()
-		.gap(4)
-		.style(Style::new().width(inspector_w))
-		.child(Text::new("POSITION").style(Style::new().color(TEXT_DIM).font(type_label_small())))
-		.child(
-			Row::new()
-				.gap(6)
-				.align(Align::Center)
-				.style(Style::new().width(inspector_w).height(28.0))
-				.child(Text::new("X").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
-				.child(
-					TextInput::new(pos_x).style(
+	let position_row = {
+		Row::new()
+			.gap(SPACE_SM as u32)
+			.align(Align::Center)
+			.style(Style::new().width(inspector_w).height(ROW_HEIGHT))
+			.child(
+				Text::new("POSITION")
+					.style(move || {
+						let t = theme.get();
 						Style::new()
-							.width(72.0)
-							.height(28.0)
-							.radius(RADIUS_SM)
-							.background(INPUT_BG)
-							.border(1.0, CARD_BORDER)
-							.color(TEXT)
-							.font(type_body_small())
-							.padding(0, 8),
-					)
-					.on_accept(move |_cx, text| {
-						if let Ok(value) = text.trim().parse::<i32>() {
-							pos_x.set(value.to_string());
-						}
+							.color(dim_label(&t.palette))
+							.font(type_label_small())
+							.width(POSITION_LABEL_W)
 					}),
+			)
+			.child(
+				Text::new("X")
+					.style(Style::new().font(type_label_small()).color(theme.get().palette.text_muted).width(14.0)),
+			)
+			.child(
+				TextInput::new(pos_x).style(
+					Style::new()
+						.width(INPUT_W)
+						.height(INPUT_H)
+						.radius(RADIUS_SM)
+						.background(theme.get().palette.surface)
+						.border(1.0, theme.get().palette.border)
+						.color(theme.get().palette.text)
+						.font(type_body_small())
+						.padding(0, 6),
 				)
-				.child(Text::new("Y").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
-				.child(
-					TextInput::new(pos_y).style(
-						Style::new()
-							.width(72.0)
-							.height(28.0)
-							.radius(RADIUS_SM)
-							.background(INPUT_BG)
-							.border(1.0, CARD_BORDER)
-							.color(TEXT)
-							.font(type_body_small())
-							.padding(0, 8),
-					)
-					.on_accept(move |_cx, text| {
-						if let Ok(value) = text.trim().parse::<i32>() {
-							pos_y.set(value.to_string());
-						}
-					}),
+				.on_accept(move |_cx, text| {
+					if let Ok(value) = text.trim().parse::<i32>() {
+						pos_x.set(value.to_string());
+					}
+				}),
+			)
+			.child(
+				Text::new("Y")
+					.style(Style::new().font(type_label_small()).color(theme.get().palette.text_muted).width(14.0)),
+			)
+			.child(
+				TextInput::new(pos_y).style(
+					Style::new()
+						.width(INPUT_W)
+						.height(INPUT_H)
+						.radius(RADIUS_SM)
+						.background(theme.get().palette.surface)
+						.border(1.0, theme.get().palette.border)
+						.color(theme.get().palette.text)
+						.font(type_body_small())
+						.padding(0, 6),
 				)
-				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(
-					Button::new(
-						Text::new("Apply").style(
-							Style::new()
-								.color(Color::hex("#050505"))
-								.font(type_label_small()),
-						),
-					)
-					.style(
-						Style::new()
-							.height(28.0)
-							.padding(0, 14)
-							.radius(RADIUS_SM)
-							.background(ACCENT),
-					)
-					.cursor(CursorShape::Pointer)
-					.on_click(apply),
-				),
-		);
+				.on_accept(move |_cx, text| {
+					if let Ok(value) = text.trim().parse::<i32>() {
+						pos_y.set(value.to_string());
+					}
+				}),
+			)
+			.child(Spacer::new().style(Style::new().grow(1.0)))
+	};
 
-	let inspector_content = Column::new()
+let inspector_content = Column::new()
 		.style(Style::new().width(inspector_w))
-		.gap(6)
+		.gap(INSPECTOR_GAP as u32)
 		.child(brightness_row)
-		.child(mode_section)
-		.child(
-			Column::new()
-				.gap(4)
-				.style(Style::new().width(inspector_w))
-				.child(
-					Text::new("ORIENTATION")
-						.style(Style::new().color(TEXT_DIM).font(type_label_small())),
-				)
-				.child(orientation_row),
-		)
-		.child(
-			Column::new()
-				.gap(4)
-				.style(Style::new().width(inspector_w))
-				.child(
-					Text::new("SCALE").style(Style::new().color(TEXT_DIM).font(type_label_small())),
-				)
-				.child(scale_row),
-		)
-		.child(position_section);
+		.child(mode_row)
+		.child(orientation_row)
+		.child(scale_row)
+		.child(position_row);
 
 	let inspector_header = Row::new()
 		.align(Align::Center)
+		.gap(SPACE_SM as u32)
 		.style(Style::new().width(inspector_w).height(34.0))
 		.child(
-			Column::new()
-				.align(Align::Start)
-				.style(Style::new().grow(1.0))
-				.child(
-					Row::new()
-						.gap(8)
-						.align(Align::Center)
-						.child(
-							Text::glyph("\u{f108}")
-								.style(Style::new().font(icon(16.0)).color(ACCENT)),
-						)
-						.child(
-							Text::new(move || {
-								selected_data
-									.get()
-									.map(|output| output.name.clone())
-									.unwrap_or_default()
-							})
-							.style(Style::new().color(TEXT).font(type_title_medium())),
-						),
-				)
-				.child(
-					Text::new(move || {
-						selected_data
-							.get()
-							.map(|output| output_subtitle(&output))
-							.unwrap_or_default()
-					})
-					.style(Style::new().color(TEXT_MUTED).font(type_body_small())),
-				),
+			m3_dropdown(
+				theme,
+				output_open,
+				move || selected_output.get(),
+				move || {
+					outputs
+						.get()
+						.iter()
+						.map(|output| (output.name.clone(), output.name.clone()))
+						.collect()
+				},
+				OUTPUT_DROPDOWN_W,
+				move |name| {
+					select_output(
+						&name,
+						outputs,
+						selected_output,
+						mode_idx,
+						scale,
+						transform,
+						pos_x,
+						pos_y,
+						enabled,
+						brightness_by_output,
+					);
+					mode_open.set(false);
+				},
+			),
 		)
 		.child(
-			m3_switch(cx, enabled, move |_on| {
-				// Enabled state is applied via the Apply button in position_section.
+			Text::new(move || {
+				selected_data
+					.get()
+					.map(|output| output_subtitle(&output))
+					.unwrap_or_default()
 			})
-			.style(Style::new().width(50.0)),
+			.elide(Elide::End)
+			.style(
+				Style::new()
+					.color(theme.get().palette.text_muted)
+					.font(type_body_small())
+					.width(SUBTITLE_W),
+			),
+		)
+		.child(Spacer::new().style(Style::new().grow(1.0)))
+		.child(
+			m3_switch(cx, theme, enabled, move |_on| {
+				// Enabled state is applied via the footer Apply button.
+			})
+			.style(Style::new().width(SWITCH_W)),
 		);
 
 	let keep_confirmation = {
@@ -2391,87 +2630,263 @@ pub fn monitor_tab(cx: &Cx) -> Column {
 		}
 	};
 
-	let right_card = m3_card_compact()
-		.style(Style::new().width(420.0).height(TAB_CONTENT_H))
+	let apply_preset = std::rc::Rc::new({
+		let outputs = outputs;
+		let outputs_state = outputs_state;
+		let selected_output = selected_output;
+		let start_confirmation = start_confirmation;
+		move |mode: u8| {
+			let snapshot = outputs.get();
+			let selected = selected_output.get();
+			let mut desired = snapshot.clone();
+			for output in desired.iter_mut() {
+				output.enabled = match mode {
+					0 => true,
+					1 => output.name == selected,
+					2 => !output.is_internal(),
+					3 => output.is_internal(),
+					_ => output.enabled,
+				};
+			}
+			if desired.iter().zip(snapshot.iter()).all(|(a, b)| a == b) {
+				return;
+			}
+			resolve_output_overlaps(&mut desired);
+			let state = output_infos(&desired);
+			outputs.set(desired.clone());
+			outputs_state.set(state.clone());
+			start_confirmation(snapshot, desired);
+		}
+	});
+
+	let reset_layout = {
+		let pending = pending;
+		let confirm_gen = confirm_gen;
+		let revert_snapshot = revert_snapshot;
+		let refresh_outputs = refresh_outputs;
+		let outputs = outputs;
+		let outputs_state = outputs_state;
+		let selected_output = selected_output;
+		let mode_idx = mode_idx;
+		let scale = scale;
+		let transform = transform;
+		let pos_x = pos_x;
+		let pos_y = pos_y;
+		let enabled = enabled;
+		let backend = backend;
+		let brightness_by_output = brightness_by_output;
+		move |_: &Cx| {
+			if let Some(pending_confirm) = pending.get() {
+				confirm_gen.set(confirm_gen.get() + 1);
+				pending.set(None);
+				revert_snapshot(pending_confirm.snapshot.clone(), true);
+			} else {
+				refresh_outputs(
+					outputs,
+					backend,
+					selected_output,
+					mode_idx,
+					scale,
+					transform,
+					pos_x,
+					pos_y,
+					enabled,
+					brightness_by_output,
+				);
+				outputs_state.set(output_infos(&outputs.get()));
+			}
+		}
+	};
+
+	let preset_w = ((inspector_w - 3.0 * PRESET_GAP) / 4.0).max(1.0);
+	let presets_row = {
+		let labels = ["All", "Selected", "External", "Internal"];
+		let mut row = Row::new()
+			.gap(PRESET_GAP as u32)
+			.align(Align::Center)
+			.style(Style::new().width(inspector_w).height(COMPACT_BUTTON_H));
+		for (index, label) in labels.iter().enumerate() {
+			let index = index as u8;
+			let preset = std::rc::Rc::clone(&apply_preset);
+			row = row.child(
+				Button::new(
+					Text::new(*label)
+						.style(Style::new().font(type_label_small()).color(theme.get().palette.text)),
+				)
+				.style(move || {
+					let t = theme.get();
+					Style::new()
+						.width(preset_w)
+						.height(COMPACT_BUTTON_H)
+						.padding(0, 4)
+						.radius(RADIUS_SM)
+						.background(t.palette.surface_alt)
+						.border(1.0, t.palette.border)
+				})
+				.cursor(CursorShape::Pointer)
+				.on_click(move |_: &Cx| preset(index)),
+			);
+		}
+		row
+	}
+	.visible(move || pending.get().is_none());
+
+	let right_card = m3_card_compact(theme)
+		.style(Style::new().width(right_w).height(TAB_CONTENT_H))
 		.gap(6)
 		.child(inspector_header)
 		.child(inspector_content)
 		.child(
-			Column::new()
-				.gap(6)
+			Row::new()
+				.gap(SPACE_SM as u32)
+				.align(Align::Center)
 				.visible(move || pending.get().is_some())
 				.style(
 					Style::new()
 						.width(inspector_w)
-						.height(100.0)
-						.padding(10, 10)
-						.background(SURFACE_LITE)
-						.border(1.0, ACCENT)
+						.height(PENDING_BANNER_H)
+						.padding(0, PENDING_PAD as u32)
+						.background(theme.get().palette.surface_alt)
+						.border(1.0, theme.get().palette.accent)
 						.radius(RADIUS_SM),
 				)
 				.child(
-					Text::new("Unapplied changes")
-						.style(Style::new().color(TEXT).font(type_label_small())),
+					Text::new("Unapplied")
+						.style(Style::new().color(theme.get().palette.text).font(type_label_small())),
 				)
 				.child(
 					Text::new(move || match pending.get() {
-						Some(pending_confirm) => format!("Keep changes for {}s", pending_confirm.remaining_secs),
+						Some(pending_confirm) => format!("{}s", pending_confirm.remaining_secs),
 						None => String::new(),
 					})
-					.style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+					.style(
+						Style::new()
+							.color(theme.get().palette.text_muted)
+							.font(type_body_small())
+							.width(28.0),
+					),
+				)
+				.child(Spacer::new().style(Style::new().grow(1.0)))
+				.child(
+					Button::new(
+						Text::new("Keep")
+							.style(Style::new().color(theme.get().on_accent()).font(type_label_small())),
+					)
+					.style(
+						Style::new()
+							.height(COMPACT_BUTTON_H)
+							.padding(0, 10)
+							.radius(RADIUS_SM)
+							.background(theme.get().palette.accent),
+					)
+					.cursor(CursorShape::Pointer)
+					.on_click(keep_confirmation),
 				)
 				.child(
-					Row::new()
-						.gap(8)
-						.align(Align::Center)
-						.child(
-							Button::new(
-								Text::new("Keep Changes")
-									.style(Style::new().color(Color::hex("#050505")).font(type_label_small())),
-							)
-							.style(
-								Style::new()
-									.height(28.0)
-									.padding(0, 10)
-									.radius(RADIUS_SM)
-									.background(ACCENT),
-							)
-							.cursor(CursorShape::Pointer)
-							.on_click(keep_confirmation),
-						)
-						.child(
-							Button::new(
-								Text::new("Revert Now")
-									.style(Style::new().color(Color::hex("#FCA5A5")).font(type_label_small())),
-							)
-							.style(
-								Style::new()
-									.height(28.0)
-									.padding(0, 10)
-									.radius(RADIUS_SM)
-									.background(Color::rgba(0, 0, 0, 0))
-									.border(1.0, Color::hex("#F87171")),
-							)
-							.cursor(CursorShape::Pointer)
-							.on_click(revert_confirmation),
-						),
+					Button::new(
+						Text::new("Revert")
+							.style(Style::new().color(theme.get().palette.danger).font(type_label_small())),
+					)
+					.style(
+						Style::new()
+							.height(COMPACT_BUTTON_H)
+							.padding(0, 10)
+							.radius(RADIUS_SM)
+							.background(Color::rgba(0, 0, 0, 0))
+							.border(1.0, theme.get().palette.danger),
+					)
+					.cursor(CursorShape::Pointer)
+					.on_click(revert_confirmation),
+				),
+		)
+		.child(presets_row)
+		.child(
+			Row::new()
+				.gap(SPACE_SM as u32)
+				.align(Align::Center)
+				.visible(move || pending.get().is_none())
+				.style(Style::new().width(inspector_w).height(ROW_HEIGHT))
+				.child(
+					Button::new(Text::new("Reset").style(
+						Style::new()
+							.font(type_label_small())
+							.color(theme.get().palette.text_muted),
+					))
+					.style(move || {
+						let t = theme.get();
+						Style::new()
+							.height(COMPACT_BUTTON_H)
+							.padding(0, 12)
+							.radius(RADIUS_SM)
+							.background(t.palette.surface_alt)
+							.border(1.0, t.palette.border)
+					})
+					.cursor(CursorShape::Pointer)
+					.on_click(reset_layout),
+				)
+				.child(Spacer::new().style(Style::new().grow(1.0)))
+				.child(
+					Button::new(
+						Text::new("Apply")
+							.style(Style::new().color(theme.get().on_accent()).font(type_label_small())),
+					)
+					.style(
+						Style::new()
+							.height(COMPACT_BUTTON_H)
+							.padding(0, 16)
+							.radius(RADIUS_SM)
+							.background(theme.get().palette.accent),
+					)
+					.cursor(CursorShape::Pointer)
+					.on_click(apply),
 				),
 		);
 
 	// Use m3_tab_shell as the outer wrapper so nothing can overflow TAB_CONTENT_W x TAB_CONTENT_H.
-	m3_tab_shell(
-		Row::new()
-			.gap(PANE_GAP as u32)
-			.align(Align::Stretch)
-			.style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H))
-			.child(left_card)
-			.child(right_card),
-	)
+	// m3_split_two gives the canvas ~58% of the width and lets the inspector
+	// fill the remaining columns flush to the right edge.
+	m3_tab_shell(m3_split_two(left_w, left_card, right_card))
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn resolve_overlaps_fixes_scale_rounding_overlap() {
+		let mut monitors = vec![
+			Output {
+				name: "eDP-1".to_string(),
+				x: 0,
+				y: 0,
+				width: 2560,
+				height: 1440,
+				scale: 1.5,
+				..Default::default()
+			},
+			Output {
+				name: "HDMI-A-1".to_string(),
+				x: 1706,
+				y: 0,
+				width: 1920,
+				height: 1080,
+				scale: 1.0,
+				..Default::default()
+			},
+		];
+		resolve_output_overlaps(&mut monitors);
+		let (ew, eh) = logical_size_ceil(&monitors[0]);
+		let (hw, hh) = logical_size_ceil(&monitors[1]);
+		let e_right = monitors[0].x + ew;
+		let h_right = monitors[1].x + hw;
+		let e_bottom = monitors[0].y + eh;
+		let h_bottom = monitors[1].y + hh;
+		let separated = e_right <= monitors[1].x
+			|| h_right <= monitors[0].x
+			|| e_bottom <= monitors[1].y
+			|| h_bottom <= monitors[0].y;
+		assert!(separated, "monitors still overlap: {monitors:?}");
+	}
 
 	#[test]
 	fn parses_niri_outputs() {
@@ -2542,6 +2957,9 @@ mod tests {
 			base_scale: 1.0,
 			center_x: 0.0,
 			center_y: 0.0,
+			canvas_w: 528.0,
+			canvas_h: 180.0,
+			canvas_padding: 24.0,
 		};
 		let gap = (SNAP_THRESHOLD - 1.0) as i32;
 		let (x, y) = snap_monitor_edges(0, 1000 + gap, 1000, 1000, &infos, "eDP-1", fit, 1.0, 0.0, 0.0);
@@ -2562,6 +2980,9 @@ mod tests {
 			base_scale: 1.0,
 			center_x: 0.0,
 			center_y: 0.0,
+			canvas_w: 528.0,
+			canvas_h: 180.0,
+			canvas_padding: 24.0,
 		};
 		let gap = (SNAP_THRESHOLD + 100.0) as i32;
 		let (x, y) = snap_monitor_edges(0, 1000 + gap, 1000, 1000, &infos, "eDP-1", fit, 1.0, 0.0, 0.0);
@@ -2593,7 +3014,7 @@ mod tests {
 				height: 1440,
 			},
 		];
-		let fit = compute_canvas_fit(&infos);
+		let fit = compute_canvas_fit(&infos, 528.0, 180.0, 24.0);
 		let mut left = f32::INFINITY;
 		let mut right = f32::NEG_INFINITY;
 		let mut top = f32::INFINITY;
@@ -2604,13 +3025,13 @@ mod tests {
 			right = right.max(r);
 			top = top.min(t);
 			bottom = bottom.max(b);
-			assert!(l >= CANVAS_CENTER_X - CANVAS_W / 2.0 + CANVAS_PADDING - 0.1);
-			assert!(t >= CANVAS_CENTER_Y - CANVAS_H / 2.0 + CANVAS_PADDING - 0.1);
-			assert!(r <= CANVAS_CENTER_X + CANVAS_W / 2.0 - CANVAS_PADDING + 0.1);
-			assert!(b <= CANVAS_CENTER_Y + CANVAS_H / 2.0 - CANVAS_PADDING + 0.1);
+			assert!(l >= fit.canvas_padding - 0.1);
+			assert!(t >= fit.canvas_padding - 0.1);
+			assert!(r <= fit.canvas_w - fit.canvas_padding + 0.1);
+			assert!(b <= fit.canvas_h - fit.canvas_padding + 0.1);
 		}
-		assert!(((left + right) / 2.0 - CANVAS_CENTER_X).abs() < 0.1);
-		assert!(((top + bottom) / 2.0 - CANVAS_CENTER_Y).abs() < 0.1);
+		assert!(((left + right) / 2.0 - fit.canvas_w / 2.0).abs() < 0.1);
+		assert!(((top + bottom) / 2.0 - fit.canvas_h / 2.0).abs() < 0.1);
 	}
 
 	#[test]
@@ -2635,10 +3056,13 @@ mod tests {
 			base_scale: 1.0,
 			center_x: 0.0,
 			center_y: 0.0,
+			canvas_w: 528.0,
+			canvas_h: 180.0,
+			canvas_padding: 24.0,
 		};
 		assert_eq!(
 			output_at_canvas_point(
-				Point::new(264.0 + 500.0, 108.0 + 500.0),
+				Point::new(fit.canvas_w / 2.0 + 500.0, fit.canvas_h / 2.0 + 500.0),
 				&infos,
 				fit,
 				1.0,

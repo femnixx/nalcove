@@ -21,9 +21,10 @@ use crate::pill::pill;
 use crate::shape::notch_shape;
 use crate::tabs::{
 	apps_tab, audio_tab, bluetooth_tab, calendar_tab, clipboard_tab, home_tab, media_tab,
-			monitor_tab, network_tab, notifs_tab, notes_tab, power_tab, shelf_tab, settings_tab,
+			network_tab, notifs_tab, notes_tab, power_tab, shelf_tab, settings_tab,
 	system_tab, timer_tab, wallpaper_tab, weather_tab,
 };
+use crate::tabs::monitor_tab;
 use crate::tabs::load_config;
 use crate::theme::*;
 
@@ -169,7 +170,11 @@ pub fn window(
 		}
 	});
 	let pinned = cx.signal(load_config().general.pin_on_open);
+	let current_tab = cx.signal(crate::tabs::default_hub_tab());
 	let cfg0 = load_config();
+	// Follows the configured palette so the notch silhouette background is not
+	// hardcoded to #050505.
+	let notch_theme = cx.signal(crate::tabs::settings::saved_theme());
 	let smart_auto_close = cx.signal(cfg0.general.smart_auto_close);
 	let auto_close_delay_ms = cx.signal(cfg0.general.auto_close_delay_ms);
 	let keep_open_while_typing = cx.signal(cfg0.general.keep_open_while_typing);
@@ -182,6 +187,9 @@ pub fn window(
 		if cfg.general.keep_open_while_typing != keep_open_while_typing.get_untracked() { keep_open_while_typing.set(cfg.general.keep_open_while_typing); }
 		if cfg.general.keep_open_during_drag != keep_open_during_drag.get_untracked() { keep_open_during_drag.set(cfg.general.keep_open_during_drag); }
 		if cfg.general.close_on_app_launch != close_on_app_launch.get_untracked() { close_on_app_launch.set(cfg.general.close_on_app_launch); }
+		if notch_theme.get_untracked() != crate::tabs::settings::saved_theme() {
+			notch_theme.set(crate::tabs::settings::saved_theme());
+		}
 	});
 	let typing = cx.signal(false);
 	let dragging = cx.signal(false);
@@ -272,6 +280,7 @@ pub fn window(
 			timer.stop();
 		}
 	});
+	let stop_grace_effect = Rc::clone(&stop_grace);
 
 	let peek_on = move || peek.get();
 	let expanded_on = move || expanded.get();
@@ -285,27 +294,11 @@ pub fn window(
 		}
 	};
 
-	// Hovering the notch opens the peek; leaving starts the grace collapse
-	// (unless the peek is locked open, we're expanded, or we just expanded).
-	// `just_expanded` is also set here (and on pill click) so the pill→peek
-	// size transition can't flicker `hovered` off and immediately restart the
-	// grace collapse, which previously made the peek open-then-close and
-	// forced a double-click/hover.
+// Single effect for open + collapse. Keeping it in one effect (instead of
+	// an "open on hover" effect and a "collapse on leave" effect) removes the
+	// cross-effect dependency cycle that made the runtime run it 100x per flush
+	// and disable it (the hover IN/OUT flicker loop).
 	cx.effect(move || {
-		if hovered.get() && !peek.get() && !expanded.get() && !just_expanded.get() {
-			log("hover -> peek (state 1)");
-			// Set the guard BEFORE peeking so the collapsing effect never observes
-			// peek=true with the guard still false and restarts grace mid-transition.
-			just_expanded.set(true);
-			peek_guard.restart();
-			peek.set(true);
-		}
-	});
-	let stop_grace_effect = Rc::clone(&stop_grace);
-	cx.effect(move || {
-		// `peek_guard.running()` is a second layer: while the 300ms transition
-		// guard is armed we must not restart the grace collapse even if
-		// `just_expanded` was momentarily false during the reactive flush.
 		let inline_now = busy().map(|busy| busy.inline_editor.get()).unwrap_or(false);
 		let _delay_ms = auto_close_delay_ms.get();
 		let busy = suppress_auto_close(
@@ -318,12 +311,26 @@ pub fn window(
 			popups.get(),
 			inline_now,
 		);
-		let collapsing = !any_hovered.get()
-			&& peek.get()
-			&& !expanded.get()
-&& !pinned.get()
-		    && !just_expanded.get()
-		    && !busy;
+		let hovering = hovered.get();
+		let any = any_hovered.get();
+		let expanded = expanded.get();
+		let peeked = peek.get();
+		let just = just_expanded.get();
+		let pinned_now = pinned.get();
+
+		// Open the peek on hover (unless expanded/just-expanded/already peeked).
+		if hovering && !peeked && !expanded && !just {
+			log("hover -> peek (state 1)");
+			just_expanded.set(true);
+			peek_guard.restart();
+			peek.set(true);
+		}
+
+		// Schedule/stop the grace collapse.
+		// Don't collapse while *this* output is hovered even if the shared
+		// any_hovered signal hasn't caught up in the same flush; otherwise the
+		// peek would collapse and reopen in a loop (the IN/OUT flicker + lag).
+		let collapsing = !any && !hovering && peeked && !expanded && !pinned_now && !just && !busy;
 		let prev = was_collapsing.get_untracked();
 		if collapsing {
 			if !prev {
@@ -409,6 +416,9 @@ pub fn window(
 		let _ = crate::tabs::settings::save_config(&cfg);
 	};
 
+	// Register the IPC handlers once with this window's live signals.
+	crate::ipc::register(cx, peek, expanded, current_tab, toggle_pin);
+
 	// Animated shape goals for the active state.
 	let w = cx.spring(
 		move || {
@@ -455,9 +465,15 @@ pub fn window(
 	let hub_a = fade(cx, move || state() == 2);
 
 	// Output width, to center the notch within the full-width panel.
-	let info = cx.output_info(o.name());
+	let output_name = o.name();
+	let outputs = cx.outputs();
 	let output_w = cx.memo(move || {
-		info.with(|i| i.as_ref().map_or(WIN_W as f32, |info| info.width as f32))
+		outputs.with(|all| {
+			all.iter()
+				.find(|info| info.name == output_name)
+				.map(|info| info.width as f32)
+				.unwrap_or(WIN_W as f32)
+		})
 	});
 	let canvas_w = cx.memo(move || w_now.get() + 2.0 * FLARE);
 	let notch_left = cx.memo(move || (output_w.get() - canvas_w.get()) / 2.0);
@@ -526,7 +542,7 @@ pub fn window(
 				})
 				.child(
 					// The animated notch shape; nothing paints outside it.
-					notch_shape(w.value(), h.value(), r.value()).style(move || {
+					notch_shape(w.value(), h.value(), r.value(), notch_theme).style(move || {
 						let left = notch_left.get();
 						let width = canvas_w.get();
 						let height = h_now.get();
@@ -541,7 +557,7 @@ pub fn window(
 				.child_when(
 					move || state() == 0 || pill_a.get() > 0.003,
 					move |cx| {
-						let content = pill(cx);
+						let content = pill(cx, notch_theme);
 						let stop_grace_pill_click = Rc::clone(&stop_grace_pill);
 						Button::new(content)
 							.hovered(hovered)
@@ -574,7 +590,7 @@ pub fn window(
 						// button also expands on empty-body clicks (the peek's
 						// catcher only covers what's left of the content).
 						let expand = open_state2.clone();
-						let content = peek_widget(cx, pinned, expand.clone());
+						let content = peek_widget(cx, pinned, expand.clone(), notch_theme);
 						Button::new(content)
 							.hovered(hovered)
 							.cursor(CursorShape::Pointer)
@@ -603,7 +619,6 @@ pub fn window(
 				.child_when(
 					move || state() == 2 || hub_a.get() > 0.003,
 					move |cx| {
-						let current_tab = cx.signal(crate::tabs::default_hub_tab());
 						let on_select = move |label: &str| {
 							current_tab.set(label.to_string());
 						};
@@ -621,7 +636,7 @@ pub fn window(
 							move || header_h.get(),
 						theme,
 						);
-						let placeholder = |_cx: &Cx, label: &str| {
+						let placeholder = move |_cx: &Cx, label: &str| {
 							Stack::new()
 								.style(Style::new().width(HUB_W).height(HUB_BODY_H))
 								.child(
@@ -630,15 +645,26 @@ pub fn window(
 										.justify(Justify::Center)
 										.gap(8)
 										.style(Style::new().grow(1.0))
-										.child(Text::glyph("\u{f128}").style(
-											Style::new().font(icon(30.0)).line_height(0.85).color(TEXT_DIM),
-										))
-										.child(Text::new(label).style(
-											Style::new().color(TEXT_MUTED).font(type_title_medium()),
-										))
-										.child(Text::new("Placeholder — coming in Phase 2 & 3").style(
-											Style::new().color(TEXT_DIM).font(type_body_small()).line_height(0.85),
-										)),
+										.child(Text::glyph("\u{f128}").style(move || {
+											let t = notch_theme.get();
+											Style::new()
+												.font(icon(30.0))
+												.line_height(0.85)
+												.color(t.palette.text_muted)
+										}))
+										.child(Text::new(label).style(move || {
+											let t = notch_theme.get();
+											Style::new()
+												.color(t.palette.text_muted)
+												.font(type_title_medium())
+										}))
+										.child(Text::new("Placeholder — coming in Phase 2 & 3").style(move || {
+											let t = notch_theme.get();
+											Style::new()
+												.color(t.palette.text_muted)
+												.font(type_body_small())
+												.line_height(0.85)
+										})),
 								)
 						};
 						let body = Column::new()
@@ -653,23 +679,23 @@ pub fn window(
 								move |cx, tab| {
 									let tab = tab.get();
 									match tab.as_str() {
-										"Home" => home_tab(cx, on_select.clone()),
-										"Media" => Column::new().child(media_tab(cx)),
-										"Shelf" => Column::new().child(shelf_tab(cx)),
-					"Monitor" => Column::new().child(monitor_tab(cx)),
-										"Notes" => Column::new().child(notes_tab(cx)),
-										"Calendar" => Column::new().child(calendar_tab(cx)),
-										"Audio" => Column::new().child(audio_tab(cx)),
-										"Timer" => Column::new().child(timer_tab(cx)),
-										"Apps" => Column::new().child(apps_tab(cx)),
-										"Wallpaper" => Column::new().child(wallpaper_tab(cx)),
-										"System" => Column::new().child(system_tab(cx)),
-										"Clipboard" => Column::new().child(clipboard_tab(cx, ocr_texts)),
-										"Bluetooth" => Column::new().child(bluetooth_tab(cx)),
-										"Network" => Column::new().child(network_tab(cx)),
-										"Power" => Column::new().child(power_tab(cx)),
-										"Notifs" => Column::new().child(notifs_tab(cx)),
-										"Weather" => Column::new().child(weather_tab(cx)),
+										"Home" => home_tab(cx, theme, on_select.clone()),
+										"Media" => Column::new().child(media_tab(cx, theme)),
+										"Shelf" => Column::new().child(shelf_tab(cx, theme)),
+					"Monitor" => Column::new().child(monitor_tab(cx, theme)),
+										"Notes" => Column::new().child(notes_tab(cx, theme)),
+										"Calendar" => Column::new().child(calendar_tab(cx, theme)),
+										"Audio" => Column::new().child(audio_tab(cx, theme)),
+										"Timer" => Column::new().child(timer_tab(cx, theme)),
+										"Apps" => Column::new().child(apps_tab(cx, theme)),
+										"Wallpaper" => Column::new().child(wallpaper_tab(cx, theme)),
+										"System" => Column::new().child(system_tab(cx, theme)),
+										"Clipboard" => Column::new().child(clipboard_tab(cx, ocr_texts, theme)),
+										"Bluetooth" => Column::new().child(bluetooth_tab(cx, theme)),
+										"Network" => Column::new().child(network_tab(cx, theme)),
+										"Power" => Column::new().child(power_tab(cx, theme)),
+										"Notifs" => Column::new().child(notifs_tab(cx, theme)),
+										"Weather" => Column::new().child(weather_tab(cx, theme)),
 										"Settings" => Column::new().child(settings_tab(cx, theme)),
 										_ => Column::new().child(placeholder(cx, &tab)),
 									}

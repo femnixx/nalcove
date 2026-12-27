@@ -6,12 +6,13 @@
 
 use crabshell::prelude::*;
 use crate::theme::*;
+use crate::ui::m3_card;
 
 const LEFT_CARD_W: f32 = 330.0;
 const RIGHT_CARD_W: f32 = TAB_CONTENT_W - LEFT_CARD_W - PANE_GAP;
 const WIFI_ROW_W: f32 = RIGHT_CARD_W - 2.0 * CARD_PADDING;
 
-pub fn network_tab(cx: &Cx) -> Column {
+pub fn network_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 	let network = cx.network();
 	let devices = network.devices();
 	let wifi_networks = network.wifi_networks();
@@ -524,10 +525,10 @@ let submit = {
 						.style(Style::new()
 							.height(28.0)
 							.padding(0, 10)
-							.background(INPUT_BG)
-							.border(1.0, INPUT_BORDER)
+							.background(theme.get().palette.surface_alt)
+							.border(1.0, theme.get().palette.border)
 							.radius(RADIUS_SM)
-							.color(TEXT)
+							.color(theme.get().palette.text)
 							.font(type_body_small())),
 				)
 				.child_when(
@@ -540,23 +541,23 @@ let submit = {
 									.gap(6)
 									.align(Align::Center)
 									.style(Style::new().height(26.0))
-									.child(Text::new("EAP").style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(72.0)))
-									.child(selector_pill("PEAP", eap_method, "peap"))
-									.child(selector_pill("TTLS", eap_method, "ttls")),
+									.child(Text::new("EAP").style(Style::new().color(theme.get().palette.text_muted).font(type_label_small()).width(72.0)))
+									.child(selector_pill("PEAP", eap_method, "peap", theme))
+									.child(selector_pill("TTLS", eap_method, "ttls", theme)),
 							)
 							.child(
 								Row::new()
 									.gap(6)
 									.align(Align::Center)
 									.style(Style::new().height(26.0))
-									.child(Text::new("Phase 2").style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(72.0)))
-									.child(selector_pill("MSCHAPv2", phase2, "mschapv2"))
-									.child(selector_pill("PAP", phase2, "pap"))
-									.child(selector_pill("GTC", phase2, "gtc")),
+									.child(Text::new("Phase 2").style(Style::new().color(theme.get().palette.text_muted).font(type_label_small()).width(72.0)))
+									.child(selector_pill("MSCHAPv2", phase2, "mschapv2", theme))
+									.child(selector_pill("PAP", phase2, "pap", theme))
+									.child(selector_pill("GTC", phase2, "gtc", theme)),
 							)
-							.child(labeled_input("Identity", identity.clone(), "Identity (e.g. user@domain)"))
-							.child(labeled_password_row("Password", eap_password.clone(), "EAP password…", show_eap_password.clone()))
-							.child(labeled_input("CA certificate", ca_cert.clone(), "CA cert path (optional)"))
+							.child(labeled_input("Identity", identity.clone(), "Identity (e.g. user@domain)", theme))
+							.child(labeled_password_row("Password", eap_password.clone(), "EAP password…", show_eap_password.clone(), theme))
+							.child(labeled_input("CA certificate", ca_cert.clone(), "CA cert path (optional)", theme))
 					},
 				)
 				.child_when(
@@ -564,7 +565,7 @@ let submit = {
 					move |_cx| {
 						Column::new()
 							.gap(6)
-							.child(labeled_password_row("Password", password.clone(), "Password…", show_password.clone()))
+							.child(labeled_password_row("Password", password.clone(), "Password…", show_password.clone(), theme))
 					},
 				)
 				.child_when(
@@ -577,23 +578,23 @@ let submit = {
 									.gap(6)
 									.align(Align::Center)
 									.style(Style::new().height(28.0))
-									.child(Text::new("IP").style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(72.0)))
+									.child(Text::new("IP").style(Style::new().color(theme.get().palette.text_muted).font(type_label_small()).width(72.0)))
 									.child(
 										Button::new(Text::new(move || if ipv4_manual.get() { "Manual" } else { "DHCP" }.to_string()))
 											.style(move || Style::new()
 												.height(24.0)
 												.padding(0, 8)
 												.radius(RADIUS_SM)
-												.background(if ipv4_manual.get() { ACCENT } else { CARD_LIFT })
-												.border(1.0, if ipv4_manual.get() { ACCENT } else { CARD_BORDER })
-												.color(if ipv4_manual.get() { Color::hex("#050505") } else { TEXT }))
+												.background(if ipv4_manual.get() { theme.get().palette.accent } else { theme.get().palette.surface_alt })
+												.border(1.0, if ipv4_manual.get() { theme.get().palette.accent } else { theme.get().palette.border })
+												.color(if ipv4_manual.get() { theme.get().on_accent() } else { theme.get().palette.text }))
 											.cursor(CursorShape::Pointer)
 											.on_click(move |_cx| ipv4_manual.update(|v| *v = !*v)),
 									),
 							)
-							.child(labeled_input("IPv4/CIDR", ipv4_ip.clone(), "192.168.1.50/24"))
-							.child(labeled_input("Gateway", ipv4_gateway.clone(), "192.168.1.1"))
-							.child(labeled_input("DNS", ipv4_dns.clone(), "1.1.1.1, 8.8.8.8"))
+							.child(labeled_input("IPv4/CIDR", ipv4_ip.clone(), "192.168.1.50/24", theme))
+							.child(labeled_input("Gateway", ipv4_gateway.clone(), "192.168.1.1", theme))
+							.child(labeled_input("DNS", ipv4_dns.clone(), "1.1.1.1, 8.8.8.8", theme))
 					},
 				)
 				.child_when(
@@ -604,14 +605,14 @@ let submit = {
 							.align(Align::Center)
 							.style(Style::new().height(34.0))
 							.child(
-								Button::new(Text::new("Disconnect").style(Style::new().color(Color::hex("#FCA5A5")).font(type_label_small())))
-									.style(Style::new().grow(1.0).height(30.0).radius(RADIUS_SM).background(Color::hex("#4A252B")).border(1.0, Color::hex("#F87171")))
+								Button::new(Text::new("Disconnect").style(Style::new().color(theme.get().palette.danger).font(type_label_small())))
+									.style(Style::new().grow(1.0).height(30.0).radius(RADIUS_SM).background(Color::rgba(theme.get().palette.danger.r, theme.get().palette.danger.g, theme.get().palette.danger.b, 0x3B)).border(1.0, theme.get().palette.danger).color(theme.get().palette.text))
 									.cursor(CursorShape::Pointer)
 									.on_click(disconnect.clone()),
 							)
 							.child(
-								Button::new(Text::new("Forget").style(Style::new().color(Color::hex("#F87171")).font(type_label_small())))
-									.style(Style::new().width(90.0).height(30.0).radius(RADIUS_SM).background(Color::hex("#2A161B")).border(1.0, Color::hex("#F87171")))
+								Button::new(Text::new("Forget").style(Style::new().color(theme.get().palette.danger).font(type_label_small())))
+									.style(Style::new().width(90.0).height(30.0).radius(RADIUS_SM).background(Color::rgba(theme.get().palette.danger.r, theme.get().palette.danger.g, theme.get().palette.danger.b, 0x3B)).border(1.0, theme.get().palette.danger).color(theme.get().palette.text))
 									.cursor(CursorShape::Pointer)
 									.on_click(forget.clone()),
 							)
@@ -621,7 +622,7 @@ let submit = {
 					move || !status_msg.get().is_empty(),
 					move |_cx| {
 						Text::new(status_msg.get())
-							.style(Style::new().color(ACCENT).font(type_label_small()))
+							.style(Style::new().color(theme.get().palette.accent).font(type_label_small()))
 							.elide(Elide::End)
 					},
 				)
@@ -653,24 +654,24 @@ let submit = {
 								.style(Style::new().width(WIFI_ROW_W))
 								.child(
 									Text::glyph("\u{f1eb}")
-										.style(Style::new().font(icon(12.0)).color(if n.connected { ACCENT } else { TEXT })),
+										.style(Style::new().font(icon(12.0)).color(if n.connected { theme.get().palette.accent } else { theme.get().palette.text })),
 								)
 								.child(
 									Text::new(ssid.clone())
 										.elide(Elide::End)
-										.style(Style::new().color(TEXT).font(type_title_small()).grow(1.0)),
+										.style(Style::new().color(theme.get().palette.text).font(type_title_small()).grow(1.0)),
 								)
 								.child_when(
 									move || secured,
-									move |_cx| Text::glyph("\u{f023}").style(Style::new().font(icon(10.0)).color(TEXT_MUTED)),
+									move |_cx| Text::glyph("\u{f023}").style(Style::new().font(icon(10.0)).color(theme.get().palette.text_muted)),
 								)
 								.child(
 									Text::new(format!("{}%", n.strength))
-										.style(Style::new().color(TEXT_MUTED).font(type_body_small()).width(32.0).text_align(TextAlign::End)),
+										.style(Style::new().color(theme.get().palette.text_muted).font(type_body_small()).width(32.0).text_align(TextAlign::End)),
 								)
-								.child(Text::glyph("\u{f061}").style(Style::new().font(icon(10.0)).color(TEXT_MUTED))),
+								.child(Text::glyph("\u{f061}").style(Style::new().font(icon(10.0)).color(theme.get().palette.text_muted))),
 						)
-						.style(Style::new().width(WIFI_ROW_W).height(40.0).padding(0, 12).background(CARD_LIFT).border(1.0, CARD_BORDER).radius(RADIUS_MD))
+						.style(Style::new().width(WIFI_ROW_W).height(40.0).padding(0, 12).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_MD).color(theme.get().palette.text))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {
 							selected_ssid.set(ssid2.clone());
@@ -692,17 +693,10 @@ let submit = {
 		let active_detail = active_detail.clone();
 		let active_device = active_device.clone();
 		let disconnect_active = disconnect_active.clone();
-		Column::new()
+		m3_card(theme)
+			.style(Style::new().height(82.0))
 			.gap(8)
-			.style(
-				Style::new()
-					.height(82.0)
-					.background(CARD_BG)
-					.border(1.0, CARD_BORDER)
-					.radius(RADIUS_LG)
-					.padding(CARD_PADDING as u32, CARD_PADDING as u32),
-			)
-			.child(Text::new("Current Connection").style(Style::new().color(TEXT).font(type_title_small())))
+			.child(Text::new("Current Connection").style(Style::new().color(theme.get().palette.text).font(type_title_small())))
 			.child(
 				Row::new()
 					.gap(8)
@@ -715,11 +709,11 @@ let submit = {
 							.child(
 								Text::new(move || active_title.get())
 									.elide(Elide::End)
-									.style(Style::new().color(TEXT).font(type_title_small()).grow(1.0)),
+									.style(Style::new().color(theme.get().palette.text).font(type_title_small()).grow(1.0)),
 							)
 							.child(
 								Text::new(move || active_detail.get())
-									.style(Style::new().color(TEXT_MUTED).font(type_label_small())),
+									.style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())),
 							),
 					)
 					.child_when(
@@ -727,15 +721,15 @@ let submit = {
 						move |_cx| {
 							let disconnect_active = disconnect_active.clone();
 							Button::new(
-								Text::glyph("\u{f127}").style(Style::new().font(icon(12.0)).color(Color::hex("#FCA5A5"))),
+								Text::glyph("\u{f127}").style(Style::new().font(icon(12.0)).color(theme.get().palette.danger)),
 							)
 							.style(
 								Style::new()
 									.width(28.0)
 									.height(28.0)
 									.radius(RADIUS_SM)
-									.background(Color::hex("#2E151B"))
-									.border(1.0, Color::hex("#F87171")),
+									.background(Color::rgba(theme.get().palette.danger.r, theme.get().palette.danger.g, theme.get().palette.danger.b, 0x3B))
+									.border(1.0, theme.get().palette.danger).color(theme.get().palette.text),
 							)
 							.cursor(CursorShape::Pointer)
 							.on_click(move |_cx| disconnect_active(_cx))
@@ -754,25 +748,17 @@ let submit = {
 		let selected_ssid = selected_ssid.clone();
 		let is_open = is_open.clone();
 		let is_personal = is_personal.clone();
-		Column::new()
+		m3_card(theme)
+			.style(Style::new().grow(1.0).min_height(0.0))
+			.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING as u32)
 			.gap(8)
-			.style(
-				Style::new()
-					.grow(1.0)
-					.background(CARD_BG)
-					.border(1.0, CARD_BORDER)
-					.radius(RADIUS_LG)
-					.min_height(0.0)
-					.clip(true)
-					.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING as u32),
-			)
 			.child(
 				Row::new()
 					.style(Style::new().height(26.0))
 					.gap(8)
 					.align(Align::Center)
 					.justify(Justify::SpaceBetween)
-					.child(Text::new("Network Auth & Editor").style(Style::new().color(TEXT).font(type_title_small())))
+					.child(Text::new("Network Auth & Editor").style(Style::new().color(theme.get().palette.text).font(type_title_small())))
 					.child(
 						Row::new()
 							.gap(6)
@@ -788,11 +774,11 @@ let submit = {
 									})
 									.style(move || {
 										Style::new()
-											.color(if auth_mode.get() == "Enterprise" { ACCENT } else { TEXT_MUTED })
+											.color(if auth_mode.get() == "Enterprise" { theme.get().palette.accent } else { theme.get().palette.text_muted })
 											.font(type_label_small())
 									}),
 								)
-								.style(Style::new().background(SURFACE_LITE).radius(RADIUS_SM).padding(4, 8))
+								.style(Style::new().background(theme.get().palette.surface_alt).radius(RADIUS_SM).padding(4, 8).color(theme.get().palette.text))
 								.cursor(CursorShape::Pointer)
 								.on_click(move |_cx| {
 									let next = if auth_mode.get() == "Enterprise" {
@@ -804,8 +790,8 @@ let submit = {
 								}),
 							)
 							.child(
-								Button::new(Text::glyph("\u{f013}").style(Style::new().font(icon(12.0)).color(TEXT_MUTED)))
-									.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
+								Button::new(Text::glyph("\u{f013}").style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)))
+									.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 									.cursor(CursorShape::Pointer)
 									.on_click(move |_cx| show_static_ip.update(|v| *v = !*v)),
 							),
@@ -815,13 +801,13 @@ let submit = {
 			.child(
 				Button::new(
 					Text::new(move || if is_connecting.get() { "Connecting…".to_string() } else { "Connect".to_string() })
-						.style(Style::new().color(Color::hex("#050505")).font(type_label_small())),
+						.style(Style::new().color(theme.get().on_accent()).font(type_label_small())),
 				)
 				.style(Style::new()
 					.align_self(Align::Stretch)
 					.height(30.0)
 					.radius(RADIUS_SM)
-					.background(ACCENT))
+					.background(theme.get().palette.accent).color(theme.get().palette.text))
 				.cursor(CursorShape::Pointer)
 				.enabled(move || {
 					!is_connecting.get()
@@ -846,11 +832,11 @@ let submit = {
 				Column::new()
 					.align(Align::Center)
 					.gap(8)
-					.child(Text::glyph("\u{f00d}").style(Style::new().font(icon(32.0)).color(TEXT_DIM)))
-					.child(Text::new("Wi-Fi is turned off").style(Style::new().color(TEXT).font(type_title_medium())))
+					.child(Text::glyph("\u{f00d}").style(Style::new().font(icon(32.0)).color(theme.get().palette.text_muted)))
+					.child(Text::new("Wi-Fi is turned off").style(Style::new().color(theme.get().palette.text).font(type_title_medium())))
 					.child(
-						Button::new(Text::new("Enable Wi-Fi").style(Style::new().color(Color::hex("#050505")).font(type_label_small())))
-							.style(Style::new().width(110.0).height(30.0).radius(RADIUS_SM).background(ACCENT))
+						Button::new(Text::new("Enable Wi-Fi").style(Style::new().color(theme.get().on_accent()).font(type_label_small())))
+							.style(Style::new().width(110.0).height(30.0).radius(RADIUS_SM).background(theme.get().palette.accent).color(theme.get().palette.text))
 							.cursor(CursorShape::Pointer)
 							.on_click(toggle_wifi_empty.clone()),
 					),
@@ -867,38 +853,29 @@ let submit = {
 				.child(Text::new(
 					if scanning.get() { "Scanning…" } else { "No Wi-Fi networks found" },
 				)
-				.style(Style::new().color(TEXT_DIM).font(type_body_small())))
+				.style(Style::new().color(theme.get().palette.text_muted).font(type_body_small())))
 		}
 	};
 
 	let wifi_card = {
 		let wifi_enabled = wifi_enabled.clone();
 		let rescan = rescan.clone();
-		Column::new()
+		m3_card(theme)
+			.style(Style::new().grow(1.0).width(RIGHT_CARD_W).height(TAB_CONTENT_H))
 			.gap(8)
-			.style(
-				Style::new()
-					.grow(1.0)
-					.width(RIGHT_CARD_W)
-					.height(TAB_CONTENT_H)
-					.background(CARD_BG)
-					.border(1.0, CARD_BORDER)
-					.radius(RADIUS_LG)
-					.padding(CARD_PADDING as u32, CARD_PADDING as u32),
-			)
 			.child(
 				Row::new()
 					.gap(8)
 					.align(Align::Center)
 					.justify(Justify::SpaceBetween)
-					.child(Text::new("Wi-Fi").style(Style::new().color(TEXT).font(type_title_medium())))
+					.child(Text::new("Wi-Fi").style(Style::new().color(theme.get().palette.text).font(type_title_medium())))
 					.child(
 						Row::new()
 							.gap(8)
 							.align(Align::Center)
 							.child(
-								Button::new(Text::glyph("\u{f021}").style(Style::new().font(icon(12.0)).color(TEXT_MUTED)))
-									.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(CARD_LIFT).border(1.0, CARD_BORDER))
+								Button::new(Text::glyph("\u{f021}").style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)))
+									.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 									.cursor(CursorShape::Pointer)
 									.on_click(rescan.clone()),
 							)
@@ -914,7 +891,7 @@ let submit = {
 													.gap(0)
 													.align(Align::Center)
 													.style(Style::new().width(44.0).height(24.0))
-													.child(Row::new().style(Style::new().width(18.0).height(18.0).radius(9.0).background(Color::hex("#050505"))))
+													.child(Row::new().style(Style::new().width(18.0).height(18.0).radius(9.0).background(theme.get().on_accent())))
 													.child(Spacer::new().style(Style::new().grow(1.0)))
 											},
 										)
@@ -926,7 +903,7 @@ let submit = {
 													.align(Align::Center)
 													.style(Style::new().width(44.0).height(24.0))
 													.child(Spacer::new().style(Style::new().grow(1.0)))
-													.child(Row::new().style(Style::new().width(18.0).height(18.0).radius(9.0).background(Color::hex("#050505"))))
+													.child(Row::new().style(Style::new().width(18.0).height(18.0).radius(9.0).background(theme.get().on_accent())))
 											},
 										),
 									)
@@ -935,7 +912,7 @@ let submit = {
 											.width(44.0)
 											.height(24.0)
 											.radius(RADIUS_PILL)
-											.background(if wifi_enabled.get() { Color::hex("#E5E5EA") } else { Color::hex("#2E2E36") })
+											.background(if wifi_enabled.get() { theme.get().palette.accent } else { theme.get().palette.border }).color(theme.get().palette.text)
 									})
 									.cursor(CursorShape::Pointer)
 									.on_click(toggle_wifi_card.clone()),
@@ -946,8 +923,8 @@ let submit = {
 				move || wifi_enabled.get() && !wifi_networks.get().is_empty(),
 				move |_cx| {
 					Row::new()
-						.style(Style::new().background(SURFACE_LITE).radius(RADIUS_SM).padding(2, 8))
-						.child(Text::new("Available").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
+						.style(Style::new().background(theme.get().palette.surface_alt).radius(RADIUS_SM).padding(2, 8))
+						.child(Text::new("Available").style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())))
 				},
 			)
 			.child_when(
@@ -978,7 +955,8 @@ let submit = {
 				.width(EXPANDED_W)
 				.height(EXPANDED_H)
 				.padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
-				.padding_bottom(TAB_MARGIN_BOTTOM as u32),
+				.padding_bottom(TAB_MARGIN_BOTTOM as u32)
+				.color(theme.get().palette.text),
 		)
 		.child(
 			Row::new()
@@ -995,6 +973,7 @@ fn labeled_input(
 	label: &'static str,
 	value: Signal<String>,
 	placeholder: &'static str,
+	theme: Signal<Theme>,
 ) -> Row {
 	Row::new()
 		.gap(8)
@@ -1002,7 +981,7 @@ fn labeled_input(
 		.style(Style::new().height(28.0))
 		.child(
 			Text::new(label)
-				.style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(86.0)),
+				.style(Style::new().color(theme.get().palette.text_muted).font(type_label_small()).width(86.0)),
 		)
 		.child(
 			TextInput::new(value)
@@ -1011,10 +990,10 @@ fn labeled_input(
 					.grow(1.0)
 					.height(28.0)
 					.padding(0, 10)
-					.background(INPUT_BG)
-					.border(1.0, INPUT_BORDER)
+					.background(theme.get().palette.surface_alt)
+					.border(1.0, theme.get().palette.border)
 					.radius(RADIUS_SM)
-					.color(TEXT)
+					.color(theme.get().palette.text)
 					.font(type_body_small())),
 		)
 }
@@ -1024,6 +1003,7 @@ fn labeled_password_row(
 	value: Signal<String>,
 	placeholder: &'static str,
 	show: Signal<bool>,
+	theme: Signal<Theme>,
 ) -> Row {
 	let toggle = show.clone();
 	Row::new()
@@ -1032,7 +1012,7 @@ fn labeled_password_row(
 		.style(Style::new().height(28.0))
 		.child(
 			Text::new(label)
-				.style(Style::new().color(TEXT_MUTED).font(type_label_small()).width(86.0)),
+				.style(Style::new().color(theme.get().palette.text_muted).font(type_label_small()).width(86.0)),
 		)
 		.child(
 			TextInput::new(value)
@@ -1042,10 +1022,10 @@ fn labeled_password_row(
 					.grow(1.0)
 					.height(28.0)
 					.padding(0, 10)
-					.background(INPUT_BG)
-					.border(1.0, INPUT_BORDER)
+					.background(theme.get().palette.surface_alt)
+					.border(1.0, theme.get().palette.border)
 					.radius(RADIUS_SM)
-					.color(TEXT)
+					.color(theme.get().palette.text)
 					.font(type_body_small())),
 		)
 		.child(
@@ -1056,7 +1036,7 @@ fn labeled_password_row(
 					"\u{f06e}".to_string()
 				}
 			}))
-				.style(Style::new().width(28.0).height(28.0).background(INPUT_BG).border(1.0, INPUT_BORDER).radius(RADIUS_SM))
+				.style(Style::new().width(28.0).height(28.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_SM).color(theme.get().palette.text))
 				.cursor(CursorShape::Pointer)
 				.on_click(move |_cx| toggle.update(|v| *v = !*v)),
 		)
@@ -1066,6 +1046,7 @@ fn selector_pill(
 	label: &'static str,
 	value: Signal<String>,
 	current: &'static str,
+	theme: Signal<Theme>,
 ) -> Button {
 	let check = value.clone();
 	let set = value.clone();
@@ -1076,9 +1057,9 @@ fn selector_pill(
 				.height(24.0)
 				.padding(0, 8)
 				.radius(RADIUS_SM)
-				.background(if active { ACCENT } else { CARD_LIFT })
-				.border(1.0, if active { ACCENT } else { CARD_BORDER })
-				.color(if active { Color::hex("#050505") } else { TEXT })
+				.background(if active { theme.get().palette.accent } else { theme.get().palette.surface_alt })
+				.border(1.0, if active { theme.get().palette.accent } else { theme.get().palette.border })
+				.color(if active { theme.get().on_accent() } else { theme.get().palette.text })
 		})
 		.cursor(CursorShape::Pointer)
 		.on_click(move |_cx| set.set(current.to_string()))

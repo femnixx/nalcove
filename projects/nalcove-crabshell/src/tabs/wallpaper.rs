@@ -98,7 +98,7 @@ thread_local! {
 		std::cell::RefCell::new(None);
 }
 
-pub fn wallpaper_tab(cx: &Cx) -> Column {
+pub fn wallpaper_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 	let home_dir = home();
 	let pictures_dir = format!("{}/Pictures", home_dir);
 	let downloads_dir = format!("{}/Downloads", home_dir);
@@ -157,20 +157,23 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 				.align(Align::Center)
 				.justify(Justify::Center)
 				.gap(2)
-				.style(Style::new().width(140.0).height(100.0).background(Color::hex("#1A1A22")).border(1.0, Color::hex("#2C2C36")).radius(RADIUS_SM))
-				.child(Text::new("\u{f07b}").style(Style::new().font(icon(28.0)).color(TEXT_MUTED)))
-				.child(Text::new(name).elide(Elide::End).style(Style::new().color(TEXT_MUTED).font(type_label_small())))
+				.style(Style::new().width(140.0).height(100.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_SM))
+				.child(Text::new("\u{f07b}").style(Style::new().font(icon(28.0)).color(theme.get().palette.text_muted)))
+				.child(Text::new(name).elide(Elide::End).style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())))
 		} else {
 			Column::new()
 				.align(Align::Center)
 				.gap(2)
 				.style(Style::new().width(140.0))
-				.child(Image::new(PathBuf::from(&path)).style(Style::new().width(140.0).height(100.0).radius(RADIUS_SM)))
+				.child(Image::new(PathBuf::from(&path))
+					.decode_size((140, 100))
+					.fit(Fit::Cover)
+					.style(Style::new().width(140.0).height(100.0).radius(RADIUS_SM).background(theme.get().palette.surface_alt)))
 				.child(
 					Text::new(name)
 						.elide(Elide::End)
 						.style(move || Style::new()
-							.color(if selected.get().as_deref() == Some(select_path.as_str()) { TEXT } else { TEXT_MUTED })
+							.color(if selected.get().as_deref() == Some(select_path.as_str()) { theme.get().palette.text } else { theme.get().palette.text_muted })
 							.font(type_label_small())),
 				)
 		};
@@ -186,8 +189,8 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 				Style::new()
 					.padding(0, 0)
 					.background(Color::rgba(0, 0, 0, 0))
-					.border(if active { 1.5 + g * 2.0 } else { 0.0 }, if active { ACCENT } else { Color::rgba(0, 0, 0, 0) })
-					.radius(RADIUS_SM)
+					.border(if active { 1.5 + g * 2.0 } else { 0.0 }, if active { theme.get().palette.accent } else { Color::rgba(0, 0, 0, 0) })
+					.radius(RADIUS_SM).color(theme.get().palette.text)
 			})
 			.cursor(CursorShape::Pointer)
 			.on_click(move |_| choose(entry.clone()))
@@ -215,8 +218,8 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 		.align(Align::Center)
 		.justify(Justify::Center)
 		.gap(PANE_GAP as u32)
-		.style(Style::new().width(TAB_CONTENT_W).grow(1.0).background(CARD_BG).border(1.0, CARD_BORDER).radius(RADIUS_LG))
-		.child(Text::new("No images here").style(Style::new().color(TEXT_MUTED).font(type_body_medium())));
+		.style(Style::new().width(TAB_CONTENT_W).grow(1.0))
+		.child(Text::new("No images here").style(Style::new().color(theme.get().palette.text_muted).font(type_body_medium())));
 
 	let folder_button = {
 		let current_dir = current_dir.clone();
@@ -228,7 +231,7 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 			Button::new(
 				Text::new(label)
 					.style(move || Style::new()
-						.color(if current_dir.get() == target_text { Color::hex("#050505") } else { TEXT_MUTED })
+						.color(if current_dir.get() == target_text { theme.get().on_accent() } else { theme.get().palette.text_muted })
 						.font(type_label_small())),
 			)
 			.style(move || {
@@ -237,8 +240,8 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 					.height(28.0)
 					.padding(0, CARD_PADDING_COMPACT as u32)
 					.radius(RADIUS_SM)
-					.background(if active { ACCENT } else { Color::hex("#151519") })
-					.border(1.0, if active { ACCENT } else { Color::hex("#26262C") })
+					.background(if active { theme.get().palette.accent } else { theme.get().palette.surface_alt })
+					.border(1.0, if active { theme.get().palette.accent } else { theme.get().palette.border }).color(theme.get().palette.text)
 			})
 			.cursor(CursorShape::Pointer)
 			.on_click(move |_| navigate(target_click.clone()))
@@ -252,7 +255,8 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 				.width(EXPANDED_W)
 				.height(EXPANDED_H)
 				.padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
-				.padding_bottom(TAB_MARGIN_BOTTOM as u32),
+				.padding_bottom(TAB_MARGIN_BOTTOM as u32)
+				.color(theme.get().palette.text),
 		)
 		.child(
 			Row::new()
@@ -260,8 +264,8 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 				.align(Align::Center)
 				.style(Style::new().height(34.0))
 				.child(
-					Button::new(Text::new("\u{f062}").style(Style::new().font(icon(12.0)).color(TEXT)))
-						.style(Style::new().width(30.0).height(30.0).radius(RADIUS_SM).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")))
+					Button::new(Text::new("\u{f062}").style(Style::new().font(icon(12.0)).color(theme.get().palette.text)))
+						.style(Style::new().width(30.0).height(30.0).radius(RADIUS_SM).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {
 							let current = current_dir.get();
@@ -273,21 +277,21 @@ pub fn wallpaper_tab(cx: &Cx) -> Column {
 				.child(
 					TextInput::new(filter.clone())
 						.placeholder("Filter images...")
-						.style(Style::new().width(200.0).height(30.0).background(Color::hex("#151519")).border(1.0, Color::hex("#26262C")).radius(RADIUS_SM).color(TEXT).font(type_body_small()).padding(0, CARD_PADDING_COMPACT as u32)),
+						.style(Style::new().width(200.0).height(30.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_SM).color(theme.get().palette.text).font(type_body_small()).padding(0, CARD_PADDING_COMPACT as u32)),
 				)
 				.child(folder_button("Pictures", pictures_dir.clone()))
 				.child(folder_button("Downloads", downloads_dir.clone()))
 				.child(folder_button("Home", home_dir.clone()))
 				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(Text::new("Double-click or Apply").style(Style::new().color(TEXT_MUTED).font(type_label_small())))
+				.child(Text::new("Double-click or Apply").style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())))
 				.child_when(
 					move || selected.get().is_some(),
 					move |_cx| {
 						let selected = selected.clone();
 						Button::new(
-							Text::new("Apply").style(Style::new().color(Color::hex("#050505")).font(type_label_small())),
+							Text::new("Apply").style(Style::new().color(theme.get().on_accent()).font(type_label_small())),
 						)
-						.style(Style::new().height(28.0).padding(0, 12).radius(RADIUS_SM).background(ACCENT))
+						.style(Style::new().height(28.0).padding(0, 12).radius(RADIUS_SM).background(theme.get().palette.accent).color(theme.get().palette.text))
 						.cursor(CursorShape::Pointer)
 						.enabled(move || selected.get().is_some())
 						.on_click(move |_cx| {

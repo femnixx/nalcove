@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use crabshell::prelude::*;
 use crate::theme::*;
+use crate::ui::m3_card;
 
 const HISTORY_LEN: usize = 60;
 const POLL_INTERVAL: Duration = Duration::from_millis(1000);
@@ -40,9 +41,6 @@ const WM_ICON: &str = "\u{f1ad}";
 const UPTIME_ICON: &str = "\u{f017}";
 const SYSTEM_ICON: &str = "\u{f0a0}";
 const RESOURCES_ICON: &str = "\u{f07a}";
-
-const MINT: Color = Color::hex("#6EE7B7");
-const VIOLET: Color = Color::hex("#A78BFA");
 
 // ---- Static system information (read once, cached for the process lifetime) ----
 
@@ -484,9 +482,9 @@ fn sparkline(
 		}
 		if let Some(threshold) = threshold {
 			let threshold_y = y(threshold);
-			let line =
+			let threshold_path =
 				Path::new().move_to(Point::new(0.0, threshold_y)).line_to(Point::new(width, threshold_y));
-			pen.stroke(&line, &Stroke::new(1.0, Color::rgba(255, 255, 255, 18)));
+			pen.stroke(&threshold_path, &Stroke::new(1.0, Color::rgba(line.r, line.g, line.b, 18)));
 		}
 		let mut area = path.clone();
 		area = area
@@ -504,6 +502,7 @@ fn network_sparkline(
 	tx: Signal<VecDeque<f32>>,
 	width: f32,
 	height: f32,
+	theme: Signal<Theme>,
 ) -> Canvas {
 	Canvas::new(move |pen| {
 		let size = pen.size();
@@ -555,12 +554,12 @@ fn network_sparkline(
 			area
 		};
 		if let Some(tx_path) = build(&tx) {
-			pen.fill(&fill(&tx_path), Color::rgba(167, 139, 250, 30));
-			pen.stroke(&tx_path, &Stroke::new(1.5, VIOLET));
+			pen.fill(&fill(&tx_path), Color::rgba(theme.get().palette.accent.r, theme.get().palette.accent.g, theme.get().palette.accent.b, 30));
+			pen.stroke(&tx_path, &Stroke::new(1.5, theme.get().palette.accent));
 		}
 		if let Some(rx_path) = build(&rx) {
-			pen.fill(&fill(&rx_path), Color::rgba(110, 231, 183, 26));
-			pen.stroke(&rx_path, &Stroke::new(1.8, MINT));
+			pen.fill(&fill(&rx_path), Color::rgba(theme.get().palette.success.r, theme.get().palette.success.g, theme.get().palette.success.b, 26));
+			pen.stroke(&rx_path, &Stroke::new(1.8, theme.get().palette.success));
 		}
 	})
 	.style(Style::new().width(width).height(height))
@@ -568,25 +567,19 @@ fn network_sparkline(
 
 // ---- Widget builders ----
 
-fn card_style() -> Style {
-	Style::new()
-		.background(Color::hex("#0E0E11"))
-		.border(1.0, Color::hex("#1F1F24"))
-		.radius(RADIUS_LG)
-}
-
-fn title_row(glyph: &str, title: &str) -> Row {
+fn title_row(theme: Signal<Theme>, glyph: &str, title: &str) -> Row {
 	Row::new()
 		.gap(8)
 		.align(Align::Center)
 		.style(Style::new().height(14.0))
 		.child(
-			Text::new(glyph).style(Style::new().font(icon(10.0)).color(ACCENT)),
+			Text::new(glyph).style(Style::new().font(icon(10.0)).color(theme.get().palette.accent)),
 		)
-		.child(Text::new(title).style(Style::new().color(TEXT).font(type_title_small())))
+		.child(Text::new(title).style(Style::new().color(theme.get().palette.text).font(type_title_small())))
 }
 
 fn info_row(
+	theme: Signal<Theme>,
 	glyph: &str,
 	label: &str,
 	value: impl Fn() -> String + Copy + 'static,
@@ -595,34 +588,34 @@ fn info_row(
 		.gap(8)
 		.align(Align::Center)
 		.style(Style::new().height(9.0))
-		.child(Text::new(glyph).style(Style::new().font(icon(9.0)).color(TEXT_DIM)))
+		.child(Text::new(glyph).style(Style::new().font(icon(9.0)).color(theme.get().palette.text_muted)))
 		.child(
 			Text::new(label)
-				.style(Style::new().font(type_label_small()).color(TEXT_DIM)),
+				.style(Style::new().font(type_label_small()).color(theme.get().palette.text_muted)),
 		)
 		.child(
 			Text::new(value)
 				.elide(Elide::End)
-				.style(Style::new().font(type_body_small()).color(TEXT_MUTED).grow(1.0)),
+				.style(Style::new().font(type_body_small()).color(theme.get().palette.text_muted).grow(1.0)),
 		)
 }
 
-fn resource_row(label: &'static str, value: impl Fn() -> String + Copy + 'static) -> Row {
+fn resource_row(theme: Signal<Theme>, label: &'static str, value: impl Fn() -> String + Copy + 'static) -> Row {
 	Row::new()
 		.justify(Justify::SpaceBetween)
 		.align(Align::Center)
 		.style(Style::new().height(12.0))
-		.child(Text::new(label).style(Style::new().font(type_body_small()).color(TEXT_MUTED)))
+		.child(Text::new(label).style(Style::new().font(type_body_small()).color(theme.get().palette.text_muted)))
 		.child(
 			Text::new(value)
 				.elide(Elide::End)
-				.style(Style::new().font(type_body_small()).color(TEXT)),
+				.style(Style::new().font(type_body_small()).color(theme.get().palette.text)),
 		)
 }
 
 // ---- Tab ----
 
-pub fn system_tab(cx: &Cx) -> Stack {
+pub fn system_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 	let cpu_pct = cx.signal(0.0f32);
 	let cpu_temp_c = cx.signal(0.0f32);
 	let cpu_history = cx.signal(VecDeque::from(vec![0.0f32; HISTORY_LEN]));
@@ -730,19 +723,15 @@ pub fn system_tab(cx: &Cx) -> Stack {
 		disk.set(root);
 	}
 
-	let cpu_card = Column::new()
+	let cpu_card = m3_card(theme)
 		.gap(2)
-		.style(
-			card_style()
-				.grow(1.0)
-				.width(SPLIT_W)
-				.padding(CARD_PAD_V, CARD_PAD_H),
-		)
-		.child(title_row(CPU_ICON, "CPU"))
+		.style(Style::new().grow(1.0).width(SPLIT_W))
+		.padding(CARD_PAD_V, CARD_PAD_H)
+		.child(title_row(theme, CPU_ICON, "CPU"))
 		.child(sparkline(
 			cpu_history,
-			ACCENT,
-			Color::rgba(167, 139, 250, 34),
+			theme.get().palette.accent,
+			Color::rgba(theme.get().palette.accent.r, theme.get().palette.accent.g, theme.get().palette.accent.b, 34),
 			SPLIT_INNER_W,
 			28.0,
 			100.0,
@@ -754,12 +743,12 @@ pub fn system_tab(cx: &Cx) -> Stack {
 				.justify(Justify::Center)
 				.align(Align::Center)
 				.style(Style::new().height(14.0))
-				.child(Text::new(CPU_GAUGE).style(Style::new().font(icon(10.0)).color(ACCENT)))
+				.child(Text::new(CPU_GAUGE).style(Style::new().font(icon(10.0)).color(theme.get().palette.accent)))
 				.child(
 					Text::new(move || format!("{}%", cpu_pct.get().round()))
-						.style(Style::new().font(text_bold(11.0)).color(TEXT)),
+						.style(Style::new().font(text_bold(11.0)).color(theme.get().palette.text)),
 				)
-				.child(Text::new(THERMOMETER).style(Style::new().font(icon(10.0)).color(TEXT_MUTED)))
+				.child(Text::new(THERMOMETER).style(Style::new().font(icon(10.0)).color(theme.get().palette.text_muted)))
 				.child(
 					Text::new(move || {
 						if cpu_temp_c.get() > 0.0 {
@@ -768,23 +757,19 @@ pub fn system_tab(cx: &Cx) -> Stack {
 							"--°C".to_string()
 						}
 					})
-					.style(Style::new().font(text_bold(11.0)).color(TEXT)),
+					.style(Style::new().font(text_bold(11.0)).color(theme.get().palette.text)),
 				),
 		);
 
-	let memory_card = Column::new()
+	let memory_card = m3_card(theme)
 		.gap(2)
-		.style(
-			card_style()
-				.grow(1.0)
-				.width(SPLIT_W)
-				.padding(CARD_PAD_V, CARD_PAD_H),
-		)
-		.child(title_row(MEMORY_CHIP, "Memory"))
+		.style(Style::new().grow(1.0).width(SPLIT_W))
+		.padding(CARD_PAD_V, CARD_PAD_H)
+		.child(title_row(theme, MEMORY_CHIP, "Memory"))
 		.child(sparkline(
 			mem_history,
-			ACCENT,
-			Color::rgba(167, 139, 250, 34),
+			theme.get().palette.accent,
+			Color::rgba(theme.get().palette.accent.r, theme.get().palette.accent.g, theme.get().palette.accent.b, 34),
 			SPLIT_INNER_W,
 			28.0,
 			100.0,
@@ -796,29 +781,26 @@ pub fn system_tab(cx: &Cx) -> Stack {
 				.justify(Justify::Center)
 				.align(Align::Center)
 				.style(Style::new().height(14.0))
-				.child(Text::new(MEMORY_CHIP).style(Style::new().font(icon(10.0)).color(Color::hex("#60A5FA"))))
+				.child(Text::new(MEMORY_CHIP).style(Style::new().font(icon(10.0)).color(theme.get().palette.accent)))
 				.child(
 					Text::new(move || {
 						format!("{:.1} GiB · {}%", mem_used_gib.get(), mem_pct.get().round())
 					})
-					.style(Style::new().font(text_bold(11.0)).color(TEXT)),
+					.style(Style::new().font(text_bold(11.0)).color(theme.get().palette.text)),
 				),
 		);
 
-	let network_card = Column::new()
+	let network_card = m3_card(theme)
 		.gap(2)
-		.style(
-			card_style()
-				.width(CONTENT_W)
-				.padding(CARD_PAD_V, CARD_PAD_H),
-		)
+		.style(Style::new().width(CONTENT_W))
+		.padding(CARD_PAD_V, CARD_PAD_H)
 		.child(
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
 				.style(Style::new().height(14.0))
-				.child(Text::new(NETWORK).style(Style::new().font(icon(10.0)).color(ACCENT)))
-				.child(Text::new("Network").style(Style::new().color(TEXT).font(type_title_small())))
+				.child(Text::new(NETWORK).style(Style::new().font(icon(10.0)).color(theme.get().palette.accent)))
+				.child(Text::new("Network").style(Style::new().color(theme.get().palette.text).font(type_title_small())))
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(
 					Row::new()
@@ -828,8 +810,8 @@ pub fn system_tab(cx: &Cx) -> Stack {
 							Style::new()
 								.padding(SPACE_XS as u32, 8)
 								.radius(RADIUS_SM)
-								.background(Color::hex("#15151A"))
-								.border(1.0, Color::hex("#26262C")),
+								.background(theme.get().palette.surface_alt)
+								.border(1.0, theme.get().palette.border),
 						)
 						.child(
 							Text::new(move || {
@@ -839,7 +821,7 @@ pub fn system_tab(cx: &Cx) -> Stack {
 									active_iface.get()
 								}
 							})
-							.style(Style::new().font(type_body_small()).color(TEXT_MUTED)),
+							.style(Style::new().font(type_body_small()).color(theme.get().palette.text_muted)),
 						),
 				),
 		)
@@ -848,6 +830,7 @@ pub fn system_tab(cx: &Cx) -> Stack {
 			tx_history,
 			FULL_INNER_W,
 			32.0,
+			theme,
 		))
 		.child(
 			Row::new()
@@ -859,71 +842,63 @@ pub fn system_tab(cx: &Cx) -> Stack {
 					Row::new()
 						.gap(4)
 						.align(Align::Center)
-						.child(Text::new(DOWNLOAD).style(Style::new().font(icon(10.0)).color(MINT)))
+						.child(Text::new(DOWNLOAD).style(Style::new().font(icon(10.0)).color(theme.get().palette.success)))
 						.child(
 							Text::new(move || speed(rx_bytes_per_sec.get()))
-								.style(Style::new().font(text_bold(11.0)).color(MINT)),
+								.style(Style::new().font(text_bold(11.0)).color(theme.get().palette.success)),
 						),
 				)
 				.child(
 					Row::new()
 						.gap(4)
 						.align(Align::Center)
-						.child(Text::new(UPLOAD).style(Style::new().font(icon(10.0)).color(VIOLET)))
+						.child(Text::new(UPLOAD).style(Style::new().font(icon(10.0)).color(theme.get().palette.accent)))
 						.child(
 							Text::new(move || speed(tx_bytes_per_sec.get()))
-								.style(Style::new().font(text_bold(11.0)).color(VIOLET)),
+								.style(Style::new().font(text_bold(11.0)).color(theme.get().palette.accent)),
 						),
 				),
 		);
 
-	let system_card = Column::new()
+	let system_card = m3_card(theme)
 		.gap(2)
-		.style(
-			card_style()
-				.grow(1.0)
-				.width(SPLIT_W)
-				.padding(CARD_PAD_V, CARD_PAD_H),
-		)
-		.child(title_row(SYSTEM_ICON, "System"))
+		.style(Style::new().grow(1.0).width(SPLIT_W))
+		.padding(CARD_PAD_V, CARD_PAD_H)
+		.child(title_row(theme, SYSTEM_ICON, "System"))
 		.child(
 			Column::new()
 				.gap(4)
-				.child(info_row(CPU_ICON, "CPU", move || info.cpu_model.clone()))
-				.child(info_row(GPU_ICON, "GPU", move || info.gpu.clone()))
-				.child(info_row(OS_ICON, "OS", move || info.os.clone()))
-				.child(info_row(KERNEL_ICON, "Kernel", move || info.kernel.clone()))
-				.child(info_row(WM_ICON, "WM", move || info.compositor.clone()))
-				.child(info_row(
+				.child(info_row(theme, CPU_ICON, "CPU", move || info.cpu_model.clone()))
+				.child(info_row(theme, GPU_ICON, "GPU", move || info.gpu.clone()))
+				.child(info_row(theme, OS_ICON, "OS", move || info.os.clone()))
+				.child(info_row(theme, KERNEL_ICON, "Kernel", move || info.kernel.clone()))
+				.child(info_row(theme, WM_ICON, "WM", move || info.compositor.clone()))
+				.child(info_row(theme,
 					UPTIME_ICON,
 					"Up",
 					move || format_uptime(uptime_secs.get()),
 				)),
 		);
 
-	let resources_card = Column::new()
+	let resources_card = m3_card(theme)
 		.gap(8)
-		.style(
-			card_style()
-				.grow(1.0)
-				.width(SPLIT_W)
-				.padding(CARD_PAD_V, CARD_PAD_H),
-		)
-		.child(title_row(RESOURCES_ICON, "Resources"))
+		.style(Style::new().grow(1.0).width(SPLIT_W))
+		.padding(CARD_PAD_V, CARD_PAD_H)
+		.child(title_row(theme, RESOURCES_ICON, "Resources"))
 		.child(
 			Column::new()
 				.gap(4)
-				.child(resource_row("CPU Load", move || {
+				.child(resource_row(theme, "CPU Load", move || {
 					let (one, five, fifteen) = load.get();
 					format!("{one:.2} / {five:.2} / {fifteen:.2}")
 				}))
-				.child(resource_row("RAM", move || {
+				.child(resource_row(theme, "RAM", move || {
 					format!("{:.1} / {:.1} GiB", mem_used_gib.get(), mem_total_gib.get())
 				}))
-				.child(resource_row("Swap", move || {
+				.child(resource_row(theme, "Swap", move || {
 					format!("{:.1} / {:.1} GiB", swap_used_gib.get(), swap_total_gib.get())
 				}))
-				.child(resource_row("/", move || format_disk(disk.get()))),
+				.child(resource_row(theme, "/", move || format_disk(disk.get()))),
 		);
 
 	let top_row = Row::new()
@@ -950,7 +925,8 @@ pub fn system_tab(cx: &Cx) -> Stack {
 					.width(EXPANDED_W)
 					.height(EXPANDED_H)
 					.padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
-					.padding_bottom(TAB_MARGIN_BOTTOM as u32),
+					.padding_bottom(TAB_MARGIN_BOTTOM as u32)
+					.color(theme.get().palette.text),
 			)
 			.child(top_row)
 			.child(network_row)

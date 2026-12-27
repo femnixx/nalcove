@@ -18,7 +18,7 @@
 //! edge, so the notch fuses into the bezel.
 
 use crabshell::prelude::*;
-use crate::theme::{FLARE, NOTCH_BORDER, NOTCH_FILL};
+use crate::theme::{FLARE, Theme};
 
 /// The open outer silhouette: ear curves, body walls, bottom corners, bottom
 /// edge and the other ear. Built once per paint and used for both the fill
@@ -58,20 +58,26 @@ fn outer_path(w: f32, h: f32, r: f32) -> Path {
 /// at the canvas's left and right edges, flush with the top edge of the
 /// monitor. Nothing paints outside the notch so `mask_content(true)` tightly
 /// hugs the drawn shape.
-pub fn notch_shape(w: ReadSignal<f32>, h: ReadSignal<f32>, r: ReadSignal<f32>) -> Canvas {
+pub fn notch_shape(
+	w: ReadSignal<f32>,
+	h: ReadSignal<f32>,
+	r: ReadSignal<f32>,
+	theme: Signal<Theme>,
+) -> Canvas {
 	Canvas::new(move |pen| {
 		let w = w.get();
 		let h = h.get();
 		let r = r.get();
+		let theme = theme.get();
 
 		// One open path for both fill and stroke. The fill implicitly closes
 		// along the top edge; the stroke does not, so the top edge and the
 		// ear attachment edges are never drawn as chords.
 		let outer = outer_path(w, h, r);
-		pen.fill(&outer, NOTCH_FILL);
+		pen.fill(&outer, theme.palette.bg);
 
 		// Stroke the open outer edge only (top edge unstroked -> fuses into bezel).
-		let stroke = Stroke::new(1.0, NOTCH_BORDER);
+		let stroke = Stroke::new(1.0, theme.palette.border);
 		pen.stroke(&outer, &stroke);
 	})
 	.style(move || {

@@ -3,9 +3,10 @@
 //! `cx.bluetooth()` (BlueZ over D-Bus via crabshell-services). No
 //! session-lock or screen-lock APIs.
 
+use crabshell::prelude::*;
 use crate::tabs::run;
 use crate::theme::*;
-use crabshell::prelude::*;
+use crate::ui::m3_card;
 
 const CARD_W: f32 = (TAB_CONTENT_W - PANE_GAP) / 2.0;
 const CARD_CONTENT_W: f32 = CARD_W - 2.0 * CARD_PADDING;
@@ -53,25 +54,25 @@ fn device_action(dev: &BluetoothDevice) -> &'static str {
 	}
 }
 
-fn device_action_style(dev: &BluetoothDevice) -> Style {
+fn device_action_style(dev: &BluetoothDevice, theme: Signal<Theme>) -> Style {
 	if dev.connected {
 		Style::new()
 			.height(26.0)
 			.padding(0, 10)
 			.radius(RADIUS_PILL)
-			.background(CHIP_ACTIVE_BG)
-			.border(1.0, ACCENT)
+			.background(theme.get().palette.surface_alt)
+			.border(1.0, theme.get().palette.accent)
 	} else {
 		Style::new()
 			.height(26.0)
 			.padding(0, 10)
 			.radius(RADIUS_PILL)
-			.background(SURFACE_LITE)
-			.border(1.0, CARD_BORDER)
+			.background(theme.get().palette.surface_alt)
+			.border(1.0, theme.get().palette.border)
 	}
 }
 
-fn device_row(dev: Memo<BluetoothDevice>, bluetooth: Bluetooth) -> Row {
+fn device_row(dev: Memo<BluetoothDevice>, bluetooth: Bluetooth, theme: Signal<Theme>) -> Row {
 	let name = dev.get().name.clone();
 
 	Row::new()
@@ -84,8 +85,8 @@ fn device_row(dev: Memo<BluetoothDevice>, bluetooth: Bluetooth) -> Row {
 				.height(46.0)
 				.padding(0, 12)
 				.radius(RADIUS_MD)
-				.background(CARD_LIFT)
-				.border(1.0, if connected { ACCENT } else { CARD_BORDER })
+				.background(theme.get().palette.surface_alt)
+				.border(1.0, if connected { theme.get().palette.accent } else { theme.get().palette.border })
 		})
 		.child(
 			Column::new()
@@ -96,7 +97,7 @@ fn device_row(dev: Memo<BluetoothDevice>, bluetooth: Bluetooth) -> Row {
 					let connected = dev.get().connected;
 					Style::new()
 						.font(icon(13.0))
-						.color(if connected { ACCENT } else { TEXT_MUTED })
+						.color(if connected { theme.get().palette.accent } else { theme.get().palette.text_muted })
 				})),
 		)
 		.child(
@@ -107,13 +108,13 @@ fn device_row(dev: Memo<BluetoothDevice>, bluetooth: Bluetooth) -> Row {
 				.child(
 					Text::new(name.clone())
 						.elide(Elide::End)
-						.style(Style::new().color(TEXT).font(type_title_small())),
+						.style(Style::new().color(theme.get().palette.text).font(type_title_small())),
 				)
 				.child(
 					Text::new(move || device_subtitle(&dev.get())).style(move || {
 						let connected = dev.get().connected;
 						Style::new()
-							.color(if connected { ACCENT } else { TEXT_MUTED })
+							.color(if connected { theme.get().palette.accent } else { theme.get().palette.text_muted })
 							.font(type_body_small())
 					}),
 				),
@@ -123,11 +124,11 @@ fn device_row(dev: Memo<BluetoothDevice>, bluetooth: Bluetooth) -> Row {
 				Text::new(move || device_action(&dev.get()).to_string()).style(move || {
 					let connected = dev.get().connected;
 					Style::new()
-						.color(if connected { ACCENT } else { TEXT })
+						.color(if connected { theme.get().palette.accent } else { theme.get().palette.text })
 						.font(type_label_small())
 				}),
 			)
-			.style(move || device_action_style(&dev.get()))
+			.style(move || device_action_style(&dev.get(), theme))
 			.cursor(CursorShape::Pointer)
 			.on_click(move |_| {
 				let dev = dev.get();
@@ -147,17 +148,11 @@ fn device_card(
 	title: &'static str,
 	empty: &'static str,
 	bluetooth: Bluetooth,
+	theme: Signal<Theme>,
 ) -> Column {
 	let bluetooth_rows = bluetooth.clone();
-	Column::new()
-		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
-		.style(
-			Style::new()
-				.width(CARD_W)
-				.background(CARD_BG)
-				.border(1.0, CARD_BORDER)
-				.radius(RADIUS_LG),
-		)
+	m3_card(theme)
+		.style(Style::new().width(CARD_W))
 		.gap(SPACE_MD as u32)
 		.child(
 			Row::new()
@@ -165,7 +160,7 @@ fn device_card(
 				.style(Style::new().width(CARD_CONTENT_W).height(20.0))
 				.child(
 					Text::new(move || format!("{} ({})", title, devices.get().len()))
-						.style(Style::new().color(TEXT_MUTED).font(type_label_small())),
+						.style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())),
 				),
 		)
 		.child(
@@ -179,7 +174,7 @@ fn device_card(
 							.children_keyed(
 								move || devices.get(),
 								|d| d.path.clone(),
-								move |_cx, dev| device_row(dev, bluetooth_rows.clone()),
+								move |_cx, dev| device_row(dev, bluetooth_rows.clone(), theme),
 							),
 					)
 					.style(Style::new().width(CARD_CONTENT_W).grow(1.0))
@@ -192,14 +187,14 @@ fn device_card(
 						.justify(Justify::Center)
 						.child(
 							Text::new(empty)
-								.style(Style::new().color(TEXT_MUTED).font(type_body_small())),
+								.style(Style::new().color(theme.get().palette.text_muted).font(type_body_small())),
 						)
 						.visible(move || devices.get().is_empty()),
 				),
 		)
 }
 
-pub fn bluetooth_tab(cx: &Cx) -> Column {
+pub fn bluetooth_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 	let bluetooth = cx.bluetooth();
 	let adapters = bluetooth.adapters();
 	let adapter_path = cx.memo(move || {
@@ -270,9 +265,9 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 						Style::new()
 							.font(icon(12.0))
 							.color(if adapter_powered.get() {
-								ACCENT
+								theme.get().palette.accent
 							} else {
-								TEXT_MUTED
+								theme.get().palette.text_muted
 							})
 					}))
 					.child(
@@ -286,9 +281,9 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 						.style(move || {
 							Style::new()
 								.color(if adapter_powered.get() {
-									TEXT
+									theme.get().palette.text
 								} else {
-									TEXT_MUTED
+									theme.get().palette.text_muted
 								})
 								.font(type_title_small())
 						}),
@@ -299,15 +294,15 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 					.height(PILL_BTN_H)
 					.padding(0, 14)
 					.radius(RADIUS_SM)
-					.background(SURFACE_LITE)
+					.background(theme.get().palette.surface_alt)
 					.border(
 						1.0,
 						if adapter_powered.get() {
-							ACCENT
+							theme.get().palette.accent
 						} else {
-							CARD_BORDER
+							theme.get().palette.border
 						},
-					)
+					).color(theme.get().palette.text)
 			})
 			.cursor(CursorShape::Pointer)
 			.on_click(power_click),
@@ -324,9 +319,9 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 							.align(Align::Center)
 							.child(Text::glyph("\u{f021}").style(move || {
 								Style::new().font(icon(11.0)).color(if scanning.get() {
-									ACCENT
+									theme.get().palette.accent
 								} else {
-									TEXT_MUTED
+									theme.get().palette.text_muted
 								})
 							}))
 							.child(
@@ -339,7 +334,7 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 								})
 								.style(move || {
 									Style::new()
-										.color(if scanning.get() { ACCENT } else { TEXT })
+										.color(if scanning.get() { theme.get().palette.accent } else { theme.get().palette.text })
 										.font(type_label_small())
 								}),
 							),
@@ -349,8 +344,8 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 							.height(PILL_BTN_H)
 							.padding(0, 12)
 							.radius(RADIUS_SM)
-							.background(SURFACE_LITE)
-							.border(1.0, CARD_BORDER),
+							.background(theme.get().palette.surface_alt)
+							.border(1.0, theme.get().palette.border).color(theme.get().palette.text),
 					)
 					.cursor(CursorShape::Pointer)
 					.on_click(scan_click),
@@ -358,17 +353,17 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 				.child(
 					Button::new(
 						Text::glyph("\u{f013}")
-							.style(Style::new().font(icon(12.0)).color(TEXT_MUTED)),
+							.style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)),
 					)
 					.style(
 						Style::new()
 							.width(28.0)
 							.height(28.0)
 							.radius(RADIUS_SM)
-							.background(SURFACE_LITE)
-							.border(1.0, CARD_BORDER),
+							.background(theme.get().palette.surface_alt)
+							.border(1.0, theme.get().palette.border).color(theme.get().palette.text),
 					)
-					.hover_style(Style::new().background(Color::hex("#24242C")).color(ACCENT))
+					.hover_style(Style::new().background(theme.get().palette.border).color(theme.get().palette.accent))
 					.cursor(CursorShape::Pointer)
 					.on_click(move |_| run("blueman-manager", &[])),
 				),
@@ -383,12 +378,14 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 			"PAIRED DEVICES",
 			"No paired Bluetooth devices",
 			bluetooth.clone(),
+			theme,
 		))
 		.child(device_card(
 			available,
 			"AVAILABLE NEARBY",
 			"Click Scan to discover nearby devices",
 			bluetooth.clone(),
+			theme,
 		));
 
 	Column::new()
@@ -398,7 +395,8 @@ pub fn bluetooth_tab(cx: &Cx) -> Column {
 				.padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
 				.padding_bottom(TAB_MARGIN_BOTTOM as u32)
 				.width(EXPANDED_W)
-				.height(EXPANDED_H),
+				.height(EXPANDED_H)
+				.color(theme.get().palette.text),
 		)
 		.child(top_bar)
 		.child(cards)

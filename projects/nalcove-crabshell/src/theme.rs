@@ -70,6 +70,7 @@ pub const STATE2_H: f32 = HUB_H;
 pub const OUTER_PADDING: f32 = 12.0;
 
 // ---- M3 spacing scale (4dp/8dp grid) ----
+pub const SPACE_XXS: f32 = 2.0;
 pub const SPACE_XS: f32 = 4.0;
 pub const SPACE_SM: f32 = 8.0;
 pub const SPACE_MD: f32 = 12.0;
@@ -79,8 +80,8 @@ pub const SPACE_XXL: f32 = 32.0;
 
 // ---- M3 viewport & card geometry ----
 pub const TAB_MARGIN_X: f32 = 24.0;
-pub const TAB_MARGIN_TOP: f32 = 8.0;
-pub const TAB_MARGIN_BOTTOM: f32 = 16.0;
+pub const TAB_MARGIN_TOP: f32 = 6.0;
+pub const TAB_MARGIN_BOTTOM: f32 = 14.0;
 pub const TAB_CONTENT_W: f32 = EXPANDED_W - (TAB_MARGIN_X * 2.0);
 pub const TAB_CONTENT_H: f32 = EXPANDED_H - TAB_MARGIN_TOP - TAB_MARGIN_BOTTOM;
 pub const PANE_GAP: f32 = SPACE_MD;
@@ -92,8 +93,12 @@ pub const RADIUS_XS: f32 = 4.0;
 pub const RADIUS_SM: f32 = 8.0;
 pub const RADIUS_MD: f32 = 12.0;
 pub const RADIUS_LG: f32 = 16.0;
+pub const RADIUS_XL: f32 = 20.0;
 pub const RADIUS_PILL: f32 = 999.0;
 
+pub const fn concentric(outer: f32, inset: f32) -> f32 {
+    (outer - inset).max(0.0)
+}
 // ---- M3 component sizing ----
 pub const PILL_BTN_H: f32 = 32.0;
 pub const INPUT_H: f32 = 36.0;
@@ -193,6 +198,7 @@ pub fn icon(size: f32) -> Font {
 }
 
 // ---- M3 type scale helpers ----
+pub fn type_display_large() -> Font { text_bold(32.0) }
 pub fn type_display_small() -> Font { text_bold(32.0) }
 pub fn type_headline_small() -> Font { text_bold(20.0) }
 pub fn type_title_medium() -> Font { text_bold(14.0) }
@@ -523,11 +529,37 @@ pub fn ensure_contrast(fg: Color, bg: Color, min: f32) -> Color {
   }
 }
 
+/// A muted, non-accent color for inactive tracks. It mixes `surface_alt` and
+/// `border`, then lifts or lowers that mix until it clears 3:1 against the
+/// palette background, so inactive controls stay visible without colliding
+/// with the accent or the text.
+pub fn muted_track(palette: &Palette) -> Color {
+  let base = mix(palette.surface_alt, palette.border, 0.5);
+  if contrast_ratio(base, palette.bg) >= 3.0 {
+    return base;
+  }
+  // The base mix can be too low-contrast on light themes (a border is often
+  // under 3:1 there), so blend toward the foreground text, which always has
+  // strong contrast, until the track clears 3:1.
+  let mut lo = 0.0f32;
+  let mut hi = 1.0f32;
+  for _ in 0..24 {
+    let mid = (lo + hi) * 0.5;
+    let candidate = mix(palette.bg, palette.text, mid);
+    if contrast_ratio(candidate, palette.bg) >= 3.0 {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  mix(palette.bg, palette.text, hi)
+}
+
 fn to_u8(v: f32) -> u8 {
   v.round().clamp(0.0, 255.0) as u8
 }
 
-fn mix(a: Color, b: Color, t: f32) -> Color {
+pub(crate) fn mix(a: Color, b: Color, t: f32) -> Color {
   let t = t.clamp(0.0, 1.0);
   Color::rgb(
     to_u8(a.r as f32 + (b.r as f32 - a.r as f32) * t),
@@ -536,7 +568,20 @@ fn mix(a: Color, b: Color, t: f32) -> Color {
   )
 }
 
-fn shade(color: Color, factor: f32) -> Color {
+/// Blends `overlay` over `base` by `amount` (0 = base, 1 = overlay).
+///
+/// Theme modules use this to derive hover/pressed/selection colors from the
+/// active palette instead of hardcoding hex values.
+pub(crate) fn tint(base: Color, overlay: Color, amount: f32) -> Color {
+  mix(base, overlay, amount)
+}
+
+/// Applies an alpha channel to a token color, keeping its hue/saturation.
+pub(crate) fn with_alpha(color: Color, alpha: u8) -> Color {
+  Color::rgba(color.r, color.g, color.b, alpha)
+}
+
+pub(crate) fn shade(color: Color, factor: f32) -> Color {
   if factor >= 0.0 {
     mix(color, Color::rgb(255, 255, 255), factor)
   } else {
@@ -625,7 +670,16 @@ impl Theme {
     self
   }
 
-  /// A neutral scrim that stays legible over bright or busy wallpaper.
+  /// Applies WCAG >=4.5:1 guards across text tokens.
+  pub fn with_guards(mut self) -> Self {
+    let hc = self.high_contrast;
+    self = self.with_high_contrast(hc);
+    let mut palette = self.palette;
+    palette.text_muted = ensure_contrast(palette.text_muted, palette.bg, 4.5);
+    palette.text = ensure_contrast(palette.text, palette.bg, 4.5);
+    self.palette = palette;
+    self
+  }
   pub fn scrim(&self, alpha: f32) -> Color {
     let alpha = alpha.clamp(0.0, 1.0);
     if relative_luminance(self.palette.bg) > 0.4 {
@@ -926,6 +980,25 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Err(err) => {
       let _ = std::fs::remove_file(&tmp);
       Err(err)
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn muted_track_clears_three_to_one_on_every_palette() {
+    for spec in PALETTES {
+      let palette = Palette::new(spec.id.to_owned(), spec.name.to_owned(), spec.colors);
+      let track = muted_track(&palette);
+      let ratio = contrast_ratio(track, palette.bg);
+      assert!(
+        ratio >= 3.0,
+        "muted track for {} has {ratio:.2}:1 against bg",
+        spec.id
+      );
     }
   }
 }

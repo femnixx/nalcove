@@ -24,11 +24,11 @@ struct NotifItem {
     timestamp: u64,
 }
 
-fn urgency_color(urgency: u8) -> Color {
+fn urgency_color(urgency: u8, theme: Signal<Theme>) -> Color {
     match urgency {
-        2 => Color::hex("#FF6B6B"),
-        0 => Color::hex("#8E8E93"),
-        _ => ACCENT,
+        2 => theme.get().palette.danger,
+        0 => theme.get().palette.text_muted,
+        _ => theme.get().palette.accent,
     }
 }
 
@@ -49,7 +49,7 @@ fn time_ago(ts: u64) -> String {
     }
 }
 
-pub fn notifs_tab(cx: &Cx) -> Column {
+pub fn notifs_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
     let notifications = cx.notifications();
     let list = notifications.list();
     let dnd = cx.signal(load_config().general.do_not_disturb);
@@ -189,7 +189,7 @@ pub fn notifs_tab(cx: &Cx) -> Column {
         .align(Align::Center)
         .style(Style::new().width(TAB_CONTENT_W).height(32.0))
         .child(
-            Text::new("Notifications").style(Style::new().color(TEXT).font(type_headline_small())),
+            Text::new("Notifications").style(Style::new().color(theme.get().palette.text).font(type_headline_small())),
         )
         .child(
             Column::new()
@@ -199,13 +199,13 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                     Style::new()
                         .height(20.0)
                         .radius(RADIUS_SM)
-                        .background(Color::hex("#2A2633"))
-                        .border(1.0, Color::hex("#4A3F63")),
+                        .background(theme.get().palette.surface_alt)
+                        .border(1.0, theme.get().palette.border),
                 )
                 .child(
                     Text::new(move || list.get().len().to_string()).style(
                         Style::new()
-                            .color(Color::hex("#D8CCFF"))
+                            .color(theme.get().palette.accent)
                             .font(type_label_small()),
                     ),
                 )
@@ -227,9 +227,9 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                         })
                         .style(
                             Style::new().font(icon(10.0)).color(if dnd.get() {
-                                ACCENT
+                                theme.get().palette.accent
                             } else {
-                                TEXT_MUTED
+                                theme.get().palette.text_muted
                             }),
                         ),
                     )
@@ -243,7 +243,7 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                         })
                         .style(
                             Style::new()
-                                .color(if dnd.get() { ACCENT } else { TEXT_MUTED })
+                                .color(if dnd.get() { theme.get().palette.accent } else { theme.get().palette.text_muted })
                                 .font(type_label_small()),
                         ),
                     ),
@@ -254,39 +254,39 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                     .padding(0, 12)
                     .radius(RADIUS_PILL)
                     .background(if dnd.get() {
-                        Color::hex("#A78BFA2D")
+                        Color::rgba(theme.get().palette.accent.r, theme.get().palette.accent.g, theme.get().palette.accent.b, 0x2D)
                     } else {
-                        CARD_LIFT
+                        theme.get().palette.surface_alt
                     })
                     .border(
                         1.0,
                         if dnd.get() {
-                            Color::hex("#A78BFA73")
+                            Color::rgba(theme.get().palette.accent.r, theme.get().palette.accent.g, theme.get().palette.accent.b, 0x73)
                         } else {
-                            CARD_BORDER
+                            theme.get().palette.border
                         },
-                    )
+                    ).color(theme.get().palette.text)
             })
             .cursor(CursorShape::Pointer)
             .on_click(move |_| dnd_toggle()),
         )
         .child(
             Button::new(
-                Text::glyph("\u{f2ed}").style(Style::new().font(icon(11.0)).color(TEXT_MUTED)),
+                Text::glyph("\u{f2ed}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text_muted)),
             )
             .style(
                 Style::new()
                     .width(28.0)
                     .height(26.0)
                     .radius(RADIUS_LG)
-                    .background(Color::hex("#1A1A1F"))
-                    .border(1.0, Color::hex("#2A2A30")),
+                    .background(theme.get().palette.surface_alt)
+                    .border(1.0, theme.get().palette.border).color(theme.get().palette.text),
             )
             .hover_style(
                 Style::new()
-                    .background(Color::hex("#3A1F24"))
-                    .border(1.0, Color::hex("#7F3A44"))
-                    .color(Color::hex("#FCA5A5")),
+                    .background(Color::rgba(theme.get().palette.danger.r, theme.get().palette.danger.g, theme.get().palette.danger.b, 0x3A))
+                    .border(1.0, theme.get().palette.danger)
+                    .color(theme.get().palette.danger),
             )
             .cursor(CursorShape::Pointer)
             .visible(move || !list.get().is_empty())
@@ -302,8 +302,8 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                 .width(TAB_CONTENT_W)
                 .height(34.0)
                 .radius(RADIUS_MD)
-                .background(CARD_LIFT)
-                .border(1.0, CARD_BORDER),
+                .background(theme.get().palette.surface_alt)
+                .border(1.0, theme.get().palette.border),
         )
         .children_keyed(
             move || vec!["All", "Today", "Yesterday", "Older"],
@@ -316,9 +316,9 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                     let active = active();
                     Style::new()
                         .color(if active {
-                            Color::hex("#111114")
+                            theme.get().on_accent()
                         } else {
-                            TEXT_MUTED
+                            theme.get().palette.text_muted
                         })
                         .font(Font::new(UI_FONT, 11.0).weight(if active { 700 } else { 400 }))
                 }))
@@ -329,18 +329,18 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                         .grow(1.0)
                         .radius(RADIUS_SM)
                         .background(if active {
-                            Color::hex("#E7E7EC")
+                            theme.get().palette.accent
                         } else {
                             Color::rgba(0, 0, 0, 0)
                         })
                         .border(
                             1.0,
                             if active {
-                                Color::hex("#F2F2F5")
+                                theme.get().palette.accent
                             } else {
                                 Color::rgba(0, 0, 0, 0)
                             },
-                        )
+                        ).color(theme.get().palette.text)
                 })
                 .cursor(CursorShape::Pointer)
                 .on_click(move |_| time_filter.set(label.clone()))
@@ -361,8 +361,8 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                         .width(52.0)
                         .height(52.0)
                         .radius(RADIUS_PILL)
-                        .background(Color::hex("#18181D"))
-                        .border(1.0, Color::hex("#2A2A31")),
+                        .background(theme.get().palette.surface_alt)
+                        .border(1.0, theme.get().palette.border),
                 )
                 .child(
                     Text::new(move || {
@@ -374,9 +374,9 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                     })
                     .style(Style::new().font(icon(20.0)).color(
                         if dnd.get() {
-                            ACCENT
+                            theme.get().palette.accent
                         } else {
-                            Color::hex("#7F7F87")
+                            theme.get().palette.text_muted
                         },
                     )),
                 ),
@@ -389,7 +389,7 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                     "No New Notifications".to_string()
                 }
             })
-            .style(Style::new().color(TEXT).font(type_title_medium())),
+            .style(Style::new().color(theme.get().palette.text).font(type_title_medium())),
         )
         .child(
             Text::new(move || {
@@ -402,7 +402,7 @@ pub fn notifs_tab(cx: &Cx) -> Column {
             .style(
                 Style::new()
                     .width(320.0)
-                    .color(TEXT_MUTED)
+                    .color(theme.get().palette.text_muted)
                     .font(type_body_small()),
             ),
         )
@@ -426,8 +426,8 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                     .style(
                         Style::new()
                             .grow(1.0)
-                            .background(CARD_BG)
-                            .border(1.0, CARD_BORDER)
+                            .background(theme.get().palette.surface_alt)
+                            .border(1.0, theme.get().palette.border)
                             .radius(RADIUS_LG),
                     )
                     .padding(SPACE_SM as u32, SPACE_SM as u32)
@@ -445,14 +445,14 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                                             .width(34.0)
                                             .height(34.0)
                                             .radius(RADIUS_SM)
-                                            .background(Color::hex("#24242A"))
-                                            .border(1.0, Color::hex("#3A3A42")),
+                                            .background(theme.get().palette.surface_alt)
+                                            .border(1.0, theme.get().palette.border),
                                     )
                                     .child(Text::glyph("\u{f0f3}").style(move || {
                                         let g = group.clone();
                                         let urgency =
                                             g.get().items.first().map_or(1, |h| h.urgency);
-                                        Style::new().font(icon(13.0)).color(urgency_color(urgency))
+                                        Style::new().font(icon(13.0)).color(urgency_color(urgency, theme))
                                     })),
                             )
                             .child(
@@ -470,7 +470,7 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                                                     .elide(Elide::End)
                                                     .style(
                                                         Style::new()
-                                                            .color(TEXT)
+                                                            .color(theme.get().palette.text)
                                                             .font(type_title_small())
                                                             .grow(1.0),
                                                     ),
@@ -486,7 +486,7 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                                                 })
                                                 .style(
                                                     Style::new()
-                                                        .color(TEXT_DIM)
+                                                        .color(theme.get().palette.text_muted)
                                                         .font(type_label_small()),
                                                 ),
                                             ),
@@ -503,7 +503,7 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                                         .elide(Elide::End)
                                         .style(
                                             Style::new()
-                                                .color(Color::hex("#E2E2E7"))
+                                                .color(theme.get().palette.text)
                                                 .font(type_title_small())
                                                 .grow(1.0),
                                         ),
@@ -530,7 +530,7 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                                             })
                                             .style(
                                                 Style::new()
-                                                    .color(TEXT_MUTED)
+                                                    .color(theme.get().palette.text_muted)
                                                     .font(type_label_small()),
                                             )
                                             .visible(move || {
@@ -594,26 +594,26 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                                                 Style::new()
                                                     .height(20.0)
                                                     .radius(RADIUS_SM)
-                                                    .background(Color::hex("#1E1E23"))
-                                                    .border(1.0, Color::hex("#33333B")),
+                                                    .background(theme.get().palette.surface_alt)
+                                                    .border(1.0, theme.get().palette.border),
                                             )
                                             .child(
                                                 Text::new(label).style(
                                                     Style::new()
-                                                        .color(TEXT_MUTED)
+                                                        .color(theme.get().palette.text_muted)
                                                         .font(type_label_small()),
                                                 ),
                                             )
                                             .child(Text::new(arrow).style(
-                                                Style::new().font(icon(8.0)).color(TEXT_MUTED),
+                                                Style::new().font(icon(8.0)).color(theme.get().palette.text_muted),
                                             )),
                                     )
                                     .style(
                                         Style::new()
                                             .height(20.0)
                                             .radius(RADIUS_SM)
-                                            .background(Color::hex("#1E1E23"))
-                                            .border(1.0, Color::hex("#33333B")),
+                                            .background(theme.get().palette.surface_alt)
+                                            .border(1.0, theme.get().palette.border).color(theme.get().palette.text),
                                     )
                                     .cursor(CursorShape::Pointer)
                                     .on_click(move |_| toggle_group_btn())
@@ -623,13 +623,13 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                             .child(
                                 Text::new("Clear").style(
                                     Style::new()
-                                        .color(Color::hex("#8A8A93"))
+                                        .color(theme.get().palette.text_muted)
                                         .font(type_label_small()),
                                 ),
                             )
                             .child(
                                 Button::new(Text::glyph("\u{f00d}").style(
-                                    Style::new().font(icon(10.0)).color(Color::hex("#8A8A93")),
+                                    Style::new().font(icon(10.0)).color(theme.get().palette.text_muted),
                                 ))
                                 .style(
                                     Style::new()
@@ -640,9 +640,9 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                                 )
                                 .hover_style(
                                     Style::new()
-                                        .background(Color::hex("#3A1F24"))
-                                        .border(1.0, Color::hex("#6B343C"))
-                                        .color(Color::hex("#F87171")),
+                                        .background(Color::rgba(theme.get().palette.danger.r, theme.get().palette.danger.g, theme.get().palette.danger.b, 0x3A))
+                                        .border(1.0, theme.get().palette.danger)
+                                        .color(theme.get().palette.danger),
                                 )
                                 .cursor(CursorShape::Pointer)
                                 .on_click(move |_| dismiss_app(dismiss_name.clone())),
@@ -659,7 +659,7 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                             Column::new()
                                 .gap(4)
                                 .child(Row::new().style(
-                                    Style::new().height(1.0).background(Color::hex("#2A2A31")),
+                                    Style::new().height(1.0).background(theme.get().palette.border),
                                 ))
                                 .children_keyed(
                                     move || group.get().items[1..].to_vec(),
@@ -688,7 +688,7 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                                                             .elide(Elide::End)
                                                             .style(
                                                                 Style::new()
-                                                                    .color(Color::hex("#E2E2E7"))
+                                                                    .color(theme.get().palette.text)
                                                                     .font(type_label_small())
                                                                     .grow(1.0),
                                                             ),
@@ -697,7 +697,7 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                                                         Text::new(move || time_ago(timestamp))
                                                             .style(
                                                                 Style::new()
-                                                                    .color(TEXT_DIM)
+                                                                    .color(theme.get().palette.text_muted)
                                                                     .font(type_label_small()),
                                                             ),
                                                     ),
@@ -706,7 +706,7 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                                                 Text::new(move || body())
                                                     .style(
                                                         Style::new()
-                                                            .color(TEXT_MUTED)
+                                                            .color(theme.get().palette.text_muted)
                                                             .font(type_label_small()),
                                                     )
                                                     .visible(has_body)
@@ -729,7 +729,8 @@ pub fn notifs_tab(cx: &Cx) -> Column {
                 .padding_top(TAB_MARGIN_TOP as u32)
                 .padding_bottom(TAB_MARGIN_BOTTOM as u32)
                 .padding_left(TAB_MARGIN_X as u32)
-                .padding_right(TAB_MARGIN_X as u32),
+                .padding_right(TAB_MARGIN_X as u32)
+                .color(theme.get().palette.text),
         )
         .child(header)
         .child(filter_row)

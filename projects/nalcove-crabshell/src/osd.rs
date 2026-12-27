@@ -18,7 +18,6 @@ const ROW_GAP: f32 = 10.0;
 const CONTENT_W: f32 = CARD_W - 2.0 * CARD_PAD_H as f32 - BADGE - ROW_GAP;
 const CONTENT_H: f32 = CARD_H - 2.0 * CARD_PAD_V as f32;
 const TRACK_W: f32 = 210.0;
-const RED: Color = Color::hex("#F87171");
 
 const ICON_SPEAKER_OFF: &str = "\u{f026}";
 const ICON_SPEAKER_LOW: &str = "\u{f027}";
@@ -91,21 +90,21 @@ impl OsdEvent {
         }
     }
 
-    fn status_color(&self) -> Color {
+    fn status_color(&self, t: &Theme) -> Color {
         match self {
             OsdEvent::SpeakerVolume { muted, .. } => {
-                if *muted { RED } else { ACCENT }
+                if *muted { t.palette.danger } else { t.palette.accent }
             }
             OsdEvent::SpeakerMute { muted } => {
-                if *muted { RED } else { ACCENT }
+                if *muted { t.palette.danger } else { t.palette.accent }
             }
-            OsdEvent::MicVolume { .. } => ACCENT,
-            OsdEvent::Brightness { .. } => ACCENT,
+            OsdEvent::MicVolume { .. } => t.palette.accent,
+            OsdEvent::Brightness { .. } => t.palette.accent,
             OsdEvent::MicMute { muted } => {
-                if *muted { RED } else { ACCENT }
+                if *muted { t.palette.danger } else { t.palette.accent }
             }
-            OsdEvent::RecordingStarted { .. } => RED,
-            OsdEvent::RecordingSaved { .. } | OsdEvent::ScreenshotSaved { .. } => ACCENT,
+            OsdEvent::RecordingStarted { .. } => t.palette.danger,
+            OsdEvent::RecordingSaved { .. } | OsdEvent::ScreenshotSaved { .. } => t.palette.accent,
         }
     }
 
@@ -136,18 +135,18 @@ impl OsdEvent {
         }
     }
 
-    fn icon_color(&self) -> Color {
+    fn icon_color(&self, t: &Theme) -> Color {
         match self {
             OsdEvent::SpeakerVolume { muted, .. } | OsdEvent::SpeakerMute { muted } => {
-                if *muted { RED } else { ACCENT }
+                if *muted { t.palette.danger } else { t.palette.accent }
             }
-            OsdEvent::MicVolume { .. } => ACCENT,
-            OsdEvent::Brightness { .. } => ACCENT,
+            OsdEvent::MicVolume { .. } => t.palette.accent,
+            OsdEvent::Brightness { .. } => t.palette.accent,
             OsdEvent::MicMute { muted } => {
-                if *muted { RED } else { ACCENT }
+                if *muted { t.palette.danger } else { t.palette.accent }
             }
-            OsdEvent::RecordingStarted { .. } => RED,
-            OsdEvent::RecordingSaved { .. } | OsdEvent::ScreenshotSaved { .. } => ACCENT,
+            OsdEvent::RecordingStarted { .. } => t.palette.danger,
+            OsdEvent::RecordingSaved { .. } | OsdEvent::ScreenshotSaved { .. } => t.palette.accent,
         }
     }
 
@@ -267,15 +266,18 @@ fn speaker_event(prev: (u32, bool), now: (u32, bool)) -> Option<OsdEvent> {
 pub struct Osd {
     active_osd: Signal<Option<OsdEvent>>,
     osd_gen: Signal<u64>,
+    theme: Signal<Theme>,
 }
 
 impl Osd {
     pub fn new(cx: &Cx) -> Osd {
         let active_osd = cx.signal(None);
         let osd_gen = cx.signal(0u64);
+        let theme = cx.signal(crate::tabs::settings::saved_theme());
         let osd = Osd {
             active_osd,
             osd_gen,
+            theme,
         };
         let cx = cx.clone();
 
@@ -309,6 +311,53 @@ impl Osd {
                 }
             }
             last_in = Some(now);
+        });
+
+        // The default sink/source signals only re-emit on device change, not
+        // on volume, so poll the reactive sink/source lists and show the flyout
+        // when the default output/input volume or mute changes.
+        let poll_out_last = std::rc::Rc::new(std::cell::RefCell::new(None::<(u32, bool)>));
+        let poll_in_last = std::rc::Rc::new(std::cell::RefCell::new(None::<(u32, bool)>));
+        let poll_osd = osd.clone();
+        let poll_cx = cx.clone();
+        let sinks = audio.sinks();
+        let sources = audio.sources();
+        let audio_for_poll = audio.clone();
+        cx.interval(Duration::from_millis(250), move || {
+            let out_name = audio_for_poll.default_sink().get().map(|s| s.name.clone());
+            let out_now = sinks
+                .get()
+                .iter()
+                .find(|n| out_name.as_ref().map_or(true, |target| &n.name == target))
+                .map(|n| (n.volume_percent, n.muted));
+            if let Some(now) = out_now {
+                let mut slot = poll_out_last.borrow_mut();
+                let prev = *slot;
+                if prev != Some(now) {
+                    if let Some(event) = speaker_event(prev.unwrap_or(now), now) {
+                        poll_osd.show(&poll_cx, event);
+                    }
+                    *slot = Some(now);
+                }
+            }
+            let in_name = audio_for_poll.default_source().get().map(|s| s.name.clone());
+            let in_now = sources
+                .get()
+                .iter()
+                .find(|n| in_name.as_ref().map_or(true, |target| &n.name == target))
+                .map(|n| (n.volume_percent, n.muted));
+            if let Some(now) = in_now {
+                let mut slot = poll_in_last.borrow_mut();
+                let prev = *slot;
+                if prev != Some(now) {
+                    if now.1 != prev.unwrap_or(now).1 {
+                        poll_osd.show(&poll_cx, OsdEvent::MicMute { muted: now.1 });
+                    } else if now.0 != prev.unwrap_or(now).0 && !now.1 {
+                        poll_osd.show(&poll_cx, OsdEvent::MicVolume { percent: now.0 });
+                    }
+                    *slot = Some(now);
+                }
+            }
         });
 
         let osd_file = cx.file_view(osd_trigger_path());
@@ -382,6 +431,14 @@ impl Osd {
             }
         });
 
+        let theme_sync = theme;
+        cx.interval(Duration::from_millis(250), move || {
+            let current = crate::tabs::settings::saved_theme();
+            if theme_sync.get_untracked() != current {
+                theme_sync.set(current);
+            }
+        });
+
         osd
     }
 
@@ -401,6 +458,7 @@ impl Osd {
 
     pub fn window(&self, _cx: &Cx, o: &Output) -> PanelWindow {
         let active_osd = self.active_osd;
+        let theme = self.theme;
         let osd = self.clone();
         PanelWindow::new(o)
             .layer(Layer::Overlay)
@@ -416,35 +474,39 @@ impl Osd {
             .child(
                 Stack::new()
                     .visible(move || active_osd.get().is_some())
-                    .style(card_style())
+                    .style(move || card_style(&theme.get()))
                     .child(pill_content(osd.clone())),
             )
     }
 }
 
-fn card_style() -> Style {
+fn card_style(t: &Theme) -> Style {
     Style::new()
         .width(CARD_W)
         .height(CARD_H)
         .padding(CARD_PAD_V, CARD_PAD_H)
-        .background(CARD_BG)
-        .border(1.0, CARD_BORDER)
+        .background(t.palette.surface_alt)
+        .border(1.0, t.palette.border)
         .radius(RADIUS_LG)
         .clip(true)
 }
 
 fn pill_content(osd: Osd) -> impl Widget {
     let active_osd = osd.active_osd;
+    let theme = osd.theme;
     let click_osd = osd.clone();
 
     let badge = Stack::new()
         .style(
-            Style::new()
-                .width(BADGE)
-                .height(BADGE)
-                .background(CARD_LIFT)
-                .border(1.0, CARD_BORDER)
-                .radius(RADIUS_MD),
+            move || {
+                let t = theme.get();
+                Style::new()
+                    .width(BADGE)
+                    .height(BADGE)
+                    .background(t.palette.surface)
+                    .border(1.0, t.palette.border)
+                    .radius(RADIUS_MD)
+            },
         )
         .child(
             Column::new()
@@ -459,13 +521,14 @@ fn pill_content(osd: Osd) -> impl Widget {
                             .unwrap_or_else(|| ICON_SPEAKER_HIGH.to_string())
                     })
                     .style(move || {
+                        let t = theme.get();
                         Style::new()
                             .font(icon(18.0))
                             .color(
                                 active_osd
                                     .get()
-                                    .map(|e| e.icon_color())
-                                    .unwrap_or(ACCENT),
+                                    .map(|e| e.icon_color(&t))
+                                    .unwrap_or(t.palette.accent),
                             )
                     }),
                 ),
@@ -485,10 +548,13 @@ fn pill_content(osd: Osd) -> impl Widget {
             })
             .elide(Elide::End)
             .style(
-                Style::new()
-                    .font(type_title_small())
-                    .color(TEXT)
-                    .grow(1.0),
+                move || {
+                    let t = theme.get();
+                    Style::new()
+                        .font(type_title_small())
+                        .color(t.palette.text)
+                        .grow(1.0)
+                },
             ),
         )
         .child(Text::new(move || {
@@ -498,13 +564,14 @@ fn pill_content(osd: Osd) -> impl Widget {
                 .unwrap_or_default()
         })
         .style(move || {
+                let t = theme.get();
                 Style::new()
                     .font(type_label_small())
                     .color(
                         active_osd
                             .get()
-                            .map(|e| e.status_color())
-                            .unwrap_or(ACCENT),
+                            .map(|e| e.status_color(&t))
+                            .unwrap_or(t.palette.accent),
                     )
             }),
         );
@@ -515,17 +582,21 @@ fn pill_content(osd: Osd) -> impl Widget {
             .child(
                 Stack::new()
                     .style(
-                        Style::new()
-                            .left(0.0)
-                            .top(0.0)
-                            .width(TRACK_W)
-                            .height(5.0)
-                            .radius(RADIUS_PILL)
-                            .background(TRACK),
+                        move || {
+                            let t = theme.get();
+                            Style::new()
+                                .left(0.0)
+                                .top(0.0)
+                                .width(TRACK_W)
+                                .height(5.0)
+                                .radius(RADIUS_PILL)
+                                .background(muted_track(&t.palette))
+                        },
                     ),
             )
             .child(
                 Stack::new().style(move || {
+                    let t = theme.get();
                     let percent = active_osd
                         .get()
                         .and_then(|e| e.percent())
@@ -538,7 +609,7 @@ fn pill_content(osd: Osd) -> impl Widget {
                         .width(fill)
                         .height(5.0)
                         .radius(RADIUS_PILL)
-                        .background(ACCENT)
+                        .background(t.palette.accent)
                 }),
             )
     };
@@ -552,10 +623,13 @@ fn pill_content(osd: Osd) -> impl Widget {
         })
         .elide(Elide::Middle)
         .style(
-            Style::new()
-                .font(type_body_small())
-                .color(TEXT_MUTED)
-                .width(CONTENT_W),
+            move || {
+                let t = theme.get();
+                Style::new()
+                    .font(type_body_small())
+                    .color(t.palette.text_muted)
+                    .width(CONTENT_W)
+            },
         )
     };
 

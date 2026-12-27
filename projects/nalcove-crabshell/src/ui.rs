@@ -98,71 +98,85 @@ pub fn m3_split_three(
 // Cards
 // ---------------------------------------------------------------------------
 
-/// Pre-styled M3 card: `CARD_BG`, `1.0px` `CARD_BORDER`, `RADIUS_LG`,
+/// Pre-styled M3 card: `surface_alt`, `1.0px` `border`, `RADIUS_LG`,
 /// `CARD_PADDING`, `.clip(true)`.
-pub fn m3_card() -> Column {
+pub fn m3_card(theme: Signal<Theme>) -> Column {
 	Column::new()
 		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
-		.style(
-			Style::new()
-				.background(CARD_BG)
-				.border(1.0, CARD_BORDER)
-				.radius(RADIUS_LG)
-				.clip(true),
-		)
+	.style(move || {
+		let t = theme.get();
+		Style::new()
+			.background(t.palette.surface_alt)
+			.border(1.0, t.palette.border)
+			.radius(RADIUS_LG)
+			.clip(true)
+	})
 }
 
 /// Compact variant using `CARD_PADDING_COMPACT`.
-pub fn m3_card_compact() -> Column {
+pub fn m3_card_compact(theme: Signal<Theme>) -> Column {
 	Column::new()
 		.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
-		.style(
-			Style::new()
-				.background(CARD_BG)
-				.border(1.0, CARD_BORDER)
-				.radius(RADIUS_LG)
-				.clip(true),
-		)
+	.style(move || {
+		let t = theme.get();
+		Style::new()
+			.background(t.palette.surface_alt)
+			.border(1.0, t.palette.border)
+			.radius(RADIUS_LG)
+			.clip(true)
+	})
 }
 
-/// Recessed inner container: `CARD_LIFT`, `1.0px` `CARD_BORDER`,
-/// `RADIUS_MD`.
-pub fn m3_well() -> Column {
+/// Recessed inner container: `surface_alt`, `1.0px` `border`, `RADIUS_MD`.
+pub fn m3_well(theme: Signal<Theme>) -> Column {
 	Column::new()
-		.style(
+		.style(move || {
+			let t = theme.get();
 			Style::new()
-				.background(CARD_LIFT)
-				.border(1.0, CARD_BORDER)
-				.radius(RADIUS_MD),
-		)
+				.background(t.palette.surface_alt)
+				.border(1.0, t.palette.border)
+				.radius(RADIUS_MD)
+		})
 }
 
 // ---------------------------------------------------------------------------
 // Typography
 // ---------------------------------------------------------------------------
 
-/// M3 overline: 10px bold uppercase `TEXT_MUTED`.
-pub fn m3_overline(label: impl Into<String>) -> Text {
+/// M3 overline: 10px bold uppercase `text_muted`.
+pub fn m3_overline(theme: Signal<Theme>, label: impl Into<String>) -> Text {
 	Text::new(label.into())
-		.style(Style::new().color(TEXT_MUTED).font(type_label_small()))
+		.style(move || {
+			let t = theme.get();
+			Style::new().color(t.palette.text_muted).font(type_label_small())
+		})
 }
 
-/// M3 title: 14px bold `TEXT`.
-pub fn m3_title(label: impl Into<String>) -> Text {
+/// M3 title: 14px bold `text`.
+pub fn m3_title(theme: Signal<Theme>, label: impl Into<String>) -> Text {
 	Text::new(label.into())
-		.style(Style::new().color(TEXT).font(type_title_medium()))
+		.style(move || {
+			let t = theme.get();
+			Style::new().color(t.palette.text).font(type_title_medium())
+		})
 }
 
-/// M3 row title: 12px bold `TEXT`.
-pub fn m3_row_title(label: impl Into<String>) -> Text {
+/// M3 row title: 12px bold `text`.
+pub fn m3_row_title(theme: Signal<Theme>, label: impl Into<String>) -> Text {
 	Text::new(label.into())
-		.style(Style::new().color(TEXT).font(type_label_large()))
+		.style(move || {
+			let t = theme.get();
+			Style::new().color(t.palette.text).font(type_label_large())
+		})
 }
 
-/// M3 subtitle: 11px regular `TEXT_MUTED`.
-pub fn m3_subtitle(label: impl Into<String>) -> Text {
+/// M3 subtitle: 11px regular `text_muted`.
+pub fn m3_subtitle(theme: Signal<Theme>, label: impl Into<String>) -> Text {
 	Text::new(label.into())
-		.style(Style::new().color(TEXT_MUTED).font(type_body_small()))
+		.style(move || {
+			let t = theme.get();
+			Style::new().color(t.palette.text_muted).font(type_body_small())
+		})
 }
 
 // ---------------------------------------------------------------------------
@@ -175,13 +189,16 @@ pub fn m3_subtitle(label: impl Into<String>) -> Text {
 /// Maps pointer X across `0.0..=width` to `min + ratio * (max - min)` —
 /// tap to seek, drag to slide — updating `value` and invoking
 /// `on_change(new_val)` on every change (the initial render is skipped).
-/// `accent` paints the fill bar and thumb border.
-pub fn m3_slider(
+/// The fill and thumb border use the palette accent, the inactive track is a
+/// muted derived color, and the thumb is the palette text with an accent
+/// border. The theme is read reactively so repaints follow palette changes.
+pub fn m3_slider_colored(
+	theme: Signal<Theme>,
 	value: Signal<f32>,
 	min: f32,
 	max: f32,
 	width: f32,
-	accent: Color,
+	accent: impl Fn() -> Color + 'static + Clone,
 	on_change: impl Fn(f32) + 'static + Clone,
 ) -> Stack {
 	let track_w = width;
@@ -196,19 +213,22 @@ pub fn m3_slider(
 	let fill_width = move || ratio() * track_w;
 	let thumb_x = move || (ratio() * track_w - thumb_size / 2.0).clamp(0.0, track_w - thumb_size);
 
-	let thumb_color = Color::hex("#F2F2F5");
-
 	let on_change = Rc::new(on_change);
+	let fill_accent = accent.clone();
+	let thumb_accent = accent.clone();
 
 	let track = Column::new()
 		.style(
-			Style::new()
-				.left(0.0)
-				.top(track_y)
-				.width(track_w)
-				.height(track_h)
-				.radius(RADIUS_PILL)
-				.background(TRACK),
+			move || {
+				let t = theme.get();
+				Style::new()
+					.left(0.0)
+					.top(track_y)
+					.width(track_w)
+					.height(track_h)
+					.radius(RADIUS_PILL)
+					.background(muted_track(&t.palette))
+			},
 		);
 
 	let fill = Column::new()
@@ -219,19 +239,22 @@ pub fn m3_slider(
 				.width(fill_width())
 				.height(track_h)
 				.radius(RADIUS_PILL)
-				.background(accent)
+				.background(fill_accent())
 		});
 
 	let thumb = Column::new()
 		.style(move || {
+			let t = theme.get();
+			let thumb_bg = ensure_contrast(t.palette.text, t.palette.bg, 4.5);
+			let thumb_border = ensure_contrast(thumb_accent(), thumb_bg, 3.0);
 			Style::new()
 				.left(thumb_x())
 				.top(thumb_y)
 				.width(thumb_size)
 				.height(thumb_size)
 				.radius(RADIUS_PILL)
-				.background(thumb_color)
-				.border(2.0, accent)
+				.background(thumb_bg)
+				.border(2.0, thumb_border)
 		});
 
 	let on_change_drag = on_change.clone();
@@ -241,7 +264,8 @@ pub fn m3_slider(
 				.width(track_w)
 				.height(20.0)
 				.background(Color::rgba(0, 0, 0, 0))
-				.border(0.0, Color::rgba(0, 0, 0, 0)),
+				.border(0.0, Color::rgba(0, 0, 0, 0))
+				.color(theme.get().palette.text),
 		)
 		.cursor(CursorShape::Pointer)
 		.on_drag(move |_cx, drag: Drag| {
@@ -260,6 +284,18 @@ pub fn m3_slider(
 		.child(hit)
 }
 
+/// Standard M3 slider using the theme accent for the active fill/handle.
+pub fn m3_slider(
+	theme: Signal<Theme>,
+	value: Signal<f32>,
+	min: f32,
+	max: f32,
+	width: f32,
+	on_change: impl Fn(f32) + 'static + Clone,
+) -> Stack {
+	m3_slider_colored(theme, value, min, max, width, move || theme.get().palette.accent, on_change)
+}
+
 // ---------------------------------------------------------------------------
 // Dropdown (floating on-top overlay menu)
 // ---------------------------------------------------------------------------
@@ -269,7 +305,10 @@ pub fn m3_slider(
 /// toggles `is_open` and flips the chevron (`\u{f078}` down closed /
 /// `\u{f077}` up open). Clicking an option calls `on_select(id)` and closes
 /// the menu; clicking outside or re-clicking the trigger also closes it.
+/// The trigger, popup and items use the active palette; selected/hovered
+/// items use the accent background with `on_accent` text.
 pub fn m3_dropdown(
+	theme: Signal<Theme>,
 	is_open: Signal<bool>,
 	current_label: impl Fn() -> String + 'static,
 	items: impl Fn() -> Vec<(String, String)> + 'static,
@@ -281,7 +320,7 @@ pub fn m3_dropdown(
 	let current_label = Rc::new(current_label);
 
 	let trigger = {
-		let current_label = current_label.clone();
+		let trigger_label = current_label.clone();
 
 		Button::new(
 			Row::new()
@@ -289,9 +328,12 @@ pub fn m3_dropdown(
 				.align(Align::Center)
 				.style(Style::new().height(PILL_BTN_H))
 				.child(
-					Text::new(move || current_label())
+					Text::new(move || trigger_label())
 						.elide(Elide::End)
-						.style(Style::new().color(TEXT).font(type_label_small())),
+						.style(move || {
+							let t = theme.get();
+							Style::new().color(t.palette.text).font(type_label_small())
+						}),
 				)
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(
@@ -302,20 +344,22 @@ pub fn m3_dropdown(
 							"\u{f078}".to_string()
 						}
 					})
-					.style(Style::new().font(icon(10.0)).color(TEXT_MUTED)),
+					.style(move || {
+						let t = theme.get();
+						Style::new().font(icon(10.0)).color(t.palette.text_muted)
+					}),
 				),
 		)
 		.style(move || {
+			let t = theme.get();
 			Style::new()
 				.width(width)
 				.height(PILL_BTN_H)
 				.padding(0, 10)
 				.radius(RADIUS_SM)
-				.background(SURFACE_ELEVATED)
-				.border(
-					1.0,
-					if is_open.get() { ACCENT } else { RIM_LIGHT },
-				)
+				.background(t.palette.surface_alt)
+				.border(1.0, if is_open.get() { t.palette.accent } else { t.palette.border })
+				.color(t.palette.text)
 		})
 		.cursor(CursorShape::Pointer)
 		.on_click(move |cx| {
@@ -326,6 +370,7 @@ pub fn m3_dropdown(
 				let on_select = on_select.clone();
 				let items = items.clone();
 				let is_open_for_close = is_open;
+				let popup_label = current_label.clone();
 				cx.open_popup(move |_| {
 					let menu_items = move || items();
 					let menu = Column::new()
@@ -335,7 +380,9 @@ pub fn m3_dropdown(
 							menu_items,
 							|(name, _)| name.clone(),
 							move |_cx, item| {
+								let current_label = popup_label.clone();
 								let (name, desc) = item.get();
+								let selected = current_label() == desc;
 								let on_select = on_select.clone();
 								let is_open_for_close = is_open_for_close;
 								// Clone _cx into owned Cxs so the effect is 'static and
@@ -349,16 +396,24 @@ pub fn m3_dropdown(
 								Button::new(
 									Text::new(desc)
 										.elide(Elide::End)
-										.style(Style::new().color(TEXT).font(type_body_small())),
+										.style(Style::new().font(type_body_small())),
 								)
-								.style(
+								.hover_style(move || {
+									let t = theme.get();
+									Style::new()
+										.background(t.palette.accent)
+										.color(t.on_accent())
+								})
+								.style(move || {
+									let t = theme.get();
 									Style::new()
 										.width(width - 16.0)
 										.height(28.0)
 										.radius(RADIUS_SM)
-										.background(Color::rgba(0, 0, 0, 0))
-										.border(0.0, Color::rgba(0, 0, 0, 0)),
-								)
+										.background(if selected { t.palette.accent } else { Color::rgba(0, 0, 0, 0) })
+										.color(if selected { t.on_accent() } else { t.palette.text })
+										.border(0.0, Color::rgba(0, 0, 0, 0))
+								})
 								.cursor(CursorShape::Pointer)
 								.on_click(move |cx| {
 									on_select(name.clone());
@@ -368,13 +423,14 @@ pub fn m3_dropdown(
 							},
 						);
 					PopupWindow::new()
-						.style(
+						.style(move || {
+							let t = theme.get();
 							Style::new()
-								.background(CARD_ELEVATED)
-								.border(1.0, ACCENT)
+								.background(t.palette.surface_alt)
+								.border(1.0, t.palette.accent)
 								.radius(RADIUS_SM)
-								.padding(4, 4),
-						)
+								.padding(4, 4)
+						})
 						.adjustment(Adjust::FLIP | Adjust::SLIDE)
 						.on_close(move || {
 							is_open_for_close.set(false);
@@ -399,10 +455,12 @@ pub fn m3_dropdown(
 // ---------------------------------------------------------------------------
 
 /// Standardized M3 pill toggle switch: `40x22` pill (`RADIUS_PILL`) with
-/// reactive track fill (`ACCENT` when `on`, `TRACK` when `off`) and
-/// reactive thumb position (`left` when `off`, `right` when `on`).
+/// reactive track fill (`accent` when `on`, a muted derived color when
+/// `off`) and reactive thumb position (`left` when `off`, `right` when
+/// `on`). The thumb uses the palette text.
 pub fn m3_switch(
 	cx: &Cx,
+	theme: Signal<Theme>,
 	value: Signal<bool>,
 	on_change: impl Fn(bool) + 'static + Clone,
 ) -> Button {
@@ -422,20 +480,23 @@ pub fn m3_switch(
 	});
 
 	let track_style = move || {
+		let t = theme.get();
 		Style::new()
 			.width(track_w)
 			.height(track_h)
 			.radius(RADIUS_PILL)
-			.background(if value.get() { ACCENT } else { TRACK })
+			.background(if value.get() { t.palette.accent } else { muted_track(&t.palette) })
 			.border(0.0, Color::rgba(0, 0, 0, 0))
 	};
 
 	let thumb_style = move || {
+		let t = theme.get();
+		let thumb_bg = ensure_contrast(t.palette.text, t.palette.bg, 4.5);
 		Style::new()
 			.width(thumb_size)
 			.height(thumb_size)
 			.radius(RADIUS_PILL)
-			.background(Color::hex("#F2F2F5"))
+			.background(thumb_bg)
 			.border(0.0, Color::rgba(0, 0, 0, 0))
 			.left(thumb_x.get())
 			.top((track_h - thumb_size) / 2.0)
@@ -449,6 +510,10 @@ pub fn m3_switch(
 					.style(thumb_style)
 			),
 	)
+	.style(move || {
+		let t = theme.get();
+		Style::new().color(t.palette.text)
+	})
 	.cursor(CursorShape::Pointer)
 	.on_click(move |_: &Cx| {
 		let new_val = !value.get();

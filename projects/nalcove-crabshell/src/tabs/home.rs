@@ -16,6 +16,7 @@ const CARD_RADIUS: f32 = RADIUS_LG;
 
 pub fn home_tab(
 	cx: &Cx,
+	theme: Signal<Theme>,
 	_on_select: impl Fn(&str) + 'static + Clone,
 ) -> Column {
 	let audio = cx.audio();
@@ -141,7 +142,7 @@ pub fn home_tab(
 
 	// Clock + status.
 	let clock = cx.clock(Precision::Second);
-	let clock_card = m3_card()
+	let clock_card = m3_card(theme)
 		.style(Style::new().width(140.0).height(TAB_CONTENT_H))
 		.padding(CARD_PADDING_COMPACT as u32, 8)
 		.gap(4)
@@ -152,17 +153,17 @@ pub fn home_tab(
 				.style(Style::new().height(30.0))
 				.child(
 					Text::new(move || clock.with(|c| c.strftime("%I:%M").to_string()))
-						.style(Style::new().color(TEXT).font(text_bold(22.0))),
+						.style(Style::new().color(theme.get().palette.text).font(text_bold(22.0))),
 				)
 				.child(
 					Text::new(move || clock.with(|c| c.strftime("%p").to_string()))
-						.style(Style::new().color(ACCENT).font(text_bold(14.0))),
+						.style(Style::new().color(theme.get().palette.accent).font(text_bold(14.0))),
 				),
 		)
 		.child(
 			Text::new(move || clock.with(|c| c.strftime("%A, %-d %b").to_string()))
 				.elide(Elide::End)
-				.style(Style::new().color(TEXT_MUTED).font(text(14.0))),
+				.style(Style::new().color(theme.get().palette.text_muted).font(text(14.0))),
 		)
 		.child(
 			Row::new()
@@ -178,8 +179,8 @@ pub fn home_tab(
 								.height(20.0)
 								.padding(0, 8)
 								.radius(RADIUS_SM)
-								.background(CARD_LIFT)
-								.border(1.0, CARD_BORDER),
+								.background(theme.get().palette.surface_alt)
+								.border(1.0, theme.get().palette.border),
 						)
 						.child(
 							Column::new()
@@ -188,12 +189,12 @@ pub fn home_tab(
 										.width(6.0)
 										.height(6.0)
 										.radius(3.0)
-										.background(ACCENT),
+										.background(theme.get().palette.accent),
 								),
 						)
 						.child(
 							Text::new("Niri · Wayland").style(
-								Style::new().color(TEXT_DIM).font(text(9.0)),
+								Style::new().color(theme.get().palette.text_muted).font(text(9.0)),
 							),
 						),
 				),
@@ -211,20 +212,23 @@ pub fn home_tab(
 		.child(
 			Button::new(
 				Text::new(move || if out_muted.get() { ICON_SPEAKER_MUTED.to_string() } else { ICON_SPEAKER.to_string() })
-					.style(move || Style::new().font(icon(13.0)).color(if out_muted.get() { Color::hex("#F87171") } else { TEXT_MUTED })),
+					.style(move || Style::new().font(icon(13.0)).color(if out_muted.get() { theme.get().palette.danger } else { theme.get().palette.text_muted })),
 			)
 			.style(Style::new().width(18.0).height(24.0).radius(4.0))
 			.cursor(CursorShape::Pointer)
 			.on_click(move |_| out_muted.update(|v| *v = !*v)),
 		)
-		.child(m3_slider(out_vol, 0.0, 100.0, 153.0, ACCENT, move |v| {
+        .child(m3_slider(theme, out_vol, 0.0, 100.0, 128.0, move |v| {
 			if let Some(sink) = out_default.with(|s| s.clone()) {
 				audio_out.set_sink_volume(&sink.name, v as u32);
 			}
 		}))
 		.child(
 			Text::new(move || format!("{}%", out_vol.get().round() as u32))
-				.style(Style::new().color(TEXT_MUTED).font(text(13.0)).width(36.0)),
+				.style(move || {
+				let t = theme.get();
+				Style::new().color(t.palette.text_muted).font(text(13.0)).width(36.0)
+			}),
 		);
 
 	let mic_row = Row::new()
@@ -234,20 +238,23 @@ pub fn home_tab(
 		.child(
 			Button::new(
 				Text::new(move || if mic_muted.get() { ICON_MICROPHONE_MUTED.to_string() } else { ICON_MICROPHONE.to_string() })
-					.style(move || Style::new().font(icon(13.0)).color(if mic_muted.get() { Color::hex("#F87171") } else { TEXT_MUTED })),
+					.style(move || Style::new().font(icon(13.0)).color(if mic_muted.get() { theme.get().palette.danger } else { theme.get().palette.text_muted })),
 			)
 			.style(Style::new().width(18.0).height(24.0).radius(4.0))
 			.cursor(CursorShape::Pointer)
 			.on_click(move |_| mic_muted.update(|v| *v = !*v)),
 		)
-		.child(m3_slider(in_vol, 0.0, 100.0, 153.0, Color::hex("#60A5FA"), move |v| {
+        .child(m3_slider(theme, in_vol, 0.0, 100.0, 128.0, move |v| {
 			if let Some(source) = in_default.with(|s| s.clone()) {
 				audio_in.set_source_volume(&source.name, v as u32);
 			}
 		}))
 		.child(
 			Text::new(move || format!("{}%", in_vol.get().round() as u32))
-				.style(Style::new().color(TEXT_MUTED).font(text(13.0)).width(36.0)),
+				.style(move || {
+				let t = theme.get();
+				Style::new().color(t.palette.text_muted).font(text(13.0)).width(36.0)
+			}),
 		);
 
 	let brightness_row = Row::new()
@@ -256,9 +263,9 @@ pub fn home_tab(
 		.style(Style::new().width(200.0).height(20.0))
 		.child(
 			Text::new("\u{f185}")
-				.style(Style::new().font(icon(13.0)).color(TEXT_MUTED)),
+				.style(Style::new().font(icon(13.0)).color(theme.get().palette.text_muted)),
 		)
-		.child(m3_slider(bright, 0.0, 100.0, 153.0, ACCENT, move |v| {
+        .child(m3_slider(theme, bright, 0.0, 100.0, 128.0, move |v| {
 			if let Some(device) = brightness_devices.get_untracked().first() {
 				brightness_service_for_bright.set(
 					&device.name,
@@ -268,7 +275,10 @@ pub fn home_tab(
 		}))
 		.child(
 			Text::new(move || format!("{}%", bright.get().round() as u32))
-				.style(Style::new().color(TEXT_MUTED).font(text(13.0)).width(36.0)),
+				.style(move || {
+				let t = theme.get();
+				Style::new().color(t.palette.text_muted).font(text(13.0)).width(36.0)
+			}),
 		);
 
 // Device pickers: true toggleable M3 dropdowns.
@@ -300,6 +310,7 @@ pub fn home_tab(
 	};
 
 	let sink_dropdown = m3_dropdown(
+		theme,
 		out_open,
 		sink_label,
 		sink_items,
@@ -311,6 +322,7 @@ pub fn home_tab(
 	);
 
 	let source_dropdown = m3_dropdown(
+		theme,
 		in_open,
 		source_label,
 		source_items,
@@ -321,7 +333,7 @@ pub fn home_tab(
 		},
 	);
 
-	let audio_card = m3_card()
+	let audio_card = m3_card(theme)
 		.style(Style::new().width(215.0).height(TAB_CONTENT_H))
 		.padding(CARD_PADDING_COMPACT as u32, 8)
 		.gap(PANE_GAP as u32)
@@ -348,7 +360,7 @@ pub fn home_tab(
 				.unwrap_or_default()
 		})
 	});
-	let notes_card = m3_card()
+	let notes_card = m3_card(theme)
 		.style(Style::new().width(200.0).height(TAB_CONTENT_H))
 		.padding(CARD_PADDING as u32, 8)
 		.gap(PANE_GAP as u32)
@@ -359,11 +371,11 @@ pub fn home_tab(
 				.style(Style::new().height(24.0))
 				.child(
 					Text::new("NOTES")
-						.style(Style::new().color(TEXT_MUTED).font(type_label_small())),
+						.style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())),
 				)
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(
-					small_icon_button("\u{f08e}", move || _on_select("Notes")),
+					small_icon_button("\u{f08e}", move || _on_select("Notes"), theme),
 				),
 		)
 		.child(
@@ -373,8 +385,8 @@ pub fn home_tab(
 				.style(
 					Style::new()
 						.width(181.0)
-						.background(CARD_LIFT)
-						.border(1.0, CARD_BORDER)
+						.background(theme.get().palette.surface_alt)
+						.border(1.0, theme.get().palette.border)
 						.radius(RADIUS_MD),
 				)
 				.children_keyed(
@@ -388,20 +400,20 @@ pub fn home_tab(
 							.child(
 									Text::new(note)
 										.elide(Elide::End)
-										.style(Style::new().color(TEXT).font(text(13.0))),
+										.style(Style::new().color(theme.get().palette.text).font(text(13.0))),
 							)
 					},
 				)
 				.child(
 					Text::new("No notes yet")
-						.style(Style::new().color(TEXT_DIM).font(text(11.0)))
+						.style(Style::new().color(theme.get().palette.text_muted).font(text(11.0)))
 						.visible(move || recent.get().is_empty()),
 				),
 		);
 
 	// Bluetooth card.
 	let bt_devices = bluetooth.devices();
-	let bt_card = m3_card()
+	let bt_card = m3_card(theme)
 		.style(Style::new().width(140.0).height(TAB_CONTENT_H))
 		.padding(CARD_PADDING_COMPACT as u32, 8)
 		.gap(PANE_GAP as u32)
@@ -413,13 +425,14 @@ pub fn home_tab(
 				.child(
 					Text::new("NOTES")
 						.elide(Elide::End)
-						.style(Style::new().color(TEXT_MUTED).font(type_title_small())),
+						.style(Style::new().color(theme.get().palette.text_muted).font(type_title_small())),
 				)
 				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(small_icon_button("\u{f021}", || {}))
+				.child(small_icon_button("\u{f021}", || {}, theme))
 				.child(small_icon_button(
 					"\u{f013}",
 					|| run("blueman-manager", &[]),
+					theme,
 				)),
 		)
 		.child(
@@ -438,7 +451,7 @@ pub fn home_tab(
 								.style(Style::new().height(40.0).padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32))
 								.child(
 									Text::new("\u{f294}")
-										.style(Style::new().font(icon(13.0)).color(if device.connected { ACCENT } else { TEXT_MUTED })),
+										.style(Style::new().font(icon(13.0)).color(if device.connected { theme.get().palette.accent } else { theme.get().palette.text_muted })),
 								)
 								.child(
 									Column::new()
@@ -448,7 +461,7 @@ pub fn home_tab(
 										.child(
 											Text::new(device.name.clone())
 												.elide(Elide::End)
-												.style(Style::new().color(TEXT).font(text(13.0))),
+												.style(Style::new().color(theme.get().palette.text).font(text(13.0))),
 										)
 										.child(
 											Text::new(if device.connected {
@@ -459,16 +472,16 @@ pub fn home_tab(
 											} else {
 												"Paired".to_string()
 											})
-											.style(Style::new().color(if device.connected { ACCENT } else { TEXT_DIM }).font(text(10.0))),
+											.style(Style::new().color(if device.connected { theme.get().palette.accent } else { theme.get().palette.text_muted }).font(text(10.0))),
 										),
 								),
 						)
 						.style(move || {
 							Style::new()
 								.height(34.0)
-								.background(if device.connected { CHIP_ACTIVE_BG } else { CARD_LIFT })
-								.border(1.0, if device.connected { ACCENT } else { CARD_BORDER })
-								.radius(RADIUS_SM)
+								.background(if device.connected { theme.get().palette.surface_alt } else { theme.get().palette.surface_alt })
+								.border(1.0, if device.connected { theme.get().palette.accent } else { theme.get().palette.border })
+								.radius(RADIUS_SM).color(theme.get().palette.text)
 						})
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {
@@ -482,7 +495,7 @@ pub fn home_tab(
 				)
 				.child(
 					Text::new(if bt_devices.get().is_empty() { "No Bluetooth devices" } else { "" })
-						.style(Style::new().color(TEXT_DIM).font(text(11.0)))
+						.style(Style::new().color(theme.get().palette.text_muted).font(text(11.0)))
 						.visible(move || bt_devices.get().is_empty()),
 				),
 		);
@@ -503,16 +516,16 @@ pub fn home_tab(
 				let niri = niri_grid.clone();
 				Button::new(
 					Text::new(id.to_string())
-				.style(Style::new().color(if active { Color::hex("#050505") } else { TEXT_MUTED }).font(text_bold(15.0))),
+				.style(Style::new().color(if active { theme.get().on_accent() } else { theme.get().palette.text_muted }).font(text_bold(15.0))),
 			)
 			.style(move || {
 				Style::new()
 					.width(35.0)
 					.height(32.0)
 					.radius(RADIUS_SM)
-						.background(if active { ACCENT } else { CARD_LIFT })
-						.border(1.0, if active { ACCENT } else { CARD_BORDER })
-						.color(if active { Color::hex("#050505") } else { TEXT_MUTED })
+						.background(if active { theme.get().palette.accent } else { theme.get().palette.surface_alt })
+						.border(1.0, if active { theme.get().palette.accent } else { theme.get().palette.border })
+						.color(if active { theme.get().on_accent() } else { theme.get().palette.text_muted })
 				})
 				.cursor(CursorShape::Pointer)
 				.on_click(move |_| {
@@ -524,7 +537,7 @@ pub fn home_tab(
 
 	let niri_prev = niri.clone();
 	let niri_next = niri.clone();
-	let workspace_card = m3_card()
+	let workspace_card = m3_card(theme)
 		.style(Style::new().width(200.0).grow(1.0))
 		.padding(CARD_PADDING as u32, 8)
 		.gap(8)
@@ -537,7 +550,7 @@ pub fn home_tab(
 				.style(Style::new().height(24.0))
 				.child(
 					Text::new(move || format!("WS {}", active_ws.get()))
-						.style(Style::new().color(TEXT).font(text_bold(11.0))),
+						.style(Style::new().color(theme.get().palette.text).font(text_bold(11.0))),
 				)
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(
@@ -545,14 +558,14 @@ pub fn home_tab(
 						let id = active_ws.get().saturating_sub(1).max(1);
 						niri_prev.focus_workspace(id as u64);
 						active_ws.set(id);
-					}),
+					}, theme),
 				)
 				.child(
 					small_icon_button("\u{f054}", move || {
 						let id = active_ws.get().saturating_add(1).min(10);
 						niri_next.focus_workspace(id as u64);
 						active_ws.set(id);
-					}),
+					}, theme),
 				),
 		);
 
@@ -582,35 +595,35 @@ pub fn home_tab(
 							.font(icon(18.0))
 							.line_height(0.85)
 							.color(if i == 0 && caffeine.get() {
-								ACCENT
+								theme.get().palette.accent
 							} else if i == 1 && mic_muted.get() {
-								Color::hex("#F87171")
+								theme.get().palette.danger
 							} else {
-								TEXT
+								theme.get().palette.text
 							})
 					})
 				)
 				.style(move || {
 					let bg = if i == 0 && caffeine.get() {
-						CHIP_ACTIVE_BG
+						theme.get().palette.surface_alt
 					} else if i == 1 && mic_muted.get() {
-						Color::hex("#2E151B")
+						Color::rgba(theme.get().palette.danger.r, theme.get().palette.danger.g, theme.get().palette.danger.b, 0x3B)
 					} else {
-						CARD_LIFT
+						theme.get().palette.surface_alt
 					};
 					let border = if i == 0 && caffeine.get() {
-						ACCENT
+						theme.get().palette.accent
 					} else if i == 1 && mic_muted.get() {
-						Color::hex("#F87171")
+						theme.get().palette.danger
 					} else {
-						CARD_BORDER
+						theme.get().palette.border
 					};
 					let color = if i == 0 && caffeine.get() {
-						ACCENT
+						theme.get().palette.accent
 					} else if i == 1 && mic_muted.get() {
-						Color::hex("#F87171")
+						theme.get().palette.danger
 					} else {
-						TEXT
+						theme.get().palette.text
 					};
 					Style::new()
 						.width(56.0)
@@ -645,7 +658,7 @@ pub fn home_tab(
 			},
 		);
 
-	let quick_card = m3_card()
+	let quick_card = m3_card(theme)
 		.style(Style::new().width(200.0).grow(1.0))
 		.padding(CARD_PADDING as u32, 8)
 		.gap(8)
@@ -662,7 +675,7 @@ pub fn home_tab(
 	let grid_row = Row::new()
 		.gap(GAP)
 		.justify(Justify::Center)
-		.style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H))
+		.style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H).color(theme.get().palette.text))
 		.child(clock_card)
 		.child(audio_card)
 		.child(notes_card)
