@@ -58,7 +58,7 @@ fn parse_lyrics(text: &str) -> String {
 		.to_string()
 }
 
-pub fn media_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
+pub fn media_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
 	let mpris = cx.mpris();
 	let players = mpris.players();
 	let active_player = cx.memo(move || {
@@ -381,6 +381,7 @@ pub fn media_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 								let path = art_path.get().unwrap();
 								let side = (EXPANDED_H - 32.0) as u32;
 								Image::new(path)
+									.decode_size((side as u32, side as u32))
 									.fit(Fit::Cover)
 									.width(side)
 									.height(side)

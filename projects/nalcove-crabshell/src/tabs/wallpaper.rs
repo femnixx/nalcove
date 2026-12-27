@@ -46,7 +46,7 @@ fn scan(dir: &str) -> Vec<WallEntry> {
 	out
 }
 
-fn apply_wallpaper(path: &str) {
+pub(crate) fn apply_wallpaper(path: &str) {
 	let config_dir = format!("{}/.config/notch-niri", home());
 	let _ = std::fs::create_dir_all(&config_dir);
 	let _ = std::fs::write(format!("{}/wallpaper", config_dir), path);
@@ -99,7 +99,7 @@ thread_local! {
 		std::cell::RefCell::new(None);
 }
 
-pub fn wallpaper_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
+pub fn wallpaper_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
 	let home_dir = home();
 	let pictures_dir = format!("{}/Pictures", home_dir);
 	let downloads_dir = format!("{}/Downloads", home_dir);
@@ -159,7 +159,7 @@ pub fn wallpaper_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				.justify(Justify::Center)
 				.gap(2)
 				.style(Style::new().width(140.0).height(100.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_LG))
-				.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 28.0))
+				.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Folder, move || false, move || theme.get().palette.text_muted, 28.0))
 				.child(m3_subtitle(theme, name).elide(Elide::End))
 		} else {
 			Column::new()

@@ -1,15 +1,19 @@
 //! Tab 12 — Clipboard. Live clipboard history via `cx.clipboard()`:
 //! newly copied text and image entries appear immediately, clicking an
 //! entry copies it back (`cx.clipboard().copy(id)`), the search box filters
-//! the list live, and `Clear` empties history. No session-lock APIs.
+//! the list live, and `Clear` empties history. History is persisted to
+//! `~/.config/notch-niri/clipboard/` so entries survive restarts.
 
 use crabshell::prelude::*;
 use crate::theme::*;
 use crate::ui::*;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::fs;
 use std::path::PathBuf;
 
 const MAX_WORDS: usize = 240;
+const MAX_PERSISTED: usize = 200;
 
 fn cap_words(text: &str, max: usize) -> String {
 	let mut out = String::new();
@@ -32,21 +36,166 @@ fn cap_words(text: &str, max: usize) -> String {
 	out
 }
 
+fn app_config_dir() -> PathBuf {
+	std::env::var("XDG_CONFIG_HOME")
+		.ok()
+		.map(PathBuf::from)
+		.unwrap_or_else(|| {
+			std::env::var("HOME")
+				.map(|h| PathBuf::from(h).join(".config"))
+				.unwrap_or_else(|_| std::env::temp_dir())
+		})
+		.join("notch-niri")
+}
+
+fn clip_dir() -> PathBuf {
+	let dir = app_config_dir().join("clipboard");
+	let _ = fs::create_dir_all(&dir);
+	dir
+}
+
+fn clip_img_dir() -> PathBuf {
+	let dir = app_config_dir().join("clipboard-images");
+	let _ = fs::create_dir_all(&dir);
+	dir
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+enum PersistentContent {
+	Text(String),
+	Image { path: String, file_name: String },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PersistentEntry {
+	id: u64,
+	content: PersistentContent,
+	timestamp: u64,
+}
+
+fn save_entries(entries: &[crabshell::ClipboardEntry]) {
+	let dir = clip_dir();
+	let img_dir = clip_img_dir();
+	let mut persisted: Vec<PersistentEntry> = Vec::new();
+	for entry in entries.iter().rev().take(MAX_PERSISTED) {
+		let content = match &entry.content {
+			ClipboardContent::Text(text) => PersistentContent::Text(text.clone()),
+			ClipboardContent::Image(path) => {
+				let file_name = path
+					.file_name()
+					.map(|n| n.to_string_lossy().to_string())
+					.unwrap_or_else(|| format!("{}.png", entry.id));
+				let dest = img_dir.join(&file_name);
+				if let Ok(bytes) = fs::read(path) {
+					let _ = fs::write(&dest, &bytes);
+				}
+				PersistentContent::Image {
+					path: dest.to_string_lossy().to_string(),
+					file_name,
+				}
+			}
+			_ => continue,
+		};
+		let timestamp = std::time::SystemTime::now()
+			.duration_since(std::time::UNIX_EPOCH)
+			.map(|d| d.as_secs())
+			.unwrap_or(0);
+		persisted.push(PersistentEntry {
+			id: entry.id,
+			content,
+			timestamp,
+		});
+	}
+	if let Ok(json) = serde_json::to_string_pretty(&persisted) {
+		let _ = fs::write(dir.join("history.json"), json);
+	}
+}
+
+fn load_entries() -> Vec<PersistentEntry> {
+	let path = clip_dir().join("history.json");
+	let data = match fs::read_to_string(&path) {
+		Ok(d) => d,
+		Err(_) => return Vec::new(),
+	};
+	serde_json::from_str(&data).unwrap_or_default()
+}
+
 #[derive(Clone, PartialEq)]
 struct Clip {
 	id: u64,
 	preview: String,
 	is_image: bool,
 	image_path: Option<PathBuf>,
+	restored: bool,
 }
 
 pub fn clipboard_tab(
 	cx: &Cx,
 	ocr_texts: Signal<HashMap<u64, String>>,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Column {
 	let clipboard = cx.clipboard();
 	let search = cx.signal(String::new());
+
+	// Persistent history restored from disk, survives restarts.
+	let persistent_history = cx.signal(load_entries());
+
+	// Persist live history changes to disk.
+	let clipboard_for_persist = clipboard.clone();
+	cx.effect(move || {
+		let entries = clipboard_for_persist.history().get();
+		save_entries(&entries);
+	});
+
+	// Seed persistent history with live entries that aren't already restored.
+	let clipboard_for_seed = clipboard.clone();
+	cx.effect(move || {
+		let live = clipboard_for_seed.history().get();
+		let mut restored = persistent_history.get();
+		let live_ids: HashMap<u64, bool> = live.iter().map(|e| (e.id, true)).collect();
+		let new_entries: Vec<PersistentEntry> = live
+			.iter()
+			.filter(|e| !live_ids.contains_key(&e.id) || !restored.iter().any(|r| r.id == e.id))
+			.filter_map(|e| {
+				if restored.iter().any(|r| r.id == e.id) {
+					return None;
+				}
+				let content = match &e.content {
+					ClipboardContent::Text(text) => PersistentContent::Text(text.clone()),
+					ClipboardContent::Image(path) => {
+						let file_name = path
+							.file_name()
+							.map(|n| n.to_string_lossy().to_string())
+							.unwrap_or_else(|| format!("{}.png", e.id));
+						let dest = clip_img_dir().join(&file_name);
+						if let Ok(bytes) = fs::read(path) {
+							let _ = fs::write(&dest, &bytes);
+						}
+						PersistentContent::Image {
+							path: dest.to_string_lossy().to_string(),
+							file_name,
+						}
+					}
+					_ => return None,
+				};
+				let timestamp = std::time::SystemTime::now()
+					.duration_since(std::time::UNIX_EPOCH)
+					.map(|d| d.as_secs())
+					.unwrap_or(0);
+				Some(PersistentEntry {
+					id: e.id,
+					content,
+					timestamp,
+				})
+			})
+			.collect();
+		if !new_entries.is_empty() {
+			restored.extend(new_entries);
+			restored.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+			restored.truncate(MAX_PERSISTED);
+			persistent_history.set(restored);
+		}
+	});
 
 	let history = cx.memo(move || {
 		let entries = clipboard.history().get();
@@ -82,13 +231,48 @@ pub fn clipboard_tab(
 						ClipboardContent::Image(path) => Some(path.clone()),
 						_ => None,
 					},
+					restored: false,
+				});
+			}
+		}
+		// Append restored entries that aren't already in the live history.
+		let live_ids: HashMap<u64, bool> = entries.iter().map(|e| (e.id, true)).collect();
+		for pe in persistent_history.get().iter().rev() {
+			if live_ids.contains_key(&pe.id) {
+				continue;
+			}
+			let preview = match &pe.content {
+				PersistentContent::Text(text) => cap_words(text, MAX_WORDS),
+				PersistentContent::Image { file_name, .. } => {
+					format!("[image] {}", file_name)
+				}
+			};
+			if s.is_empty()
+				|| preview.to_lowercase().contains(&s.to_lowercase())
+			{
+				result.push(Clip {
+					id: pe.id,
+					preview,
+					is_image: matches!(&pe.content, PersistentContent::Image { .. }),
+					image_path: match &pe.content {
+						PersistentContent::Image { path, .. } => Some(PathBuf::from(path)),
+						_ => None,
+					},
+					restored: true,
 				});
 			}
 		}
 		result
 	});
 
-	let copy_clip = move |id: u64| {
+	let copy_clip = move |id: u64, is_restored: bool, text: Option<String>| {
+		if is_restored {
+			// Restored entries aren't in crabshell's live history; copy text directly.
+			if let Some(text) = text {
+				clipboard.set_text(text);
+			}
+			return;
+		}
 		clipboard.copy(id);
 	};
 
@@ -98,6 +282,8 @@ pub fn clipboard_tab(
 
 	let wipe_all = move || {
 		clipboard.clear_history();
+		persistent_history.set(Vec::new());
+		let _ = fs::remove_file(clip_dir().join("history.json"));
 	};
 
 	let icon_glyph = |is_image: bool| {
@@ -114,6 +300,13 @@ pub fn clipboard_tab(
 		let preview = clip.preview.clone();
 		let is_image = clip.is_image;
 		let image_path = clip.image_path.clone();
+		let restored = clip.restored;
+
+		let text_content = if !is_image {
+			Some(preview.clone())
+		} else {
+			None
+		};
 
 		let icon_bg = if is_image { theme.get().palette.accent } else { theme.get().palette.surface_alt };
 		let icon_color = if is_image { theme.get().on_accent() } else { theme.get().palette.accent };
@@ -145,14 +338,14 @@ pub fn clipboard_tab(
 				m3_row_title(theme, preview).elide(Elide::End),
 			)
 			.child(
-				m3_subtitle(theme, if is_image { "Image" } else { "Text" }),
+				m3_subtitle(theme, if restored { "Restored" } else if is_image { "Image" } else { "Text" }),
 			);
 
 		let copy_btn = Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 12.0))
 		.style(Style::new().width(24.0).height(24.0).radius(RADIUS_MD).background(Color::hex("#00000000")))
 		.hover_style(Style::new().background(theme.get().palette.surface_alt).color(theme.get().palette.accent))
 		.cursor(CursorShape::Pointer)
-		.on_click(move |_| copy_clip(id_copy));
+		.on_click(move |_| copy_clip(id_copy, restored, text_content.clone()));
 
 		let del_btn = Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 12.0))
 		.style(Style::new().width(24.0).height(24.0).radius(RADIUS_MD).background(Color::hex("#00000000")))
@@ -187,7 +380,7 @@ pub fn clipboard_tab(
 		.style(Style::new().grow(1.0))
 		.children_keyed(
 			move || history.get(),
-			|c| c.id.to_string(),
+			|c| format!("{}:{}", if c.restored { "r" } else { "l" }, c.id),
 			move |_cx, clip| {
 				let c = clip.get();
 				make_clip_row(c.clone())

@@ -166,7 +166,7 @@ fn run(cmd: &str) {
 	let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn();
 }
 
-pub fn shelf_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
+pub fn shelf_tab(cx: &Cx, theme: Memo<Theme>) -> Stack {
 	// The shelf holds references to dropped files, never copies. It starts
 	// empty and grows as files are dropped; removal only clears the list.
 	let items = cx.signal(load_shelf_items());

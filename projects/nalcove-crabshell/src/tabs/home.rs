@@ -8,8 +8,9 @@
 use std::time::Duration;
 
 use crabshell::prelude::*;
+use crate::globals::AppearanceGlobals;
 use crate::icons::Icon;
-use crate::tabs::{notes_path, run, screenshot_capture_command, small_icon_button, watch_change};
+use crate::tabs::{notes_path, run, small_icon_button, watch_change};
 use crate::theme::*;
 use crate::ui::*;
 
@@ -22,6 +23,31 @@ fn read_uptime_secs() -> f64 {
 		.ok()
 		.and_then(|text| text.split_whitespace().next()?.parse().ok())
 		.unwrap_or(0.0)
+}
+
+fn fetch_wifi_on() -> bool {
+	// Preferred: NetworkManager reports the radio state.
+	if let Ok(out) = std::process::Command::new("nmcli")
+		.args(["radio", "wifi"])
+		.output()
+	{
+		let text = String::from_utf8_lossy(&out.stdout);
+		return text.trim().eq_ignore_ascii_case("enabled");
+	}
+	// Fallback: rfkill lists blocked state.
+	if let Ok(out) = std::process::Command::new("rfkill")
+		.args(["list", "wifi"])
+		.output()
+	{
+		let text = String::from_utf8_lossy(&out.stdout);
+		// "Soft blocked: no" / "Hard blocked: no" => radio is on.
+		let soft_blocked = text.lines().any(|l| l.trim().eq_ignore_ascii_case("Soft blocked: yes"));
+		let hard_blocked = text.lines().any(|l| l.trim().eq_ignore_ascii_case("Hard blocked: yes"));
+		!soft_blocked && !hard_blocked
+	} else {
+		// No way to query; assume on so the UI isn't misleadingly off.
+		true
+	}
 }
 
 fn format_uptime(secs: f64) -> String {
@@ -62,12 +88,16 @@ fn condition_label(cond: Condition) -> &'static str {
 
 pub fn home_tab(
 	cx: &Cx,
-	theme: Signal<Theme>,
+	globals: AppearanceGlobals,
+	theme: Memo<Theme>,
 	_on_select: impl Fn(&str) + 'static + Clone,
 ) -> Column {
 	let audio = cx.audio();
 	let niri = cx.niri();
 	let bluetooth = cx.bluetooth();
+
+	let blue_light = globals.signals.blue_light;
+	let _blue_light_temp = globals.signals.blue_light_temp;
 
 	let out_vol = cx.signal(50.0);
 	let in_vol = cx.signal(100.0);
@@ -112,6 +142,43 @@ pub fn home_tab(
 	let mic_muted = cx.signal(false);
 	let out_muted = cx.signal(false);
 	let active_ws = cx.signal(1u32);
+	let notifs_dnd = cx.signal(false);
+	// Real-time Wi-Fi state: fetched via `nmcli radio wifi` (falls back to
+	// `rfkill list wifi` when nmcli is absent), polled every 3s and refreshed
+	// on toggle so the button reflects the live status.
+	let wifi_on = cx.signal(fetch_wifi_on());
+	// Poll the live Wi-Fi state so the button tracks real hardware status.
+	{
+		let wifi_on = wifi_on;
+		let poll = cx.interval(Duration::from_secs(3), move || {
+			wifi_on.set(fetch_wifi_on());
+		});
+		let _ = poll;
+	}
+	// Pomodoro: 25-minute focus session. The tick drops the remaining
+	// seconds; when it reaches zero the session stops and a notification fires.
+	// "Taken from timer.rs" (`cx.interval(Duration::from_secs(1), ...)` pattern).
+	let pomodoro = cx.signal(false);
+	let pomodoro_left = cx.signal(25u32 * 60);
+	{
+		let pomodoro = pomodoro;
+		let pomodoro_left = pomodoro_left;
+		let tick = cx.interval(Duration::from_secs(1), move || {
+			if !pomodoro.get() {
+				return;
+			}
+			if pomodoro_left.get() > 1 {
+				pomodoro_left.set(pomodoro_left.get() - 1);
+			} else {
+				pomodoro.set(false);
+				pomodoro_left.set(25u32 * 60);
+				let _ = std::process::Command::new("notify-send")
+					.args(["-a", "Notch", "Pomodoro complete", "Your focus session is finished."])
+					.spawn();
+			}
+		});
+		let _ = tick;
+	}
 	let niri_for_ws = niri.clone();
 	cx.effect(move || {
 		let all = niri_for_ws.workspaces().get();
@@ -429,7 +496,11 @@ pub fn home_tab(
 									move || mpris_art.get().is_some(),
 									move |_cx| {
 										let path = mpris_art.get().unwrap();
-										Image::new(path).fit(Fit::Cover).width(28).height(28)
+										Image::new(path)
+											.decode_size((28, 28))
+											.fit(Fit::Cover)
+											.width(28)
+											.height(28)
 									},
 								)
 								.child_when(
@@ -692,6 +763,8 @@ pub fn home_tab(
 		sink_label,
 		sink_items,
 		200.0,
+		PILL_BTN_H,
+		type_label_small,
 		move |n| {
 			sink_pick(n);
 			out_open.set(false);
@@ -704,6 +777,8 @@ pub fn home_tab(
 		source_label,
 		source_items,
 		200.0,
+		PILL_BTN_H,
+		type_label_small,
 		move |n| {
 			source_pick(n);
 			in_open.set(false);
@@ -976,11 +1051,11 @@ pub fn home_tab(
 				let glyph = move |i: u32| -> &'static str {
 					match i {
 						0 => "flash_on",
-						1 => "mic",
-						2 => "battery_full",
+						1 => "do_not_disturb",
+						2 => "timer",
 						3 => "wifi",
 						4 => "bluetooth",
-						_ => "search",
+						_ => "thermostat",
 					}
 				};
 				Button::new(
@@ -990,8 +1065,14 @@ pub fn home_tab(
 							.line_height(0.85)
 							.color(if i == 0 && caffeine.get() {
 								theme.get().palette.accent
-							} else if i == 1 && mic_muted.get() {
+							} else if i == 1 && notifs_dnd.get() {
 								theme.get().palette.danger
+							} else if i == 2 && pomodoro.get() {
+								theme.get().palette.accent
+							} else if i == 3 && wifi_on.get() {
+								theme.get().palette.accent
+							} else if i == 5 && blue_light.get() {
+								theme.get().palette.accent
 							} else {
 								theme.get().palette.text
 							})
@@ -1000,22 +1081,40 @@ pub fn home_tab(
 				.style(move || {
 					let bg = if i == 0 && caffeine.get() {
 						theme.get().palette.surface_alt
-					} else if i == 1 && mic_muted.get() {
+					} else if i == 1 && notifs_dnd.get() {
 						Color::rgba(theme.get().palette.danger.r, theme.get().palette.danger.g, theme.get().palette.danger.b, 0x3B)
+					} else if i == 2 && pomodoro.get() {
+						theme.get().palette.surface_alt
+					} else if i == 3 && wifi_on.get() {
+						theme.get().palette.surface_alt
+					} else if i == 5 && blue_light.get() {
+						theme.get().palette.surface_alt
 					} else {
 						theme.get().palette.surface_alt
 					};
 					let border = if i == 0 && caffeine.get() {
 						theme.get().palette.accent
-					} else if i == 1 && mic_muted.get() {
+					} else if i == 1 && notifs_dnd.get() {
 						theme.get().palette.danger
+					} else if i == 2 && pomodoro.get() {
+						theme.get().palette.accent
+					} else if i == 3 && wifi_on.get() {
+						theme.get().palette.accent
+					} else if i == 5 && blue_light.get() {
+						theme.get().palette.accent
 					} else {
 						theme.get().palette.border
 					};
 					let color = if i == 0 && caffeine.get() {
 						theme.get().palette.accent
-					} else if i == 1 && mic_muted.get() {
+					} else if i == 1 && notifs_dnd.get() {
 						theme.get().palette.danger
+					} else if i == 2 && pomodoro.get() {
+						theme.get().palette.accent
+					} else if i == 3 && wifi_on.get() {
+						theme.get().palette.accent
+					} else if i == 5 && blue_light.get() {
+						theme.get().palette.accent
 					} else {
 						theme.get().palette.text
 					};
@@ -1030,23 +1129,45 @@ pub fn home_tab(
 				.cursor(CursorShape::Pointer)
 				.on_click(move |_| match i {
 					0 => caffeine.update(|v| *v = !*v),
-					1 => {}
+					1 => notifs_dnd.update(|v| *v = !*v),
+					2 => {
+						let now = pomodoro.get();
+						if now {
+							pomodoro.set(false);
+							pomodoro_left.set(25u32 * 60);
+						} else {
+							pomodoro.set(true);
+						}
+					}
 					3 => {
-					let downloads = format!(
-						"{}/Downloads",
-						std::env::var("HOME").unwrap_or_else(|_| ".".to_string())
-					);
-					let filename = format!(
-						"Screenshot-{}.png",
-						std::time::SystemTime::now()
-							.duration_since(std::time::UNIX_EPOCH)
-							.map(|d| d.as_secs())
-							.unwrap_or(0)
-					);
-					let out = format!("{downloads}/{filename}");
-					let cmd = screenshot_capture_command(&filename, "~/Downloads", &out);
-					run("sh", &["-c", &cmd]);
-				}
+						// Toggle Wi-Fi via the system; the 3s poll refreshes the
+						// button to reflect the live state.
+						let cmd = if wifi_on.get() {
+							"nmcli radio wifi off"
+						} else {
+							"nmcli radio wifi on"
+						};
+						if std::process::Command::new("sh")
+							.args(["-c", cmd])
+							.status()
+							.is_ok()
+						{
+							wifi_on.set(!wifi_on.get());
+						} else {
+							// nmcli not available; fall back to rfkill.
+							let _ = std::process::Command::new("rfkill")
+								.args(["unblock", "wifi"])
+								.status();
+							wifi_on.set(true);
+						}
+					}
+					4 => {
+						// Toggle Bluetooth via the system.
+						let _ = std::process::Command::new("bluetoothctl")
+							.args(["power", "toggle"])
+							.status();
+					}
+					5 => blue_light.update(|v| *v = !*v),
 					_ => {}
 				})
 			},

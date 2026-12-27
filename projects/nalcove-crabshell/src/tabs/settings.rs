@@ -13,20 +13,21 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crabshell::ShellExt;
-use crabshell_reactive::Signal;
+use crabshell_reactive::{Memo, Signal};
 use crabshell_ui::prelude::*;
 use crabshell_ui::{ScrollView, TextInput};
+use crate::globals::AppearanceSignals;
 use crate::ui::{m3_card, m3_card_compact, m3_row_title, m3_slider, m3_subtitle, m3_switch, m3_title};
 use serde::{Deserialize, Serialize};
 
 use crate::theme::{
-  atomic_write, build_theme, wallpaper_palette, Theme,
-  Tone, Polarity, WallpaperMode, DEFAULT_THEME, palette_by_id, palettes,
-safe_palette,
-  // Geometry used by the card layout.
-  CARD_PADDING, EXPANDED_H, EXPANDED_W, PANE_GAP, RADIUS_LG, RADIUS_MD,
-  RADIUS_SM, TAB_CONTENT_H, TAB_CONTENT_W, TAB_MARGIN_BOTTOM, TAB_MARGIN_TOP,
-  TAB_MARGIN_X, type_body_small, type_title_medium, icon,
+    atomic_write, build_theme, wallpaper_palette, Theme,
+    Tone, Polarity, WallpaperMode, DEFAULT_THEME, palette_by_id, palettes,
+    safe_palette,
+    // Geometry used by the card layout.
+    CARD_PADDING, EXPANDED_H, EXPANDED_W, PANE_GAP, RADIUS_MD,
+    RADIUS_SM, TAB_CONTENT_H, TAB_CONTENT_W, TAB_MARGIN_BOTTOM, TAB_MARGIN_TOP,
+    TAB_MARGIN_X, type_body_small, type_title_medium, icon,
 };
 
 pub const CONFIG_VERSION: u32 = 2;
@@ -960,22 +961,6 @@ struct GeneralSignals {
   notch_outputs: Signal<HashMap<String, bool>>,
 }
 
-impl AppearanceSignals {
-  fn to_config(&self) -> AppearanceSettings {
-    AppearanceSettings {
-      theme: self.theme.get(),
-      wallpaper_path: self.wallpaper_path.get(),
-      wallpaper_mode: self.wallpaper_mode.get(),
-      tone: self.tone.get(),
-      polarity: self.polarity.get(),
-      accent: self.accent.get(),
-      blur: self.blur.get(),
-      high_contrast: self.high_contrast.get(),
-      reduce_motion: self.reduce_motion.get(),
-    }
-  }
-}
-
 impl GeneralSignals {
   fn to_config(&self) -> GeneralSettings {
     GeneralSettings {
@@ -1001,20 +986,6 @@ impl GeneralSignals {
       notch_outputs: self.notch_outputs.get(),
     }
   }
-}
-
-#[derive(Clone)]
-struct AppearanceSignals {
-  theme: Signal<String>,
-  wallpaper_path: Signal<String>,
-  wallpaper_mode: Signal<WallpaperMode>,
-  tone: Signal<Tone>,
-  polarity: Signal<Polarity>,
-  accent: Signal<Option<String>>,
-  blur: Signal<f32>,
-  high_contrast: Signal<bool>,
-  reduce_motion: Signal<bool>,
-  use_wallpaper: Signal<bool>,
 }
 
 
@@ -1090,14 +1061,17 @@ struct Draft {
   modules: ModuleSignals,
   keybinds: KeybindSignals,
   about: AboutSignals,
-  theme_signal: Signal<Theme>,
+  #[allow(dead_code)]
+  current_theme: Memo<Theme>,
+  /// Per-dropdown open state, keyed by setting key. Created once and reused
+  /// across re-renders so a dropdown's open state is a global component that
+  /// survives re-renders (search/filter/theme changes) rather than being reset.
+  open_dropdowns: HashMap<String, Signal<bool>>,
   path: PathBuf,
 }
 
 impl Draft {
-  fn new(cx: &crabshell_ui::Cx, config: Config, theme_signal: Signal<Theme>) -> Self {
-    let (theme, _) = resolve_theme(&config.appearance);
-    theme_signal.set(theme);
+  fn new(cx: &crabshell_ui::Cx, config: Config, appearance: AppearanceSignals, current_theme: Memo<Theme>) -> Self {
     let general = GeneralSignals {
       auto_collapse: cx.signal(config.general.auto_collapse),
       do_not_disturb: cx.signal(config.general.do_not_disturb),
@@ -1119,18 +1093,6 @@ impl Draft {
       top_margin_px: cx.signal(config.general.top_margin_px),
       shell_style: cx.signal(config.general.shell_style),
       notch_outputs: cx.signal(config.general.notch_outputs.clone()),
-    };
-    let appearance = AppearanceSignals {
-      theme: cx.signal(config.appearance.theme.clone()),
-      wallpaper_path: cx.signal(config.appearance.wallpaper_path.clone()),
-      wallpaper_mode: cx.signal(config.appearance.wallpaper_mode),
-      tone: cx.signal(config.appearance.tone),
-      polarity: cx.signal(config.appearance.polarity),
-      accent: cx.signal(config.appearance.accent.clone()),
-      blur: cx.signal(config.appearance.blur),
-      high_contrast: cx.signal(config.appearance.high_contrast),
-      reduce_motion: cx.signal(config.appearance.reduce_motion),
-      use_wallpaper: cx.signal(config.appearance.wallpaper_mode == WallpaperMode::Extract),
     };
     let modules = ModuleSignals {
       hub: cx.signal(config.modules.hub),
@@ -1160,16 +1122,40 @@ impl Draft {
       modules,
       keybinds,
       about,
-      theme_signal,
+      current_theme,
+      open_dropdowns: HashMap::new(),
       path: config_path(),
     }
+  }
+
+  /// Get-or-create the open-state signal for a dropdown keyed by `key`.
+  /// Created once in `Draft::new`'s lifetime and reused across re-renders, so
+  /// the dropdown is a global component whose open state persists when the
+  /// settings list re-renders (search/filter/theme changes).
+  fn open_signal(&mut self, cx: &Cx, key: &str) -> Signal<bool> {
+    if let Some(open) = self.open_dropdowns.get(key) {
+      return *open;
+    }
+    let open = cx.signal(false);
+    self.open_dropdowns.insert(key.to_owned(), open);
+    open
   }
 
   fn snapshot(&self) -> Config {
     Config {
       version: CONFIG_VERSION,
       general: self.general.to_config(),
-      appearance: self.appearance.to_config(),
+      appearance: AppearanceSettings {
+        theme: self.appearance.theme.get(),
+        wallpaper_path: self.appearance.wallpaper_path.get(),
+        wallpaper_mode: self.appearance.wallpaper_mode.get(),
+        tone: self.appearance.tone.get(),
+        polarity: self.appearance.polarity.get(),
+        accent: self.appearance.accent.get(),
+        blur: self.appearance.blur.get(),
+        high_contrast: self.appearance.high_contrast.get(),
+        reduce_motion: self.appearance.reduce_motion.get(),
+      },
       modules: self.modules.to_config(),
       keybinds: self.keybinds.to_config(),
       about: self.about.to_config(),
@@ -1205,6 +1191,7 @@ impl Draft {
       "close_on_app_launch" => self.general.close_on_app_launch,
       "hide_on_fullscreen" => self.general.hide_on_fullscreen,
       "exclusive_zone" => self.general.exclusive_zone,
+      "blue_light" => self.appearance.blue_light,
       "hover_peek" => self.keybinds.hover_peek,
       "wheel_scrolls" => self.keybinds.wheel_scrolls,
       "click_outside_collapse" => self.keybinds.click_outside_collapse,
@@ -1310,9 +1297,7 @@ impl Draft {
       key,
       "high_contrast" | "reduce_motion" | "use_wallpaper" | "clock_24h"
     ) {
-      let (mut theme, _) = resolve_theme(&cfg.appearance);
-      theme.reduced_motion = cfg.appearance.reduce_motion;
-      self.theme_signal.set(theme);
+      // current_theme memo derives reactively from signals; no manual set needed.
     }
     let _ = save_config_at(&cfg, &self.path);
   }
@@ -1321,9 +1306,6 @@ impl Draft {
     let mut cfg = self.snapshot();
     change(&mut cfg.appearance);
     self.sync_from_config(&cfg);
-    let (mut theme, _) = resolve_theme(&cfg.appearance);
-    theme.reduced_motion = cfg.appearance.reduce_motion;
-    self.theme_signal.set(theme);
     let _ = save_config_at(&cfg, &self.path);
   }
 
@@ -1332,6 +1314,7 @@ impl Draft {
       appearance.theme = theme.to_owned();
       appearance.wallpaper_mode = WallpaperMode::Preset;
     });
+    self.appearance.use_wallpaper.set(false);
   }
 
   fn set_accent(&self, accent: Option<String>) {
@@ -1339,7 +1322,9 @@ impl Draft {
   }
 
   fn set_wallpaper_path(&self, path: String) {
-    self.update_appearance(|appearance| appearance.wallpaper_path = path);
+    self.update_appearance(|appearance| appearance.wallpaper_path = path.clone());
+    crate::globals::persist_wallpaper_path(&path);
+    let _ = crate::tabs::wallpaper::apply_wallpaper(&path);
   }
 
   fn set_tone(&self, tone: Tone) {
@@ -1464,9 +1449,7 @@ impl Draft {
   fn reset_all(&self) {
     let cfg = Config::default();
     self.sync_from_config(&cfg);
-    let (mut theme, _) = resolve_theme(&cfg.appearance);
-    theme.reduced_motion = cfg.appearance.reduce_motion;
-    self.theme_signal.set(theme);
+    self.appearance.use_wallpaper.set(false);
     let _ = save_config_at(&cfg, &self.path);
   }
 }
@@ -1478,7 +1461,7 @@ impl Draft {
 fn category_pill(
   cat: Category,
   category: Signal<String>,
-  theme_signal: Signal<Theme>,
+  theme_signal: Memo<Theme>,
 ) -> Button {
   Button::new(
     Row::new()
@@ -1521,7 +1504,7 @@ fn category_pill(
 
 fn toggle_button(
   draft: &Draft,
-  theme_signal: Signal<Theme>,
+  theme_signal: Memo<Theme>,
   cx: &Cx,
   key: &'static str,
 ) -> Button {
@@ -1575,13 +1558,13 @@ fn option_label(
     .unwrap_or_else(|| value.to_owned())
 }
 
-fn popup_style(theme_signal: Signal<Theme>) -> Style {
-  let palette = theme_signal.get().palette;
+fn popup_style(theme_signal: Memo<Theme>) -> Style {
+  let t = theme_signal.get();
   Style::new()
-    .background(palette.surface)
-    .border(1.0, palette.border)
-    .radius(RADIUS_LG)
-    .padding(8, 8)
+    .background(t.surface_container_highest())
+    .border(0.0, Color::rgba(0, 0, 0, 0))
+    .radius(RADIUS_SM)
+    .padding(4, 4)
 }
 
 fn option_button(
@@ -1589,7 +1572,7 @@ fn option_button(
   selected: bool,
   on_select: impl Fn(&str) + 'static + Clone,
   value: &'static str,
-  theme_signal: Signal<Theme>,
+  theme_signal: Memo<Theme>,
 ) -> Button {
   Button::new(
     Row::new()
@@ -1597,9 +1580,9 @@ fn option_button(
       .align(Align::Center)
       .child(
         Text::new(label).style(move || {
-          let palette = theme_signal.get().palette;
+          let t = theme_signal.get();
           Style::new()
-            .color(if selected { palette.accent } else { palette.text })
+            .color(if selected { t.on_secondary_container() } else { t.palette.text })
             .font(type_body_small())
         }),
       )
@@ -1613,15 +1596,15 @@ fn option_button(
       ),
   )
   .style(move || {
-    let palette = theme_signal.get().palette;
+    let t = theme_signal.get();
     Style::new()
       .width(220.0)
       .height(30.0)
       .padding(0, 10)
       .radius(RADIUS_SM)
-      .background(if selected { palette.surface_alt } else { palette.surface })
-      .border(1.0, if selected { palette.accent } else { palette.border })
-      .color(if selected { palette.accent } else { palette.text })
+      .background(if selected { t.secondary_container() } else { Color::rgba(0, 0, 0, 0) })
+      .border(0.0, Color::rgba(0, 0, 0, 0))
+      .color(if selected { t.on_secondary_container() } else { t.palette.text })
   })
   .cursor(CursorShape::Pointer)
   .on_click(move |cx| {
@@ -1634,7 +1617,8 @@ fn select_button(
   current: impl Fn() -> String + Copy + 'static,
   options: &'static [(&'static str, &'static str)],
   on_select: impl Fn(&str) + 'static + Clone,
-  theme_signal: Signal<Theme>,
+  theme_signal: Memo<Theme>,
+  is_open: Signal<bool>,
 ) -> Button {
   let on_select = on_select;
   Button::new(
@@ -1654,7 +1638,7 @@ fn select_button(
         Text::new("\u{25bc}").style(move || {
           let palette = theme_signal.get().palette;
           Style::new()
-            .color(palette.text_muted)
+            .color(if is_open.get() { palette.accent } else { palette.text_muted })
             .font(type_body_small())
         }),
       ),
@@ -1662,7 +1646,7 @@ fn select_button(
   .style(move || {
     let palette = theme_signal.get().palette;
     Style::new()
-      .width(220.0)
+      .width(240.0)
       .height(32.0)
       .padding(0, 10)
       .radius(RADIUS_SM)
@@ -1674,24 +1658,58 @@ fn select_button(
   .on_click(move |cx| {
     let current = current;
     let on_select = on_select.clone();
-    cx.open_popup(move |_cx| {
-      let mut list = Column::new().gap(2);
-      for &(label, value) in options {
-        let selected = current() == value;
-        list = list.child(option_button(
-          label,
-          selected,
-          on_select.clone(),
-          value,
-          theme_signal,
-        ));
-      }
-      PopupWindow::new().style(move || popup_style(theme_signal)).child(list)
-    });
+    let is_open = is_open;
+    if is_open.get() {
+      is_open.set(false);
+      cx.close_popup();
+    } else {
+      is_open.set(true);
+      let on_select = on_select.clone();
+      let current_label = current;
+      let is_open_for_close = is_open;
+      cx.open_popup(move |popup_cx| {
+        let mut list = Column::new().gap(0);
+        let n = options.len();
+        for (i, &(label, value)) in options.iter().enumerate() {
+          let selected = current_label() == value;
+          list = list.child(option_button(
+            label,
+            selected,
+            on_select.clone(),
+            value,
+            theme_signal,
+          ));
+          if i + 1 < n {
+            list = list.child(
+              Column::new()
+                .style(move || {
+                  let palette = theme_signal.get().palette;
+                  Style::new()
+                    .width(220.0)
+                    .height(1.0)
+                    .background(palette.border)
+                }),
+            );
+          }
+        }
+        let popup_cx_effect = popup_cx.clone();
+        popup_cx.effect(move || {
+          if !is_open_for_close.get() {
+            popup_cx_effect.close_popup();
+          }
+        });
+        PopupWindow::new()
+          .style(move || popup_style(theme_signal))
+          .on_close(move || {
+            is_open_for_close.set(false);
+          })
+          .child(list)
+      });
+    }
   })
 }
 
-fn swatch(hex: &'static str, size: f32, theme_signal: Signal<Theme>) -> Column {
+fn swatch(hex: &'static str, size: f32, theme_signal: Memo<Theme>) -> Column {
   Column::new().style(move || {
     let palette = theme_signal.get().palette;
     Style::new()
@@ -1703,7 +1721,7 @@ fn swatch(hex: &'static str, size: f32, theme_signal: Signal<Theme>) -> Column {
   })
 }
 
-fn theme_popup(draft: &Draft, theme_signal: Signal<Theme>) -> PopupWindow {
+fn theme_popup(draft: &Draft, theme_signal: Memo<Theme>) -> PopupWindow {
   let current = draft.appearance.theme.get();
   let mut list = Column::new()
     .gap(2)
@@ -1716,7 +1734,8 @@ fn theme_popup(draft: &Draft, theme_signal: Signal<Theme>) -> PopupWindow {
             .font(type_body_small())
         }),
     );
-  for spec in palettes() {
+  let specs: Vec<_> = palettes().into_iter().collect();
+  for (idx, spec) in specs.iter().enumerate() {
     let selected = current == spec.id;
     let id = spec.id;
     let name = spec.name;
@@ -1760,18 +1779,31 @@ fn theme_popup(draft: &Draft, theme_signal: Signal<Theme>) -> PopupWindow {
         cx.close_popup();
       }),
     );
+    if idx + 1 < specs.len() {
+      list = list.child(
+        Column::new()
+          .style(move || {
+            let palette = theme_signal.get().palette;
+            Style::new()
+              .width(260.0)
+              .height(1.0)
+              .background(palette.border)
+          }),
+      );
+    }
   }
   PopupWindow::new()
     .style(move || popup_style(theme_signal))
     .child(list)
 }
 
-fn accent_popup(draft: &Draft, theme_signal: Signal<Theme>) -> PopupWindow {
+fn accent_popup(draft: &Draft, theme_signal: Memo<Theme>) -> PopupWindow {
   let current = draft.appearance.accent.get();
   let mut grid = Column::new().gap(6);
-  for chunk in ACCENT_CHOICES.chunks(6) {
+  let chunks: Vec<&[&'static str]> = ACCENT_CHOICES.chunks(6).collect();
+  for (idx, chunk) in chunks.iter().enumerate() {
     let mut row = Row::new().gap(6).align(Align::Center);
-    for hex in chunk {
+    for hex in *chunk {
       let hex = *hex;
       let selected = current.as_deref() == Some(hex);
       let draft = draft.clone();
@@ -1809,6 +1841,18 @@ fn accent_popup(draft: &Draft, theme_signal: Signal<Theme>) -> PopupWindow {
       );
     }
     grid = grid.child(row);
+    if idx + 1 < chunks.len() {
+      grid = grid.child(
+        Column::new()
+          .style(move || {
+            let palette = theme_signal.get().palette;
+            Style::new()
+              .width(160.0)
+              .height(1.0)
+              .background(palette.border)
+          }),
+      );
+    }
   }
   let default_selected = current.is_none();
   let draft = draft.clone();
@@ -1860,8 +1904,10 @@ fn accent_popup(draft: &Draft, theme_signal: Signal<Theme>) -> PopupWindow {
     .child(Column::new().gap(6).child(grid))
 }
 
-fn theme_control(draft: &Draft, theme_signal: Signal<Theme>) -> Button {
+fn theme_control(draft: &Draft, theme_signal: Memo<Theme>) -> Button {
   let draft = draft.clone();
+  let draft_enabled = draft.clone();
+  let locked = draft.appearance.use_wallpaper.get();
   Button::new(
     Row::new()
       .gap(6)
@@ -1900,8 +1946,10 @@ fn theme_control(draft: &Draft, theme_signal: Signal<Theme>) -> Button {
       .background(palette.surface_alt)
       .border(1.0, palette.border)
       .color(palette.text)
+      .opacity(if locked { 0.50 } else { 1.0 })
   })
-  .cursor(CursorShape::Pointer)
+  .cursor(if locked { CursorShape::Default } else { CursorShape::Pointer })
+  .enabled(move || !draft_enabled.appearance.use_wallpaper.get())
   .on_click(move |cx| {
     let draft = draft.clone();
     crate::notch::set_popups(true);
@@ -1909,8 +1957,11 @@ fn theme_control(draft: &Draft, theme_signal: Signal<Theme>) -> Button {
   })
 }
 
-fn accent_control(draft: &Draft, theme_signal: Signal<Theme>) -> Button {
+fn accent_control(draft: &Draft, theme_signal: Memo<Theme>) -> Button {
   let draft = draft.clone();
+  let _draft_style = draft.clone();
+  let draft_enabled = draft.clone();
+  let locked = draft.appearance.use_wallpaper.get();
   Button::new(
     Row::new()
       .gap(6)
@@ -1953,8 +2004,10 @@ fn accent_control(draft: &Draft, theme_signal: Signal<Theme>) -> Button {
       .background(palette.surface_alt)
       .border(1.0, palette.border)
       .color(palette.text)
+      .opacity(if locked { 0.50 } else { 1.0 })
   })
-  .cursor(CursorShape::Pointer)
+  .cursor(if locked { CursorShape::Default } else { CursorShape::Pointer })
+  .enabled(move || !draft_enabled.appearance.use_wallpaper.get())
   .on_click(move |cx| {
     let draft = draft.clone();
     crate::notch::set_popups(true);
@@ -1968,7 +2021,7 @@ fn stepper_control(
   min: u32,
   max: u32,
   set: impl Fn(u32) + 'static + Clone,
-  theme_signal: Signal<Theme>,
+  theme_signal: Memo<Theme>,
 ) -> Row {
   let minus = {
     let set = set.clone();
@@ -2035,7 +2088,7 @@ fn row_shell(
   control: Box<dyn Widget>,
   row_w: f32,
   height: f32,
-  theme_signal: Signal<Theme>,
+  theme_signal: Memo<Theme>,
 ) -> Row {
   Row::new()
     .gap(10)
@@ -2067,7 +2120,7 @@ fn row_shell(
     .child(control)
 }
 
-fn visible_tabs_control(draft: &Draft, theme_signal: Signal<Theme>) -> Column {
+fn visible_tabs_control(draft: &Draft, theme_signal: Memo<Theme>) -> Column {
   let mut columns = Column::new().gap(6);
   for chunk in HUB_TABS.chunks(4) {
     let mut row = Row::new().gap(6).align(Align::Center);
@@ -2109,7 +2162,7 @@ fn visible_tabs_control(draft: &Draft, theme_signal: Signal<Theme>) -> Column {
 fn notch_outputs_control(
   draft: Draft,
   cx: &Cx,
-  theme_signal: Signal<Theme>,
+  theme_signal: Memo<Theme>,
   row_w: f32,
 ) -> Column {
   let outputs = cx.outputs();
@@ -2225,7 +2278,7 @@ fn notch_outputs_control(
     )
 }
 
-fn wallpaper_path_control(draft: &Draft, theme_signal: Signal<Theme>) -> Row {
+fn wallpaper_path_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
   let path = draft.appearance.wallpaper_path;
   let apply = draft.clone();
   Row::new()
@@ -2266,7 +2319,7 @@ fn wallpaper_path_control(draft: &Draft, theme_signal: Signal<Theme>) -> Row {
     )
 }
 
-fn blur_control(draft: &Draft, theme_signal: Signal<Theme>) -> Row {
+fn blur_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
   let draft = draft.clone();
   let persist = draft.clone();
   Row::new()
@@ -2297,7 +2350,7 @@ fn blur_control(draft: &Draft, theme_signal: Signal<Theme>) -> Row {
 fn reset_confirm(
   draft: &Draft,
   status: Signal<String>,
-  theme_signal: Signal<Theme>,
+  theme_signal: Memo<Theme>,
 ) -> PopupWindow {
   let draft = draft.clone();
   PopupWindow::new()
@@ -2363,7 +2416,7 @@ fn reset_confirm(
 fn about_actions_control(
   draft: &Draft,
   status: Signal<String>,
-  theme_signal: Signal<Theme>,
+  theme_signal: Memo<Theme>,
 ) -> Column {
   let draft = draft.clone();
   let restart_draft = draft.clone();
@@ -2525,6 +2578,7 @@ fn category_rows(cat: &'static Category) -> Vec<RowItem> {
       rows.push(RowItem::Custom("appearance.tone"));
       rows.push(RowItem::Custom("appearance.polarity"));
       rows.push(RowItem::Custom("appearance.blur"));
+      rows.push(RowItem::Custom("appearance.blue_light"));
     }
     "modules" => rows.push(RowItem::Custom("modules.visible_tabs")),
     "displays" => rows.push(RowItem::Custom("displays.notch_outputs")),
@@ -2540,7 +2594,7 @@ fn category_rows(cat: &'static Category) -> Vec<RowItem> {
   rows
 }
 
-fn delay_pills_control(draft: &Draft, theme_signal: Signal<Theme>) -> Row {
+fn delay_pills_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
   let options: [(u64, &str); 4] = [
     (0, "Instant 0ms"),
     (250, "Fast 250ms"),
@@ -2574,7 +2628,7 @@ fn delay_pills_control(draft: &Draft, theme_signal: Signal<Theme>) -> Row {
   row
 }
 
-fn layer_pills_control(draft: &Draft, theme_signal: Signal<Theme>) -> Row {
+fn layer_pills_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
   let options: [(WindowLayer, &str); 3] = [
     (WindowLayer::Overlay, "Always on Top"),
     (WindowLayer::Top, "Normal"),
@@ -2604,7 +2658,7 @@ fn layer_pills_control(draft: &Draft, theme_signal: Signal<Theme>) -> Row {
   row
 }
 
-fn margin_pills_control(draft: &Draft, theme_signal: Signal<Theme>) -> Row {
+fn margin_pills_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
   let options: [i32; 4] = [0, 4, 8, 12];
   let mut row = Row::new().gap(6).align(Align::Center);
   for margin in options {
@@ -2636,9 +2690,9 @@ fn custom_row(
   key: &str,
   row_w: f32,
   cx: &Cx,
-  theme_signal: Signal<Theme>,
+  theme_signal: Memo<Theme>,
 ) -> Row {
-  let draft = draft.clone();
+  let mut draft = draft.clone();
   match key {
     "general.delay" => row_shell(
       "Auto-collapse delay",
@@ -2673,11 +2727,13 @@ fn custom_row(
       Box::new({
         let current_draft = draft.clone();
         let set_draft = draft.clone();
+        let open = draft.open_signal(cx, "general.default_peek_tab");
         select_button(
           move || current_draft.general.default_peek_tab.get(),
           DEFAULT_PEEK_OPTIONS,
           move |tab| set_draft.set_default_peek_tab(tab.to_owned()),
           theme_signal,
+          open,
         )
       }),
       row_w,
@@ -2711,24 +2767,28 @@ fn custom_row(
     "appearance.tone" => row_shell(
       "Tone",
       "Force dark or light, or follow the wallpaper.",
-      Box::new(select_button(
-        move || match draft.appearance.tone.get() {
-          Tone::Auto => "auto",
-          Tone::Dark => "dark",
-          Tone::Light => "light",
-        }
-        .to_owned(),
-        TONE_OPTIONS,
-        move |value| {
-          let tone = match value {
-            "dark" => Tone::Dark,
-            "light" => Tone::Light,
-            _ => Tone::Auto,
-          };
-          draft.set_tone(tone);
-        },
-        theme_signal,
-      )),
+      Box::new({
+        let open = draft.open_signal(cx, "appearance.tone");
+        select_button(
+          move || match draft.appearance.tone.get() {
+            Tone::Auto => "auto",
+            Tone::Dark => "dark",
+            Tone::Light => "light",
+          }
+          .to_owned(),
+          TONE_OPTIONS,
+          move |value| {
+            let tone = match value {
+              "dark" => Tone::Dark,
+              "light" => Tone::Light,
+              _ => Tone::Auto,
+            };
+            draft.set_tone(tone);
+          },
+          theme_signal,
+          open,
+        )
+      }),
       row_w,
       48.0,
       theme_signal,
@@ -2736,23 +2796,27 @@ fn custom_row(
     "appearance.polarity" => row_shell(
       "Polarity",
       "Invert extracted surfaces while keeping the accent.",
-      Box::new(select_button(
-        move || match draft.appearance.polarity.get() {
-          Polarity::Normal => "normal",
-          Polarity::Inverted => "inverted",
-        }
-        .to_owned(),
-        POLARITY_OPTIONS,
-        move |value| {
-          let polarity = if value == "inverted" {
-            Polarity::Inverted
-          } else {
-            Polarity::Normal
-          };
-          draft.set_polarity(polarity);
-        },
-        theme_signal,
-      )),
+      Box::new({
+        let open = draft.open_signal(cx, "appearance.polarity");
+        select_button(
+          move || match draft.appearance.polarity.get() {
+            Polarity::Normal => "normal",
+            Polarity::Inverted => "inverted",
+          }
+          .to_owned(),
+          POLARITY_OPTIONS,
+          move |value| {
+            let polarity = if value == "inverted" {
+              Polarity::Inverted
+            } else {
+              Polarity::Normal
+            };
+            draft.set_polarity(polarity);
+          },
+          theme_signal,
+          open,
+        )
+      }),
       row_w,
       48.0,
       theme_signal,
@@ -2763,6 +2827,20 @@ fn custom_row(
       Box::new(blur_control(&draft, theme_signal)),
       row_w,
       72.0,
+      theme_signal,
+    ),
+    "appearance.blue_light" => row_shell(
+      "Blue light filter",
+      "Warms the notch colors at night to reduce blue light.",
+      Box::new({
+        let blue_light = draft.appearance.blue_light;
+        let draft = draft.clone();
+        m3_switch(cx, theme_signal, blue_light, move |on| {
+          draft.appearance.blue_light.set(on);
+        })
+      }),
+      row_w,
+      48.0,
       theme_signal,
     ),
     "modules.visible_tabs" => row_shell(
@@ -2799,12 +2877,16 @@ fn custom_row(
     "keybinds.hover_trigger" => row_shell(
       "Hover trigger",
       "What opens the hover peek.",
-      Box::new(select_button(
-        move || draft.keybinds.hover_trigger.get(),
-        HOVER_TRIGGER_OPTIONS,
-        move |value| draft.set_hover_trigger(value.to_owned()),
-        theme_signal,
-      )),
+      Box::new({
+        let open = draft.open_signal(cx, "keybinds.hover_trigger");
+        select_button(
+          move || draft.keybinds.hover_trigger.get(),
+          HOVER_TRIGGER_OPTIONS,
+          move |value| draft.set_hover_trigger(value.to_owned()),
+          theme_signal,
+          open,
+        )
+      }),
       row_w,
       48.0,
       theme_signal,
@@ -2831,12 +2913,16 @@ fn custom_row(
     "keybinds.click_outside" => row_shell(
       "Click outside",
       "What happens when the hub is clicked outside.",
-      Box::new(select_button(
-        move || draft.keybinds.click_outside.get(),
-        CLICK_OUTSIDE_OPTIONS,
-        move |value| draft.set_click_outside(value.to_owned()),
-        theme_signal,
-      )),
+      Box::new({
+        let open = draft.open_signal(cx, "keybinds.click_outside");
+        select_button(
+          move || draft.keybinds.click_outside.get(),
+          CLICK_OUTSIDE_OPTIONS,
+          move |value| draft.set_click_outside(value.to_owned()),
+          theme_signal,
+          open,
+        )
+      }),
       row_w,
       48.0,
       theme_signal,
@@ -2844,12 +2930,16 @@ fn custom_row(
     "keybinds.wheel_scroll" => row_shell(
       "Wheel scroll",
       "How mouse wheel events are routed.",
-      Box::new(select_button(
-        move || draft.keybinds.wheel_scroll.get(),
-        WHEEL_OPTIONS,
-        move |value| draft.set_wheel_scroll(value.to_owned()),
-        theme_signal,
-      )),
+      Box::new({
+        let open = draft.open_signal(cx, "keybinds.wheel_scroll");
+        select_button(
+          move || draft.keybinds.wheel_scroll.get(),
+          WHEEL_OPTIONS,
+          move |value| draft.set_wheel_scroll(value.to_owned()),
+          theme_signal,
+          open,
+        )
+      }),
       row_w,
       48.0,
       theme_signal,
@@ -2907,6 +2997,7 @@ fn custom_row(
       "Notch popup or a full-width top bar.",
       Box::new({
         let current_draft = draft.clone();
+        let open = draft.open_signal(cx, "general.shell_style");
         select_button(
           move || match current_draft.general.shell_style.get() {
             ShellStyle::Bar => "bar",
@@ -2919,6 +3010,7 @@ fn custom_row(
             current_draft.general.shell_style.set(style);
           },
           theme_signal,
+          open,
         )
       }),
       row_w,
@@ -2967,7 +3059,7 @@ fn render_row(
   row_w: f32,
   item: &RowItem,
   cx: &Cx,
-  theme_signal: Signal<Theme>,
+  theme_signal: Memo<Theme>,
 ) -> Box<dyn Widget> {
   match item {
     RowItem::Setting(setting) => Box::new(setting_row_in(draft, None, setting, row_w, cx, theme_signal)),
@@ -2982,7 +3074,7 @@ fn setting_row_in(
   setting: &Setting,
   row_w: f32,
   cx: &Cx,
-  theme_signal: Signal<Theme>,
+  theme_signal: Memo<Theme>,
 ) -> Row {
   let toggle = toggle_button(draft, theme_signal, cx, setting.key);
 
@@ -3039,8 +3131,8 @@ fn setting_row_in(
 // Tab
 // ---------------------------------------------------------------------------
 
-pub fn settings_tab(cx: &crabshell_ui::Cx, theme_signal: Signal<Theme>) -> Column {
-  let draft = Draft::new(cx, load_config(), theme_signal);
+pub fn settings_tab(cx: &crabshell_ui::Cx, globals: crate::globals::AppearanceGlobals) -> Column {
+  let draft = Draft::new(cx, load_config(), globals.signals.clone(), globals.current_theme);
   let status = cx.signal(String::from("Ready"));
   let save_draft = draft.clone();
   cx.effect(move || {
@@ -3054,6 +3146,7 @@ pub fn settings_tab(cx: &crabshell_ui::Cx, theme_signal: Signal<Theme>) -> Colum
   let category = cx.signal(String::from("general"));
   let right_w = TAB_CONTENT_W - 210.0 - PANE_GAP;
   let inner_w = right_w - CARD_PADDING * 2.0;
+  let theme_signal = globals.current_theme;
 
   let left = m3_card_compact(theme_signal)
     .style(Style::new().width(210.0).height(TAB_CONTENT_H))

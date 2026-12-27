@@ -42,7 +42,7 @@ fn time_ago(ts: u64) -> String {
     }
 }
 
-pub fn notifs_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
+pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
     let notifications = cx.notifications();
     let list = notifications.list();
     let dnd = cx.signal(load_config().general.do_not_disturb);
@@ -394,9 +394,9 @@ pub fn notifs_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
             })
             .style(
                 Style::new()
-                    .width(320.0)
                     .color(theme.get().palette.text_muted)
-                    .font(type_body_small()),
+                    .font(type_body_small())
+                    .text_align(TextAlign::Center),
             ),
         )
         .visible(move || grouped.get().is_empty());

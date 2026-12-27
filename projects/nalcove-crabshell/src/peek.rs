@@ -65,7 +65,7 @@ pub fn peek(
 	cx: &Cx,
 	pinned: Signal<bool>,
 	expand: impl Fn(&Cx) + 'static + Clone,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Stack {
 	let clock = cx.clock(Precision::Minute);
 	let peek_mode = cx.signal("Nook".to_string());
@@ -275,7 +275,7 @@ pub fn peek(
 /// One Nook / Tray mode chip.
 fn mode_pill(
 	_cx: &Cx,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 	label: &'static str,
 	icon: Icon,
 	mode: Signal<String>,
@@ -334,7 +334,7 @@ fn text_style(theme: &Theme, active: bool) -> Style {
 /// Highlights when pinned. Strictly a notch-pin — no Wayland session lock.
 fn pin_button(
 	_cx: &Cx,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 	pinned: Signal<bool>,
 	toggle_pin: impl Fn() + 'static,
 ) -> Button {
@@ -373,7 +373,7 @@ fn pin_button(
 /// Expand button: opens the full notch (state 2).
 fn expand_button(
 	_cx: &Cx,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 	expand: impl Fn(&Cx) + 'static,
 ) -> Button {
 	Button::new(
@@ -403,7 +403,7 @@ fn expand_button(
 /// stops at the control and never reaches the background click-to-expand
 /// catcher behind it.
 fn transport_button(
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 	icon: Icon,
 	on_click: impl Fn(&Cx) + 'static + Clone,
 ) -> Button {
@@ -426,7 +426,7 @@ fn transport_button(
 /// title can never collide with the calendar column to its right.
 fn media_column(
 	_cx: &Cx,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 	has_media: Memo<bool>,
 	playing: Memo<bool>,
 	title: Memo<String>,
@@ -467,7 +467,7 @@ fn media_column(
 				)
 				.child_when(
 					move || art_path.get().is_none(),
-					move |_cx| m3_icon_fn(|| Icon::Star, move || false, move || theme.get().palette.accent, 24.0),
+					move |_cx| m3_icon_fn(|| Icon::Media, move || false, move || theme.get().palette.accent, 24.0),
 				),
 		)
 		.child(
@@ -564,7 +564,7 @@ fn media_column(
 /// never the real file on disk. Dropping files stages their path references.
 fn tray_column(
 	cx: &Cx,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 	tray_refresh: Signal<u32>,
 	active_path: Signal<Option<String>>,
 	tray_index: Signal<usize>,
@@ -903,7 +903,7 @@ fn tray_column(
 /// today's reminders listed beneath Dec.
 fn calendar_column(
 	reminders: Memo<Vec<(String, String, String)>>,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Column {
 	let week = week_days();
 
@@ -1064,7 +1064,7 @@ fn week_days() -> Vec<(String, String, i32)> {
 /// 5-day horizontal week strip: a tapered depth carousel around today.
 /// Today is a filled accent badge, adjacent days are smaller and dimmer,
 /// and the outer two days fade into shadow previews.
-fn week_strip(week: Vec<(String, String, i32)>, theme: Signal<Theme>) -> Row {
+fn week_strip(week: Vec<(String, String, i32)>, theme: Memo<Theme>) -> Row {
 	let mut row = Row::new()
 		.gap(4)
 		.align(Align::Center)

@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use crabshell::prelude::*;
+use crate::icons::Icon;
 use crate::theme::*;
 
 /// The album-art thumbnail is a square; one size for the frame and the image
@@ -14,7 +15,7 @@ const THUMB: f32 = 32.0;
 /// date/time view.
 const IDLE_MS: u64 = 5_000;
 
-pub fn pill(cx: &Cx, theme: Signal<Theme>) -> Stack {
+pub fn pill(cx: &Cx, theme: Memo<Theme>) -> Stack {
 	let mpris = cx.mpris();
 	let players = mpris.players();
 	let active_player = cx.memo(move || {
@@ -123,16 +124,16 @@ pub fn pill(cx: &Cx, theme: Signal<Theme>) -> Stack {
 							.align(Align::Center)
 							.justify(Justify::Center)
 							.style(Style::new().width(THUMB).height(THUMB))
-							.child(
-								Text::glyph("star")
-									.style(move || {
-										let t = theme.get();
-										Style::new()
-											.font(icon(18.0))
-											.line_height(0.85)
-											.color(t.palette.accent)
-									}),
-							)
+								.child(
+									Text::new(Icon::Media.as_str())
+										.style(move || {
+											let t = theme.get();
+											Style::new()
+												.font(icon(18.0))
+												.line_height(0.85)
+												.color(t.palette.accent)
+										}),
+								)
 					},
 				),
 		)

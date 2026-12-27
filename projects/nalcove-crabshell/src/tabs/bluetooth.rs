@@ -55,7 +55,7 @@ fn device_action(dev: &BluetoothDevice) -> &'static str {
 	}
 }
 
-fn device_action_style(dev: &BluetoothDevice, theme: Signal<Theme>) -> Style {
+fn device_action_style(dev: &BluetoothDevice, theme: Memo<Theme>) -> Style {
 	if dev.connected {
 		Style::new()
 			.height(26.0)
@@ -73,7 +73,7 @@ fn device_action_style(dev: &BluetoothDevice, theme: Signal<Theme>) -> Style {
 	}
 }
 
-fn device_row(dev: Memo<BluetoothDevice>, bluetooth: Bluetooth, theme: Signal<Theme>) -> Row {
+fn device_row(dev: Memo<BluetoothDevice>, bluetooth: Bluetooth, theme: Memo<Theme>) -> Row {
 	let name = dev.get().name.clone();
 	let dev_icon = device_icon(&name);
 
@@ -159,7 +159,7 @@ fn device_card(
 	title: &'static str,
 	empty: &'static str,
 	bluetooth: Bluetooth,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Column {
 	let bluetooth_rows = bluetooth.clone();
 	m3_card(theme)
@@ -205,7 +205,7 @@ fn device_card(
 		)
 }
 
-pub fn bluetooth_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
+pub fn bluetooth_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
 	let bluetooth = cx.bluetooth();
 	let adapters = bluetooth.adapters();
 	let adapter_path = cx.memo(move || {

@@ -41,7 +41,7 @@ fn app_icon_for(app_name: &str, _icon_name: &str) -> Icon {
 }
 
 /// Render an application icon inside a tonal M3 squircle container.
-fn app_icon_column(icon: Icon, theme: Signal<Theme>, size: f32) -> Column {
+fn app_icon_column(icon: Icon, theme: Memo<Theme>, size: f32) -> Column {
 	let t_bg = theme;
 	let t_fg = theme;
 	Column::new()
@@ -118,7 +118,7 @@ fn mute_btn(
 	})
 }
 
-pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
+pub fn audio_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
 	let audio = cx.audio();
 	let sinks = audio.sinks();
 	let sources = audio.sources();
@@ -225,6 +225,13 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 	});
 
 	let audio_for_out_slider = audio.clone();
+	let master_slider_w = (TAB_CONTENT_W
+		- 210.0   // sink_dropdown
+		- 190.0   // source_dropdown
+		- 28.0 * 2.0  // two icon buttons
+		- PANE_GAP * 4.0  // gaps between 5 row children
+		- 24.0 - 8.0 - 8.0 - 30.0  // mute + 2 gaps + pct label per row
+	).max(140.0);
 	let master_out = {
 		Row::new()
 			.gap(8)
@@ -241,7 +248,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				muted_track(&theme.get().palette),
 				24.0,
 			))
-			.child(m3_slider(theme, out_vol, 0.0, 100.0, 360.0, move |v| {
+			.child(m3_slider(theme, out_vol, 0.0, 100.0, master_slider_w, move |v| {
 				let audio = audio_for_out_slider.clone();
 				if let Some(sink) = out_name.with(|s| s.clone()) {
 					audio.set_sink_volume(&sink.name, v as u32);
@@ -272,7 +279,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				muted_track(&theme.get().palette),
 				24.0,
 			))
-			.child(m3_slider_colored(theme, in_vol, 0.0, 100.0, 360.0, move || theme.get().palette.success, move |v| {
+			.child(m3_slider_colored(theme, in_vol, 0.0, 100.0, master_slider_w, move || theme.get().palette.success, move |v| {
 				let audio = audio_for_in_slider.clone();
 				if let Some(source) = in_name.with(|s| s.clone()) {
 					audio.set_source_volume(&source.name, v as u32);
@@ -298,6 +305,8 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 			move || sinks.with(|list| list.iter().map(|s| (s.name.clone(), s.description.clone())).collect::<Vec<_>>())
 		},
 		210.0,
+		PILL_BTN_H,
+		type_label_small,
 		move |n| {
 			let audio = audio_for_sink_dropdown.clone();
 			let streams = audio.streams();
@@ -320,6 +329,8 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 			move || sources.with(|list| list.iter().map(|s| (s.name.clone(), s.description.clone())).collect::<Vec<_>>())
 		},
 		190.0,
+		PILL_BTN_H,
+		type_label_small,
 		move |n| {
 			let audio = audio_for_source_dropdown.clone();
 			audio.set_default_source(&n);
@@ -455,65 +466,79 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 							let sink_open = _row_cx.signal(false);
 							let source_open = _row_cx.signal(false);
 
-							let parent_inner_w = TAB_CONTENT_W - 2.0 * CARD_PADDING_COMPACT;
-							let app_info_w = 148.0;
-							let dropdown_w = 68.0;
-							let mute_w = 16.0;
-							let pct_w = 26.0;
+							let sink_name = s.sink.clone();
+							let sink_desc = move || {
+								sinks.with(|list| {
+									list.iter().find(|d| &d.name == &sink_name).map(|d| d.description.clone())
+								})
+								.unwrap_or_else(|| sink_name.clone())
+							};
+							let source_desc = move || {
+								default_source.with(|d| {
+									d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())
+								})
+							};
+
+							let inner_width = TAB_CONTENT_W - 2.0 * CARD_PADDING_COMPACT;
+							let app_info_w = 155.0;
+							let dropdown_w = 122.0;
+							let mute_w = 18.0;
+							let pct_w = 36.0;
 							let gap = SPACE_SM;
-							let fixed_w = app_info_w + 2.0 * mute_w + 2.0 * pct_w + 2.0 * dropdown_w + gap * 6.0;
-							let slider_w = (parent_inner_w - 2.0 - fixed_w) / 2.0;
-							let per_slider_w_out = slider_w.max(80.0);
-							let per_slider_w_in = slider_w.max(80.0);
+							// App column + 2 mutes + 2 pct labels + 2 dropdowns + 8 gaps of 8px.
+							let fixed_w = app_info_w
+								+ mute_w + pct_w + dropdown_w
+								+ mute_w + pct_w + dropdown_w
+								+ gap * 8.0;
+							let slider_w = ((inner_width - fixed_w) / 2.0).max(90.0);
 
 							Row::new()
 								.gap(gap as u32)
 								.align(Align::Center)
 								.style(Style::new().grow(1.0).basis(0.0).height(34.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_SM))
+								// App icon + name column: 28px icon + 8px gap + 119px ellipsis text = 155px.
 								.child(
 									Row::new()
 										.gap(gap as u32)
 										.align(Align::Center)
 										.style(Style::new().width(app_info_w))
-										.child(app_icon_column(group_icon, theme, 32.0))
+										.child(app_icon_column(group_icon, theme, 28.0))
 										.child(
 											Column::new()
 												.align(Align::Start)
 												.gap(1)
-												.style(Style::new().width(app_info_w - 32.0 - gap))
+												.style(Style::new().width(app_info_w - 28.0 - gap))
 												.child(Text::new(title).elide(Elide::End).style(
 													Style::new().color(theme.get().palette.text).font(text_bold(10.0)),
 												)),
 										),
 								)
-								.child(
-									Row::new()
-										.gap(gap as u32)
-										.align(Align::Center)
-										.style(Style::new().height(20.0))
-										.child(mute_btn(
-											move || stream_muted.get() > 0.5,
-											move |m| {
-												stream_muted.set(if m { 1.0 } else { 0.0 });
-											},
-											ICON_SPEAKER,
-											ICON_SPEAKER_MUTED,
-											theme.get().palette.accent,
-											muted_track(&theme.get().palette),
-											16.0,
-										))
-										.child(m3_slider(theme, stream_vol, 0.0, 100.0, per_slider_w_out, move |v| { audio_s_slider.set_stream_volume(index, v as u32); }))
-										.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(move || {
-										let t = theme.get();
-										Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
-									}),),
-								)
+								// Output: mute icon + slider + percentage label.
+								.child(mute_btn(
+									move || stream_muted.get() > 0.5,
+									move |m| {
+										stream_muted.set(if m { 1.0 } else { 0.0 });
+									},
+									ICON_SPEAKER,
+									ICON_SPEAKER_MUTED,
+									theme.get().palette.accent,
+									muted_track(&theme.get().palette),
+									18.0,
+								))
+								.child(m3_slider(theme, stream_vol, 0.0, 100.0, slider_w, move |v| { audio_s_slider.set_stream_volume(index, v as u32); }))
+								.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(move || {
+									let t = theme.get();
+									Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
+								}))
+								// Output route dropdown: real sink device name.
 								.child(m3_dropdown(
 									theme,
 									sink_open,
-									move || "Out".to_string(),
+									sink_desc,
 									move || sink_items_inner.clone(),
 									dropdown_w,
+									28.0,
+									move || text_bold(11.0),
 									{
 										let audio_for_sink = audio_for_streams.clone();
 										move |n| {
@@ -522,34 +547,32 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 										}
 									},
 								))
-								.child(
-									Row::new()
-										.gap(gap as u32)
-										.align(Align::Center)
-										.style(Style::new().height(20.0))
-										.child(mute_btn(
-											move || stream_in_muted.get(),
-											move |m| {
-												stream_in_muted.set(m);
-											},
-											ICON_MICROPHONE,
-											ICON_MICROPHONE_MUTED,
-											theme.get().palette.accent,
-											muted_track(&theme.get().palette),
-											16.0,
-										))
-										.child(m3_slider_colored(theme, stream_vol_in, 0.0, 100.0, per_slider_w_in, move || theme.get().palette.success, move |v| { audio_si_slider.set_stream_volume(index, v as u32); }))
-										.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(move || {
-										let t = theme.get();
-										Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
-									}),),
-								)
+								// Input: mute icon + slider + percentage label.
+								.child(mute_btn(
+									move || stream_in_muted.get(),
+									move |m| {
+										stream_in_muted.set(m);
+									},
+									ICON_MICROPHONE,
+									ICON_MICROPHONE_MUTED,
+									theme.get().palette.accent,
+									muted_track(&theme.get().palette),
+									18.0,
+								))
+								.child(m3_slider_colored(theme, stream_vol_in, 0.0, 100.0, slider_w, move || theme.get().palette.success, move |v| { audio_si_slider.set_stream_volume(index, v as u32); }))
+								.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(move || {
+									let t = theme.get();
+									Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
+								}))
+								// Input route dropdown: real source device name.
 								.child(m3_dropdown(
 									theme,
 									source_open,
-									move || "In".to_string(),
+									source_desc,
 									move || source_items_inner.clone(),
 									dropdown_w,
+									28.0,
+									move || text_bold(11.0),
 									{
 										let audio_for_source = audio_for_streams.clone();
 										move |n| {
@@ -603,46 +626,66 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 						}
 					});
 
-					let sink_open = row_cx.signal(false);
-					let dropdown_w = 68.0;
-					let stream_sink_btn = m3_dropdown(
-						theme,
-						sink_open,
-						move || "Out".to_string(),
-						move || sink_items_inner.clone(),
-						dropdown_w,
-						{
-							let audio_for_sink = audio_single.clone();
-							move |n| {
-								let audio = audio_for_sink.clone();
-								audio.move_stream(index, &n);
-							}
-						},
-					);
+				let sink_name = s.sink.clone();
+				let sink_desc = move || {
+					sinks.with(|list| {
+						list.iter().find(|d| &d.name == &sink_name).map(|d| d.description.clone())
+					})
+					.unwrap_or_else(|| sink_name.clone())
+				};
+				let source_desc = move || {
+					default_source.with(|d| {
+						d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())
+					})
+				};
 
-					let source_open = row_cx.signal(false);
-					let stream_source_btn = m3_dropdown(
-						theme,
-						source_open,
-						move || "In".to_string(),
-						move || source_items_inner.clone(),
-						dropdown_w,
-						{
-							let audio_for_source = audio_single.clone();
-							move |n| {
-								let audio = audio_for_source.clone();
-								audio.set_default_source(&n);
-							}
-						},
-					);
+				let sink_open = row_cx.signal(false);
+				let stream_sink_btn = m3_dropdown(
+					theme,
+					sink_open,
+					sink_desc,
+					move || sink_items_inner.clone(),
+					122.0,
+					28.0,
+					move || text_bold(11.0),
+					{
+						let audio_for_sink = audio_single.clone();
+						move |n| {
+							let audio = audio_for_sink.clone();
+							audio.move_stream(index, &n);
+						}
+					},
+				);
 
-					let parent_inner_w = TAB_CONTENT_W - 2.0 * CARD_PADDING_COMPACT;
-					let app_info_w = 148.0;
-					let pct_w = 26.0;
+				let source_open = row_cx.signal(false);
+				let stream_source_btn = m3_dropdown(
+					theme,
+					source_open,
+					source_desc,
+					move || source_items_inner.clone(),
+					122.0,
+					28.0,
+					move || text_bold(11.0),
+					{
+						let audio_for_source = audio_single.clone();
+						move |n| {
+							let audio = audio_for_source.clone();
+							audio.set_default_source(&n);
+						}
+					},
+				);
+
+					let inner_width = TAB_CONTENT_W - 2.0 * CARD_PADDING_COMPACT;
+					let app_info_w = 155.0;
+					let dropdown_w = 122.0;
+					let mute_w = 18.0;
+					let pct_w = 36.0;
 					let gap = SPACE_SM;
-					let fixed_w = app_info_w + 2.0 * 16.0 + 2.0 * pct_w + 2.0 * dropdown_w + gap * 6.0;
-					let slider_w = (parent_inner_w - 2.0 - fixed_w) / 2.0;
-					let per_slider_w = slider_w.max(80.0);
+					let fixed_w = app_info_w
+						+ mute_w + pct_w + dropdown_w
+						+ mute_w + pct_w + dropdown_w
+						+ gap * 8.0;
+					let slider_w = ((inner_width - fixed_w) / 2.0).max(90.0);
 
 					Column::new()
 						.style(
@@ -659,17 +702,18 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 								.gap(8)
 								.align(Align::Center)
 								.style(Style::new().height(LIST_ROW_H))
+								// App icon + name column: 28px icon + 8px gap + 119px ellipsis text = 155px.
 								.child(
 									Row::new()
 										.gap(gap as u32)
 										.align(Align::Center)
 										.style(Style::new().width(app_info_w))
-										.child(app_icon_column(app_icon_for(&name, ""), theme, 32.0))
+										.child(app_icon_column(app_icon_for(&name, ""), theme, 28.0))
 										.child(
 											Column::new()
 												.align(Align::Start)
 												.gap(1)
-												.style(Style::new().width(app_info_w - 32.0 - gap))
+												.style(Style::new().width(app_info_w - 28.0 - gap))
 												.child(
 													Text::new(name.clone()).elide(Elide::End).style(
 														Style::new().color(theme.get().palette.text).font(type_label_small()),
@@ -682,51 +726,43 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 												),
 										),
 								)
-								.child(
-									Row::new()
-										.gap(gap as u32)
-										.align(Align::Center)
-										.style(Style::new().grow(1.0).basis(0.0).height(20.0))
-										.child(mute_btn(
-											move || stream_muted.get() > 0.5,
-											move |m| {
-												stream_muted.set(if m { 1.0 } else { 0.0 });
-											},
-											ICON_SPEAKER,
-											ICON_SPEAKER_MUTED,
-											theme.get().palette.accent,
-											muted_track(&theme.get().palette),
-											16.0,
-										))
-										.child(m3_slider(theme, stream_vol, 0.0, 100.0, per_slider_w, move |v| { audio_s_slider.set_stream_volume(index, v as u32); }))
-										.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(move || {
-										let t = theme.get();
-										Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
-									}),),
-								)
+								// Output: mute icon + slider + percentage label.
+								.child(mute_btn(
+									move || stream_muted.get() > 0.5,
+									move |m| {
+										stream_muted.set(if m { 1.0 } else { 0.0 });
+									},
+									ICON_SPEAKER,
+									ICON_SPEAKER_MUTED,
+									theme.get().palette.accent,
+									muted_track(&theme.get().palette),
+									18.0,
+								))
+								.child(m3_slider(theme, stream_vol, 0.0, 100.0, slider_w, move |v| { audio_s_slider.set_stream_volume(index, v as u32); }))
+								.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(move || {
+									let t = theme.get();
+									Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
+								}))
+								// Output route dropdown: real sink device name.
 								.child(stream_sink_btn)
-								.child(
-									Row::new()
-										.gap(gap as u32)
-										.align(Align::Center)
-										.style(Style::new().grow(1.0).basis(0.0).height(20.0))
-										.child(mute_btn(
-											move || stream_in_muted.get(),
-											move |m| {
-												stream_in_muted.set(m);
-											},
-											ICON_MICROPHONE,
-											ICON_MICROPHONE_MUTED,
-											theme.get().palette.accent,
-											muted_track(&theme.get().palette),
-											16.0,
-										))
-										.child(m3_slider_colored(theme, stream_vol_in, 0.0, 100.0, per_slider_w, move || theme.get().palette.success, move |v| { audio_si_slider.set_stream_volume(index, v as u32); }))
-										.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(move || {
-										let t = theme.get();
-										Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
-									}),),
-								)
+								// Input: mute icon + slider + percentage label.
+								.child(mute_btn(
+									move || stream_in_muted.get(),
+									move |m| {
+										stream_in_muted.set(m);
+									},
+									ICON_MICROPHONE,
+									ICON_MICROPHONE_MUTED,
+									theme.get().palette.accent,
+									muted_track(&theme.get().palette),
+									18.0,
+								))
+								.child(m3_slider_colored(theme, stream_vol_in, 0.0, 100.0, slider_w, move || theme.get().palette.success, move |v| { audio_si_slider.set_stream_volume(index, v as u32); }))
+								.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(move || {
+									let t = theme.get();
+									Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
+								}))
+								// Input route dropdown: real source device name.
 								.child(stream_source_btn)
 						)
 				} else {
@@ -861,6 +897,8 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 											move || sinks.with(|list| list.iter().find(|s| s.name == sink).map(|s| s.description.clone())).unwrap_or_else(|| sink.clone()),
 											move || _sink_items.clone(),
 											header_dropdown_w,
+											PILL_BTN_H,
+											type_label_small,
 											{
 												let audio_for_sink = audio.clone();
 												move |n| {
@@ -920,6 +958,8 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 											move || default_source.with(|d| d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())),
 											move || source_items_vec.clone(),
 											header_dropdown_w,
+											PILL_BTN_H,
+											type_label_small,
 											{
 												let audio_for_source = audio.clone();
 												move |n| {
@@ -951,7 +991,6 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				.child(
 					Column::new()
 						.gap(8)
-						.style(Style::new().width(260.0))
 						.child(master_out)
 						.child(master_in),
 				)

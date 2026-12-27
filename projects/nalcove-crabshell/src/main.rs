@@ -2,6 +2,7 @@
 //! "vampire ears", multi-monitor overlay panels. Lock and session handling
 //! are out of scope: this crate is notch + peek only.
 
+mod globals;
 mod header;
 mod icons;
 mod ipc;
@@ -93,14 +94,27 @@ fn main() {
 		let exclusive_zone = cx.signal(cfg0.general.exclusive_zone);
 		let top_margin_px = cx.signal(cfg0.general.top_margin_px);
 		let fullscreen = cx.signal(false);
-		cx.interval(Duration::from_millis(250), move || {
+		let appearance = &cfg0.appearance;
+		let globals = crate::globals::AppearanceGlobals::new(
+			cx,
+			&appearance.theme,
+			&appearance.wallpaper_path,
+			appearance.wallpaper_mode,
+			appearance.tone,
+			appearance.polarity,
+			appearance.accent.as_deref(),
+			appearance.blur,
+			appearance.high_contrast,
+			appearance.reduce_motion,
+		);
+		cx.interval(Duration::from_millis(2000), move || {
 			let cfg = crate::tabs::load_config();
 			window_layer.set(cfg.general.window_layer);
 			hide_on_fullscreen.set(cfg.general.hide_on_fullscreen);
 			exclusive_zone.set(cfg.general.exclusive_zone);
 			top_margin_px.set(cfg.general.top_margin_px);
 		});
-		cx.interval(Duration::from_millis(1000), move || {
+		cx.interval(Duration::from_millis(2000), move || {
 			if let Ok(output) = Command::new("niri")
 				.args(["msg", "-j", "windows"])
 				.output()
@@ -119,6 +133,7 @@ fn main() {
 		};
 		cx.per_output(move |cx, o| {
 			let placement = placement;
+			let globals = globals.clone();
 			vec![
 				notch::window(
 					cx,
@@ -129,6 +144,7 @@ fn main() {
 					Rc::clone(&windows_hovereds),
 					ocr_texts,
 					placement,
+					globals,
 				),
 				osd_for_output.window(cx, o),
 			]

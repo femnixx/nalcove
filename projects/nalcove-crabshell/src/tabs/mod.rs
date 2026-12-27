@@ -49,7 +49,7 @@ use crate::theme::*;
 use crate::ui::m3_icon_fn;
 
 #[allow(dead_code)]
-pub(crate) fn card(width: f32, height: f32, radius: f32, theme: Signal<Theme>) -> Column {
+pub(crate) fn card(width: f32, height: f32, radius: f32, theme: Memo<Theme>) -> Column {
 	Column::new()
 		.style(
 			Style::new()
@@ -66,7 +66,7 @@ pub(crate) fn card(width: f32, height: f32, radius: f32, theme: Signal<Theme>) -
 pub(crate) fn small_icon_button(
 	icon: Icon,
 	on_click: impl Fn() + 'static + Clone,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Button {
 	Button::new(m3_icon_fn(
 		move || icon,
@@ -97,7 +97,7 @@ pub(crate) fn small_icon_button(
 pub(crate) fn icon_button(
 	icon: Icon,
 	on_click: impl Fn() + 'static + Clone,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Button {
 	Button::new(m3_icon_fn(
 		move || icon,
@@ -132,7 +132,7 @@ pub(crate) fn dropdown_popup(
 	accent: Color,
 	width: f32,
 	on_pick: impl Fn(String) + Clone + 'static,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> PopupWindow {
 	let mut list = Column::new()
 		.padding(SPACE_SM as u32, SPACE_SM as u32)

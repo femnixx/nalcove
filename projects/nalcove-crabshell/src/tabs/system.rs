@@ -12,7 +12,7 @@ use crate::theme::*;
 use crate::ui::m3_card;
 
 const HISTORY_LEN: usize = 60;
-const POLL_INTERVAL: Duration = Duration::from_millis(1000);
+const POLL_INTERVAL: Duration = Duration::from_millis(2000);
 const DISK_INTERVAL: u32 = 30;
 
 const ROW1_H: f32 = 76.0;
@@ -502,7 +502,7 @@ fn network_sparkline(
 	tx: Signal<VecDeque<f32>>,
 	width: f32,
 	height: f32,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Canvas {
 	Canvas::new(move |pen| {
 		let size = pen.size();
@@ -567,7 +567,7 @@ fn network_sparkline(
 
 // ---- Widget builders ----
 
-fn title_row(theme: Signal<Theme>, glyph: &str, title: &str) -> Row {
+fn title_row(theme: Memo<Theme>, glyph: &str, title: &str) -> Row {
 	Row::new()
 		.gap(8)
 		.align(Align::Center)
@@ -579,7 +579,7 @@ fn title_row(theme: Signal<Theme>, glyph: &str, title: &str) -> Row {
 }
 
 fn info_row(
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 	glyph: &str,
 	label: &str,
 	value: impl Fn() -> String + Copy + 'static,
@@ -600,7 +600,7 @@ fn info_row(
 		)
 }
 
-fn resource_row(theme: Signal<Theme>, label: &'static str, value: impl Fn() -> String + Copy + 'static) -> Row {
+fn resource_row(theme: Memo<Theme>, label: &'static str, value: impl Fn() -> String + Copy + 'static) -> Row {
 	Row::new()
 		.justify(Justify::SpaceBetween)
 		.align(Align::Center)
@@ -615,7 +615,7 @@ fn resource_row(theme: Signal<Theme>, label: &'static str, value: impl Fn() -> S
 
 // ---- Tab ----
 
-pub fn system_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
+pub fn system_tab(cx: &Cx, theme: Memo<Theme>) -> Stack {
 	let cpu_pct = cx.signal(0.0f32);
 	let cpu_temp_c = cx.signal(0.0f32);
 	let cpu_history = cx.signal(VecDeque::from(vec![0.0f32; HISTORY_LEN]));

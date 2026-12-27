@@ -90,7 +90,7 @@ fn pick_image_terminal() -> String {
 
 const PICK_IMAGE_SCRIPT_PATH: &str = "/tmp/nalcove_imgpick.py";
 
-pub fn notes_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
+pub fn notes_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
 	let path = notes_path();
 	let raw = std::fs::read_to_string(&path).unwrap_or_default();
 	let mut next_id = 1u64;

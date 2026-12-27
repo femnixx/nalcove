@@ -228,7 +228,7 @@ fn app_icon_row(
 	name: &str,
 	size: u32,
 	selected: impl Fn() -> bool + Clone + 'static,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Box<dyn Widget> {
 	let (source, missing) = icon_sources(cx, name, size);
 	let missing_icon = missing.clone();
@@ -263,7 +263,7 @@ fn app_icon_widget(
 	cx: &Cx,
 	name: &str,
 	size: u32,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Box<dyn Widget> {
 	let (source, missing) = icon_sources(cx, name, size);
 	let missing_icon = missing.clone();
@@ -291,7 +291,7 @@ fn suspend_session() {
 	}
 }
 
-pub fn apps_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
+pub fn apps_tab(cx: &Cx, theme: Memo<Theme>) -> Stack {
 	let entries = cx.desktop_entries();
 	let apps = entries.applications();
 	let loaded = entries.loaded();
@@ -833,17 +833,27 @@ pub fn apps_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 				.on_click(move |_| cycle_mode()),
 		)
 		.child(
-			TextInput::new(query.clone())
-				.placeholder("Search applications...")
-				.style(
-					Style::new()
-						.grow(1.0)
-						.height(30.0)
-						.radius(RADIUS_SM)
-						.background(theme.get().palette.surface_alt)
-						.border(1.0, theme.get().palette.accent)
-						.color(theme.get().palette.text)
-						.font(text(11.0)),
+			Row::new()
+				.gap(6)
+				.align(Align::Center)
+				.style(Style::new().height(30.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.accent).radius(RADIUS_SM))
+				.child(
+					Text::new("search").style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)),
+				)
+				.child(
+					TextInput::new(query.clone())
+						.placeholder("Search applications...")
+						.style(
+							Style::new()
+								.grow(1.0)
+								.height(30.0)
+								.padding(0, 8)
+								.radius(0.0)
+								.background(Color::rgba(0, 0, 0, 0))
+								.border(0.0, Color::rgba(0, 0, 0, 0))
+								.color(theme.get().palette.text)
+								.font(text(11.0)),
+						),
 				),
 		)
 		.child(

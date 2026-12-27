@@ -15,6 +15,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crabshell::prelude::*;
+use crate::globals::AppearanceGlobals;
 use crate::header::header as header_widget;
 use crate::peek::peek as peek_widget;
 use crate::pill::pill;
@@ -155,6 +156,7 @@ pub fn window(
 	hovereds: Rc<RefCell<Vec<Signal<bool>>>>,
 	ocr_texts: Signal<HashMap<u64, String>>,
 	placement: WindowPlacement,
+	globals: AppearanceGlobals,
 ) -> PanelWindow {
 	let cx_owned = cx.clone();
 	let hovered = cx.signal(false);
@@ -172,24 +174,21 @@ pub fn window(
 	let pinned = cx.signal(load_config().general.pin_on_open);
 	let current_tab = cx.signal(crate::tabs::default_hub_tab());
 	let cfg0 = load_config();
-	// Follows the configured palette so the notch silhouette background is not
-	// hardcoded to #050505.
-	let notch_theme = cx.signal(crate::tabs::settings::saved_theme());
+	// Follows the configured palette reactively via `placement.globals.current_theme`;
+	// no local signal or polling needed — any appearance control updates it on the next frame.
+	let notch_theme = globals.current_theme;
 	let smart_auto_close = cx.signal(cfg0.general.smart_auto_close);
 	let auto_close_delay_ms = cx.signal(cfg0.general.auto_close_delay_ms);
 	let keep_open_while_typing = cx.signal(cfg0.general.keep_open_while_typing);
 	let keep_open_during_drag = cx.signal(cfg0.general.keep_open_during_drag);
 	let close_on_app_launch = cx.signal(cfg0.general.close_on_app_launch);
-	cx.interval(Duration::from_millis(250), move || {
+	cx.interval(Duration::from_millis(5000), move || {
 		let cfg = load_config();
 		if cfg.general.smart_auto_close != smart_auto_close.get_untracked() { smart_auto_close.set(cfg.general.smart_auto_close); }
 		if cfg.general.auto_close_delay_ms != auto_close_delay_ms.get_untracked() { auto_close_delay_ms.set(cfg.general.auto_close_delay_ms); }
 		if cfg.general.keep_open_while_typing != keep_open_while_typing.get_untracked() { keep_open_while_typing.set(cfg.general.keep_open_while_typing); }
 		if cfg.general.keep_open_during_drag != keep_open_during_drag.get_untracked() { keep_open_during_drag.set(cfg.general.keep_open_during_drag); }
 		if cfg.general.close_on_app_launch != close_on_app_launch.get_untracked() { close_on_app_launch.set(cfg.general.close_on_app_launch); }
-		if notch_theme.get_untracked() != crate::tabs::settings::saved_theme() {
-			notch_theme.set(crate::tabs::settings::saved_theme());
-		}
 	});
 	let typing = cx.signal(false);
 	let dragging = cx.signal(false);
@@ -428,7 +427,7 @@ pub fn window(
 				_ => PILL_W,
 			}
 		},
-		spring(),
+		globals.spring(),
 	);
 	let h = cx.spring(
 		move || {
@@ -441,7 +440,7 @@ pub fn window(
 				_ => PILL_H,
 			}
 		},
-		spring(),
+		globals.spring(),
 	);
 	let r = cx.spring(
 		move || {
@@ -451,7 +450,7 @@ pub fn window(
 				RADIUS_EXPANDED
 			}
 		},
-		spring(),
+		globals.spring(),
 	);
 	// Memoized live spring values: the style closures must track these the
 	// same way `canvas_w` does, otherwise the peek height can stay stale at
@@ -476,7 +475,7 @@ pub fn window(
 			.unwrap_or(true),
 	);
 	let show_notch_poll = show_notch;
-	cx.interval(Duration::from_millis(250), move || {
+	cx.interval(Duration::from_millis(5000), move || {
 		let cfg = load_config();
 		let show = cfg
 			.general
@@ -536,6 +535,14 @@ pub fn window(
 			..Default::default()
 		})
 		.namespace("nalcove-notch")
+		.blur(move || {
+			let blur = globals.signals.blur.get();
+			if blur > 0.0 {
+				Some(Region::rect(0, 0, u32::MAX, u32::MAX))
+			} else {
+				None
+			}
+		})
 		.keyboard_focus(move || {
 			if state() == 2 {
 				KeyboardFocus::OnDemand
@@ -645,7 +652,8 @@ pub fn window(
 						let on_select = move |label: &str| {
 							current_tab.set(label.to_string());
 						};
-						let theme = cx.signal(crate::tabs::settings::saved_theme());
+						let theme = globals.current_theme;
+						let globals = globals.clone();
 						let collapse_to_peek_header = make_collapse_to_peek();
 					let header = header_widget(
 							cx,
@@ -702,7 +710,7 @@ pub fn window(
 								move |cx, tab| {
 									let tab = tab.get();
 									match tab.as_str() {
-										"Home" => home_tab(cx, theme, on_select.clone()),
+										"Home" => home_tab(cx, globals.clone(), theme, on_select.clone()),
 										"Media" => Column::new().child(media_tab(cx, theme)),
 										"Shelf" => Column::new().child(shelf_tab(cx, theme)),
 					"Monitor" => Column::new().child(monitor_tab(cx, theme)),
@@ -719,7 +727,7 @@ pub fn window(
 										"Power" => Column::new().child(power_tab(cx, theme)),
 										"Notifs" => Column::new().child(notifs_tab(cx, theme)),
 										"Weather" => Column::new().child(weather_tab(cx, theme)),
-										"Settings" => Column::new().child(settings_tab(cx, theme)),
+										"Settings" => Column::new().child(settings_tab(cx, globals.clone())),
 										_ => Column::new().child(placeholder(cx, &tab)),
 									}
 								},

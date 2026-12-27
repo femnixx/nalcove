@@ -178,7 +178,7 @@ fn step_button(
 	signal: Signal<i32>,
 	delta: i32,
 	max: i32,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Button {
 	Button::new(Text::new(glyph).style(Style::new().font(icon(10.0)).color(theme.get().palette.text_muted)))
 		.style(Style::new().width(22.0).height(28.0).radius(RADIUS_XS).background(theme.get().palette.surface_alt).color(theme.get().palette.text))
@@ -196,7 +196,7 @@ fn time_panel(
 	picked_hour: Signal<i32>,
 	picked_minute: Signal<i32>,
 	time_open: Signal<bool>,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Column {
 	Column::new()
 		.padding(SPACE_SM as u32, SPACE_SM as u32)
@@ -261,7 +261,7 @@ fn time_panel(
 				)
 }
 
-pub fn calendar_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
+pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>) -> Stack {
 	let clock = cx.clock(Precision::Minute);
 	let today = cx.memo(move || {
 		let z = clock.get();
@@ -382,7 +382,7 @@ pub fn calendar_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 				.align(Align::Center)
 				.style(Style::new().height(26.0))
 				.child(
-					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 11.0))
+					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::ChevronLeft, move || false, move || theme.get().palette.text_muted, 11.0))
 						.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| nav(-1)),
@@ -392,7 +392,7 @@ pub fn calendar_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 						.style(Style::new().color(theme.get().palette.text).font(type_title_medium()).text_align(TextAlign::Center)),
 				)
 				.child(
-					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 11.0))
+					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::ChevronRight, move || false, move || theme.get().palette.text_muted, 11.0))
 						.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| nav(1)),
@@ -493,6 +493,7 @@ pub fn calendar_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 							Style::new()
 								.grow(1.0)
 								.height(INPUT_H)
+								.padding(0, 14)
 								.background(theme.get().palette.surface_alt)
 								.border(1.0, theme.get().palette.border)
 								.radius(RADIUS_MD)
@@ -520,7 +521,7 @@ pub fn calendar_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 							.gap(4)
 							.align(Align::Center)
 							.justify(Justify::Center)
-							.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || if time_selected.get() { theme.get().palette.accent } else { theme.get().palette.text_muted }, 11.0))
+							.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Clock, move || false, move || if time_selected.get() { theme.get().palette.accent } else { theme.get().palette.text_muted }, 11.0))
 							.child(Text::new(move || effective_time(|| clock.get(), move || use24.get(), move || time_selected.get(), move || picked_hour.get(), move || picked_minute.get())).style(Style::new().color(if time_selected.get() { theme.get().palette.accent } else { theme.get().palette.text_muted }).font(type_body_small()))),
 				)
 					.style(move || {
@@ -547,7 +548,7 @@ pub fn calendar_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 					}),
 				)
 				.child(
-					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().on_accent(), 13.0))
+					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Send, move || false, move || theme.get().on_accent(), 13.0))
 						.style(Style::new().width(38.0).height(INPUT_H).radius(RADIUS_MD).background(theme.get().palette.accent).color(theme.get().palette.text))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {

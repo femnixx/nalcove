@@ -277,7 +277,7 @@ fn custom_stepper(
 	value: Signal<u32>,
 	max: u32,
 	apply: impl Fn() + Clone + 'static,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Column {
 	let apply_minus = apply.clone();
 	let apply_plus = apply;
@@ -350,7 +350,7 @@ fn custom_popup(
 	custom_seconds: Signal<u32>,
 	total: Signal<u32>,
 	remaining: Signal<u32>,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> PopupWindow {
 	let apply = {
 		let custom_days = custom_days;
@@ -413,7 +413,7 @@ fn mode_minutes(mode: &str) -> u32 {
 	}
 }
 
-pub fn timer_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
+pub fn timer_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
 	let mode = cx.signal("Focus".to_string());
 	let running = cx.signal(false);
 	let total = cx.signal(1500u32);

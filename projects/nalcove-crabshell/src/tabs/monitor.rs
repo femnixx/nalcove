@@ -1105,7 +1105,7 @@ fn monitor_panel(
 	output: &Output,
 	scale: impl Fn() -> f32 + Copy + 'static,
 	selected_output: Signal<String>,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Stack {
 	let name = output.name.clone();
 	let logical_width = output.logical_width;
@@ -1219,7 +1219,7 @@ fn monitor_panel(
 		)
 }
 
-pub fn monitor_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
+pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
 	let outputs = cx.signal(Vec::<Output>::new());
 	let outputs_state = cx.signal(Vec::<OutputInfo>::new());
 	let backend = cx.signal(String::new());
@@ -2367,6 +2367,8 @@ pub fn monitor_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 						.collect()
 				},
 				dropdown_w,
+				PILL_BTN_H,
+				type_label_small,
 				move |n| {
 					if let Ok(index) = n.parse::<usize>() {
 						mode_idx.set(index);
@@ -2567,6 +2569,8 @@ let inspector_content = Column::new()
 						.collect()
 				},
 				OUTPUT_DROPDOWN_W,
+				PILL_BTN_H,
+				type_label_small,
 				move |name| {
 					select_output(
 						&name,

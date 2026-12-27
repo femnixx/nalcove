@@ -12,6 +12,8 @@
 //! every icon in the shell is one typed, theme-aware widget.
 
 use crabshell_ui::{Font, FontAxis, TextHinting};
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 /// The primary icon family. Material Symbols Rounded (variable).
 pub const MATERIAL_ICONS: &str = "Material Symbols Rounded";
@@ -101,6 +103,10 @@ pub enum Icon {
 	Info,
 	ArrowLeft,
 	ArrowRight,
+	Visibility,
+	VisibilityOff,
+	Clock,
+	Send,
 	// Objects / files.
 	Folder,
 	FolderOpen,
@@ -192,6 +198,10 @@ impl Icon {
 			Icon::Info => "info",
 			Icon::ArrowLeft => "arrow_left",
 			Icon::ArrowRight => "arrow_right",
+			Icon::Visibility => "visibility",
+			Icon::VisibilityOff => "visibility_off",
+			Icon::Clock => "access_time",
+			Icon::Send => "send",
 			Icon::Folder => "folder",
 			Icon::FolderOpen => "folder_open",
 			Icon::Image => "image",
@@ -235,11 +245,29 @@ impl Icon {
 /// Variable-font **Material Symbols Rounded** [`Font`] for `size`, with the
 /// `FILL` axis selecting filled/outlined. The family is pinned to
 /// `MATERIAL_ICONS` so an icon can never fall back to the UI sans-serif.
+///
+/// Results are cached in a process-global `OnceLock`/`HashMap` keyed by
+/// `(size_rounded, filled)` so repeated renders of the same icon at the same
+/// size never re-resolve the font file or rebuild the axis set.
 pub fn icon_font(size: f32, filled: bool) -> Font {
+	let key = (size.round().max(1.0) as u32, filled);
+	static CACHE: OnceLock<std::sync::Mutex<HashMap<(u32, bool), Font>>> = OnceLock::new();
+	let cache = CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+	{
+		let read = cache.lock().unwrap();
+		if let Some(font) = read.get(&key) {
+			return *font;
+		}
+	}
 	let axes = if filled { FILLED_AXES } else { OUTLINED_AXES };
-	Font::named(MATERIAL_ICONS, size.round().max(1.0))
+	let font = Font::named(MATERIAL_ICONS, size.round().max(1.0))
 		.axes(axes)
-		.hinting(TextHinting::Normal)
+		.hinting(TextHinting::Normal);
+	{
+		let mut write = cache.lock().unwrap();
+		write.insert(key, font);
+	}
+	font
 }
 
 /// Map a legacy Font Awesome / Nerd Font codepoint (or a bare ligature name)

@@ -6,6 +6,7 @@
 use std::rc::Rc;
 
 use crabshell::prelude::*;
+use crabshell_ui::TextAlign;
 use crate::icons::Icon;
 use crate::theme::*;
 
@@ -160,7 +161,7 @@ pub fn m3_split_three(
 
 /// Pre-styled M3 card: `surface_container_high` tonal fill, no border (M3
 /// tonal separation), `RADIUS_LG`, `CARD_PADDING`, `.clip(true)`.
-pub fn m3_card(theme: Signal<Theme>) -> Column {
+pub fn m3_card(theme: Memo<Theme>) -> Column {
 	Column::new()
 		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
 	.style(move || {
@@ -174,7 +175,7 @@ pub fn m3_card(theme: Signal<Theme>) -> Column {
 }
 
 /// Compact variant using `CARD_PADDING_COMPACT`.
-pub fn m3_card_compact(theme: Signal<Theme>) -> Column {
+pub fn m3_card_compact(theme: Memo<Theme>) -> Column {
 	Column::new()
 		.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
 	.style(move || {
@@ -189,7 +190,7 @@ pub fn m3_card_compact(theme: Signal<Theme>) -> Column {
 
 /// Recessed inner container: `surface_container_highest` tonal fill, no border,
 /// `RADIUS_MD` (sliders/inputs/nested controls).
-pub fn m3_well(theme: Signal<Theme>) -> Column {
+pub fn m3_well(theme: Memo<Theme>) -> Column {
 	Column::new()
 		.style(move || {
 			let t = theme.get();
@@ -205,7 +206,7 @@ pub fn m3_well(theme: Signal<Theme>) -> Column {
 // ---------------------------------------------------------------------------
 
 /// M3 overline: 10px bold uppercase `text_muted`.
-pub fn m3_overline(theme: Signal<Theme>, label: impl Into<String>) -> Text {
+pub fn m3_overline(theme: Memo<Theme>, label: impl Into<String>) -> Text {
 	Text::new(label.into())
 		.style(move || {
 			let t = theme.get();
@@ -214,7 +215,7 @@ pub fn m3_overline(theme: Signal<Theme>, label: impl Into<String>) -> Text {
 }
 
 /// M3 title: 14px bold `text`.
-pub fn m3_title(theme: Signal<Theme>, label: impl Into<String>) -> Text {
+pub fn m3_title(theme: Memo<Theme>, label: impl Into<String>) -> Text {
 	Text::new(label.into())
 		.style(move || {
 			let t = theme.get();
@@ -223,7 +224,7 @@ pub fn m3_title(theme: Signal<Theme>, label: impl Into<String>) -> Text {
 }
 
 /// M3 row title: 12px bold `text`.
-pub fn m3_row_title(theme: Signal<Theme>, label: impl Into<String>) -> Text {
+pub fn m3_row_title(theme: Memo<Theme>, label: impl Into<String>) -> Text {
 	Text::new(label.into())
 		.style(move || {
 			let t = theme.get();
@@ -232,7 +233,7 @@ pub fn m3_row_title(theme: Signal<Theme>, label: impl Into<String>) -> Text {
 }
 
 /// M3 subtitle: 11px regular `text_muted`.
-pub fn m3_subtitle(theme: Signal<Theme>, label: impl Into<String>) -> Text {
+pub fn m3_subtitle(theme: Memo<Theme>, label: impl Into<String>) -> Text {
 	Text::new(label.into())
 		.style(move || {
 			let t = theme.get();
@@ -255,7 +256,7 @@ pub fn m3_subtitle(theme: Signal<Theme>, label: impl Into<String>) -> Text {
 /// `on_change(new_val)` on every change. The theme is read reactively so
 /// repaints follow palette changes.
 pub fn m3_slider_colored(
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 	value: Signal<f32>,
 	min: f32,
 	max: f32,
@@ -372,7 +373,7 @@ pub fn m3_slider_colored(
 
 /// Standard M3 slider using the theme accent for the active fill/handle.
 pub fn m3_slider(
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 	value: Signal<f32>,
 	min: f32,
 	max: f32,
@@ -394,11 +395,13 @@ pub fn m3_slider(
 /// The trigger, popup and items use the active palette; selected/hovered
 /// items use the accent background with `on_accent` text.
 pub fn m3_dropdown(
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 	is_open: Signal<bool>,
 	current_label: impl Fn() -> String + 'static,
 	items: impl Fn() -> Vec<(String, String)> + 'static,
 	width: f32,
+	height: f32,
+	font: impl Fn() -> Font + 'static,
 	on_select: impl Fn(String) + 'static + Clone,
 ) -> Column {
 	let on_select = Rc::new(on_select);
@@ -412,13 +415,13 @@ pub fn m3_dropdown(
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
-				.style(Style::new().height(PILL_BTN_H))
+				.style(Style::new().height(height))
 				.child(
 					Text::new(move || trigger_label())
 						.elide(Elide::End)
 						.style(move || {
 							let t = theme.get();
-							Style::new().color(t.palette.text).font(type_label_small())
+							Style::new().color(t.palette.text).font(font())
 						}),
 				)
 				.child(Spacer::new().style(Style::new().grow(1.0)))
@@ -435,7 +438,7 @@ pub fn m3_dropdown(
 			let t = theme.get();
 			Style::new()
 				.width(width)
-				.height(PILL_BTN_H)
+				.height(height)
 				.padding(0, 10)
 				.radius(RADIUS_SM)
 				.background(t.surface_container_highest())
@@ -475,9 +478,9 @@ pub fn m3_dropdown(
 									}
 								});
 								Button::new(
-									Text::new(desc)
-										.elide(Elide::End)
-										.style(Style::new().font(type_body_small())),
+										Text::new(desc)
+											.elide(Elide::End)
+											.style(Style::new().text_align(TextAlign::Center).width(width - 16.0).font(type_body_small())),
 								)
 								.hover_style(move || {
 									let t = theme.get();
@@ -541,7 +544,7 @@ pub fn m3_dropdown(
 /// `on`). The thumb uses the palette text.
 pub fn m3_switch(
 	cx: &Cx,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 	value: Signal<bool>,
 	on_change: impl Fn(bool) + 'static + Clone,
 ) -> Button {

@@ -62,7 +62,7 @@ pub fn notch_shape(
 	w: ReadSignal<f32>,
 	h: ReadSignal<f32>,
 	r: ReadSignal<f32>,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Canvas {
 	Canvas::new(move |pen| {
 		let w = w.get();
@@ -83,6 +83,7 @@ pub fn notch_shape(
 	.style(move || {
 		let w = w.get();
 		let h = h.get();
+		let _ = theme.get();
 		Style::new()
 			.width(w + 2.0 * FLARE)
 			.height(h)

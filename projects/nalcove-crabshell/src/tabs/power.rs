@@ -5,6 +5,7 @@
 
 use crabshell::prelude::*;
 use std::rc::Rc;
+use crate::icons::icon_font;
 use crate::tabs::run;
 use crate::theme::*;
 use crate::ui::m3_card;
@@ -15,7 +16,117 @@ fn fmt_duration(secs: u64) -> String {
 	format!("{h}h {m}m")
 }
 
-pub fn power_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
+/// Bottom section of the performance profile card: the MAX CHARGE LIMIT
+/// label plus either the conservation/full-charge segmented toggle (when the
+/// sysfs charge-threshold file exists) or a compact info pill (when it does
+/// not).
+fn profile_bottom(
+	theme: Memo<Theme>,
+	charge_limit_80: Signal<bool>,
+	has_threshold: Signal<bool>,
+	on_set: Rc<dyn Fn(bool)>,
+) -> Column {
+	Column::new()
+		.gap(8)
+		.align(Align::Center)
+		.child_when(
+			move || has_threshold.get(),
+			move |_cx| {
+				Column::new()
+					.gap(6)
+					.child(
+						Text::new("MAX CHARGE LIMIT")
+							.style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())),
+					)
+					.child(
+						Text::new(move || {
+							if charge_limit_80.get() {
+								"80% Conservation active".to_string()
+							} else {
+								"100% Full Charge active".to_string()
+							}
+						})
+						.style(Style::new().color(theme.get().palette.text_muted).font(type_body_small())),
+					)
+					.child(
+						Row::new()
+							.gap(8)
+							.align(Align::Center)
+							.style(Style::new().height(28.0))
+							.child(charge_btn(
+								"80% Conservation",
+								true,
+								theme,
+								charge_limit_80,
+								on_set.clone(),
+							))
+							.child(charge_btn(
+								"100% Full Charge",
+								false,
+								theme,
+								charge_limit_80,
+								on_set.clone(),
+							)),
+					)
+			},
+		)
+		.child_when(
+			move || !has_threshold.get(),
+			move |_cx| {
+				Row::new()
+					.gap(8)
+					.align(Align::Center)
+					.style(move || {
+						let t = theme.get();
+						Style::new()
+							.height(34.0)
+							.background(t.surface_container_highest())
+							.border(0.0, Color::rgba(0, 0, 0, 0))
+							.radius(RADIUS_MD)
+							.padding(0, 12)
+					})
+					.child(Text::new("info").style(Style::new().font(icon(16.0)).color(theme.get().palette.text_muted)))
+					.child(
+						Text::new("Sysfs charge threshold not exposed by kernel")
+							.style(Style::new().color(theme.get().palette.text_muted).font(type_body_small())),
+					)
+			},
+		)
+}
+
+/// One half of the MAX CHARGE LIMIT segmented toggle.
+fn charge_btn(
+	label: &'static str,
+	select_80: bool,
+	theme: Memo<Theme>,
+	charge_limit_80: Signal<bool>,
+	on_set: Rc<dyn Fn(bool)>,
+) -> Button {
+	Button::new(
+		Text::new(label).style(move || {
+			let active = charge_limit_80.get() == select_80;
+			let t = theme.get();
+			Style::new()
+				.color(if active { t.on_accent() } else { t.palette.text })
+				.font(type_label_small())
+		}),
+	)
+	.style(move || {
+		let active = charge_limit_80.get() == select_80;
+		let t = theme.get();
+		Style::new()
+			.grow(1.0)
+			.height(28.0)
+			.radius(RADIUS_SM)
+			.border(0.0, Color::rgba(0, 0, 0, 0))
+			.background(if active { t.palette.accent } else { t.surface_container_highest() })
+			.color(if active { t.on_accent() } else { t.palette.text })
+	})
+	.cursor(CursorShape::Pointer)
+	.on_click(move |_| on_set(select_80))
+}
+
+pub fn power_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
 	let upower = cx.upower();
 	let display = upower.display_device();
 	let profiles = cx.power_profiles();
@@ -27,6 +138,18 @@ pub fn power_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 
 	let bat_pct = cx.memo(move || {
 		display.with(|d| d.as_ref().map_or(0.0, |d| d.percent)) as u32
+	});
+
+	let bat_health = cx.memo(move || {
+		display.with(|d| {
+			let Some(d) = d.as_ref() else { return (0u32, None); };
+			if d.energy_full_design <= 0.0 {
+				return (0u32, None);
+			}
+			let pct = (d.energy_full / d.energy_full_design * 100.0).round() as u32;
+			let label = if pct >= 80 { "Good" } else if pct >= 50 { "Fair" } else { "Poor" };
+			(pct.clamp(0, 100), Some(label.to_string()))
+		})
 	});
 
 	let is_charging = cx.memo(move || {
@@ -89,9 +212,21 @@ pub fn power_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 	});
 
 	let charge_limit_80 = cx.signal(false);
-	let has_threshold = cx.signal(false);
+	// Detect the sysfs charge-threshold file at startup so the UI only
+	// offers the conservation/full-charge toggle when the kernel exposes it.
+	let has_threshold = cx.signal({
+		std::fs::read_dir("/sys/class/power_supply")
+			.ok()
+			.and_then(|entries| {
+				entries
+					.filter_map(Result::ok)
+					.any(|entry| entry.path().join("charge_control_end_threshold").exists())
+					.then_some(())
+			})
+			.is_some()
+	});
 
-	let set_charge_limit = move |limit80: bool| {
+	let set_charge_limit: Rc<dyn Fn(bool)> = Rc::new(move |limit80: bool| {
 		charge_limit_80.set(limit80);
 		has_threshold.set(true);
 		let pct = if limit80 { "80" } else { "100" };
@@ -99,6 +234,22 @@ pub fn power_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 		run("sh", &["-c", &format!(
 			"for f in /sys/class/power_supply/BAT*/charge_control_end_threshold; do [ -e \"$f\" ] && echo {pct} > \"$f\" 2>/dev/null; done; for c in /sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode; do [ -e \"$c\" ] && echo {cons} > \"$c\" 2>/dev/null; done"
 		)]);
+	});
+
+	// -----------------------------------------------------------------------
+	// BATTERY CARD — hero gauge + bottom RATE / REMAINING / HEALTH strip
+	// -----------------------------------------------------------------------
+
+	let shell_w = 226.0;
+	let shell_h = 58.0;
+	let fill_w = move || (shell_w - 20.0) * bat_pct.get() as f32 / 100.0;
+	let pct_color = move || {
+		let t = theme.get();
+		if bat_pct.get() >= 50 {
+			t.on_primary()
+		} else {
+			t.palette.text
+		}
 	};
 
 	let battery_card = m3_card(theme)
@@ -118,9 +269,9 @@ pub fn power_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 						.padding(0, 10)
 						.style(Style::new()
 							.height(22.0)
-							.radius(RADIUS_MD)
-							.background(if is_charging.get() { theme.get().palette.surface_alt } else { Color::rgba(theme.get().palette.success.r, theme.get().palette.success.g, theme.get().palette.success.b, 0x3C) })
-							.border(1.0, if is_charging.get() { theme.get().palette.accent } else { theme.get().palette.success }))
+							.radius(RADIUS_PILL)
+							.background(theme.get().surface_container_highest())
+							.border(0.0, Color::rgba(0, 0, 0, 0)))
 						.child(Text::new(move || state_text.get()).style(Style::new()
 							.color(if is_charging.get() { theme.get().palette.accent } else { theme.get().palette.success })
 							.font(type_label_small()))),
@@ -130,45 +281,79 @@ pub fn power_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 			move || has_battery.get(),
 			move |_cx| {
 				Column::new()
-					.gap(8)
+					.align(Align::Center)
+					.justify(Justify::Center)
+					.style(Style::new().grow(1.0))
 					.child(
-						Row::new()
-							.gap(8)
-							.align(Align::Center)
-							.style(Style::new().height(40.0))
-							.child(
-								Text::new(move || format!("{}%", bat_pct.get()))
-									.style(Style::new().color(if bat_pct.get() <= 20 && is_discharging.get() { theme.get().palette.danger } else { theme.get().palette.text }).font(type_display_small())),
-							)
-							.child_when(
-								move || is_charging.get(),
-								move |_cx| {
-									crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.accent, 18.0)
-								},
-							),
-					)
-					.child(
-						Row::new()
-							.gap(4)
-							.align(Align::Center)
-							.style(Style::new().height(8.0))
+						Stack::new()
+							.style(Style::new().width(shell_w).height(shell_h))
+							// Battery shell: rounded surface_container_highest vessel.
 							.child(
 								Column::new()
-									.style(Style::new().grow(1.0).height(8.0).background(muted_track(&theme.get().palette)).radius(RADIUS_PILL))
-									.child_when(
-										move || bat_pct.get() > 0,
-										move |_cx| {
-											Column::new()
-												.style(move || {
-													Style::new()
-														.width((290.0 - 2.0 * CARD_PADDING) * bat_pct.get() as f32 / 100.0)
-														.height(8.0)
-														.background(if bat_pct.get() <= 20 && is_discharging.get() { theme.get().palette.danger } else { theme.get().palette.accent })
-														.radius(RADIUS_PILL)
-												})
-										},
-					)
+									.style(Style::new()
+										.width(shell_w)
+										.height(shell_h)
+										.radius(16.0)
+										.background(theme.get().surface_container_highest())
+										.border(0.0, Color::rgba(0, 0, 0, 0))),
 							)
+							// Active charge fill inside the shell.
+							.child(
+								Column::new()
+									.style(move || {
+										Style::new()
+											.left(10.0)
+											.top(10.0)
+											.width(fill_w())
+											.height(shell_h - 20.0)
+											.radius(13.0)
+											.background(theme.get().primary())
+									}),
+							)
+							// Percentage text + charging bolt overlaid in the pill.
+							.child(
+								Column::new()
+									.style(Style::new().left(0.0).top(0.0).width(shell_w).height(shell_h))
+									.align(Align::Center)
+									.justify(Justify::Center)
+									.child(
+										Row::new()
+											.gap(6)
+											.align(Align::Center)
+											.child(
+												Text::new(move || format!("{}%", bat_pct.get()))
+													.style(move || {
+														Style::new()
+															.font(text_bold(23.0))
+															.color(pct_color())
+													}),
+											)
+											.child_when(
+												move || is_charging.get(),
+												move |_cx| {
+													Text::new("bolt")
+														.style(move || {
+															Style::new()
+																.width(20.0)
+																.height(20.0)
+																.font(icon_font(20.0, true))
+																.color(pct_color())
+														})
+												},
+											),
+									),
+							)
+							// Positive terminal cap on the right edge.
+							.child(
+								Column::new()
+									.style(Style::new()
+										.left(shell_w - 7.0)
+										.top((shell_h - 22.0) / 2.0)
+										.width(5.0)
+										.height(22.0)
+										.radius(3.0)
+										.background(theme.get().surface_container_highest())),
+							),
 					)
 			},
 		)
@@ -187,10 +372,13 @@ pub fn power_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				.gap(SPACE_LG as u32)
 				.align(Align::Center)
 				.justify(Justify::SpaceBetween)
-				.style(Style::new()
-					.background(theme.get().palette.surface_alt)
-					.border(1.0, theme.get().palette.border)
-					.radius(RADIUS_MD))
+				.style(move || {
+					let t = theme.get();
+					Style::new()
+						.background(t.surface_container_highest())
+						.border(0.0, Color::rgba(0, 0, 0, 0))
+						.radius(RADIUS_MD)
+				})
 				.padding(10, 14)
 				.child(
 					Column::new()
@@ -215,15 +403,38 @@ pub fn power_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 									}
 								}
 							})
-						}).style(Style::new().color(theme.get().palette.text).font(type_title_small())))
+						}).style(Style::new().color(theme.get().palette.text).font(type_title_small()))),
 				)
 				.child(
 					Column::new()
 						.gap(0)
 						.child(Text::new("HEALTH").style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())))
-						.child(Text::new("Good").style(Style::new().color(theme.get().palette.accent).font(type_title_small()))),
+						.child(
+							Text::new(move || {
+								let (pct, label) = bat_health.get();
+								match label {
+									Some(l) => format!("{}% · {}", pct, l),
+									None => "Unknown".to_string(),
+								}
+							})
+							.style(move || {
+								let (pct, _) = bat_health.get();
+								let color = if pct >= 80 {
+									theme.get().palette.success
+								} else if pct >= 50 {
+									theme.get().palette.warning
+								} else {
+									theme.get().palette.danger
+								};
+								Style::new().color(color).font(type_title_small())
+							}),
+						),
 				),
 		);
+
+	// -----------------------------------------------------------------------
+	// PERFORMANCE PROFILE CARD — tall profile tiles + charge limit
+	// -----------------------------------------------------------------------
 
 	let profile_card = m3_card(theme)
 		.style(Style::new().width(356.0).height(TAB_CONTENT_H))
@@ -236,106 +447,58 @@ pub fn power_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
-				.style(Style::new().height(64.0))
+				.style(Style::new().height(120.0))
 				.children_keyed(
 					move || vec!["Saver", "Balanced", "Turbo"],
 					|s| s.to_string(),
-				move |_cx, label| {
-					let label = label.get();
-					let set_profile = set_profile.clone();
-					let glyph = match label {
-						"Saver" => "energy_savings_leaf",
-						"Turbo" => "flash_on",
-						_ => "speed",
-					};
+					move |_cx, label| {
+						let label = label.get();
+						let set_profile = set_profile.clone();
+						let glyph = match label {
+							"Saver" => "energy_savings_leaf",
+							"Turbo" => "bolt",
+							_ => "speed",
+						};
 						Button::new(
 							Column::new()
 								.align(Align::Center)
 								.justify(Justify::Center)
-								.gap(5)
-								.child(Text::new(glyph).style(move || {
-									let active = profile.get() == label;
-									Style::new().font(icon(16.0)).color(if active { theme.get().palette.accent } else { theme.get().palette.text_muted })
-								}))
-								.child(Text::new(label).style(move || {
-									let active = profile.get() == label;
-									Style::new().color(if active { theme.get().palette.text } else { theme.get().palette.text_muted }).font(type_body_medium())
-								})),
+								.gap(8)
+								.child(
+									Text::new(glyph).style(move || {
+										let t = theme.get();
+										Style::new()
+											.width(28.0)
+											.height(28.0)
+											.font(icon_font(28.0, profile.get() == label))
+											.color(if profile.get() == label { t.on_secondary_container() } else { t.palette.text_muted })
+									}),
+								)
+								.child(
+									Text::new(label).style(move || {
+										let t = theme.get();
+										Style::new()
+											.color(if profile.get() == label { t.on_secondary_container() } else { t.palette.text_muted })
+											.font(text_bold(13.0))
+									}),
+								),
 						)
 						.style(move || {
 							let active = profile.get() == label;
+							let t = theme.get();
 							Style::new()
 								.grow(1.0)
-								.height(64.0)
+								.height(120.0)
 								.radius(RADIUS_MD)
-								.background(if active { theme.get().palette.surface_alt } else { theme.get().palette.surface_alt })
-								.border(1.0, if active { theme.get().palette.accent } else { theme.get().palette.border })
-								.color(if active { theme.get().palette.text } else { theme.get().palette.text_muted })
+								.border(0.0, Color::rgba(0, 0, 0, 0))
+								.background(if active { t.secondary_container() } else { t.surface_container_highest() })
 						})
 						.cursor(CursorShape::Pointer)
-						.on_click(move |_| set_profile(&label))
+						.on_click(move |_| set_profile(label))
 					},
 				)
 		)
-		.child(
-			Column::new()
-				.style(
-					Style::new()
-						.grow(1.0)
-						.background(theme.get().palette.surface_alt)
-						.border(1.0, theme.get().palette.border)
-						.radius(RADIUS_MD),
-				)
-				.padding(12, 14)
-				.gap(8)
-				.child(
-					Column::new()
-						.gap(2)
-						.child(Text::new("MAX CHARGE LIMIT").style(Style::new().color(theme.get().palette.text).font(type_label_small())))
-						.child(
-							Text::new(move || {
-								if has_threshold.get() {
-									if charge_limit_80.get() { "80% Conservation active".to_string() } else { "100% Full Charge active".to_string() }
-								} else {
-									"Sysfs charge threshold not exposed by kernel".to_string()
-								}
-							})
-							.style(Style::new().color(theme.get().palette.text_muted).font(type_body_small())),
-						),
-				)
-				.child(
-					Row::new()
-						.gap(8)
-						.align(Align::Center)
-						.style(Style::new().height(28.0).opacity(if has_threshold.get() { 1.0 } else { 0.45 }))
-						.child(
-							Button::new(Text::new("80% Conservation").style(Style::new().color(if charge_limit_80.get() { theme.get().on_accent() } else { theme.get().palette.text }).font(type_label_small())))
-								.style(move || {
-									Style::new()
-										.grow(1.0)
-										.height(28.0)
-										.radius(RADIUS_SM)
-										.background(if charge_limit_80.get() { theme.get().palette.accent } else { theme.get().palette.surface_alt })
-										.border(1.0, if charge_limit_80.get() { theme.get().palette.accent } else { theme.get().palette.border }).color(theme.get().palette.text)
-								})
-								.cursor(CursorShape::Pointer)
-								.on_click(move |_| set_charge_limit(true)),
-						)
-						.child(
-							Button::new(Text::new("100% Full Charge").style(Style::new().color(if !charge_limit_80.get() { theme.get().on_accent() } else { theme.get().palette.text }).font(type_label_small())))
-								.style(move || {
-									Style::new()
-										.grow(1.0)
-										.height(28.0)
-										.radius(RADIUS_SM)
-										.background(if !charge_limit_80.get() { theme.get().palette.accent } else { theme.get().palette.surface_alt })
-										.border(1.0, if !charge_limit_80.get() { theme.get().palette.accent } else { theme.get().palette.border }).color(theme.get().palette.text)
-								})
-								.cursor(CursorShape::Pointer)
-								.on_click(move |_| set_charge_limit(false)),
-						),
-				),
-		);
+		.child(profile_bottom(theme, charge_limit_80, has_threshold, set_charge_limit));
 
 	let power_actions = [
 		("Suspend", "bedtime", "systemctl", vec!["suspend"], theme.get().palette.text),

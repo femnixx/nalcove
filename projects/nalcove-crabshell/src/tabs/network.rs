@@ -7,12 +7,13 @@
 use crabshell::prelude::*;
 use crate::theme::*;
 use crate::ui::m3_card;
+use crate::icons::Icon;
 
 const LEFT_CARD_W: f32 = 330.0;
 const RIGHT_CARD_W: f32 = TAB_CONTENT_W - LEFT_CARD_W - PANE_GAP;
 const WIFI_ROW_W: f32 = RIGHT_CARD_W - 2.0 * CARD_PADDING;
 
-pub fn network_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
+pub fn network_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
 	let network = cx.network();
 	let devices = network.devices();
 	let wifi_networks = network.wifi_networks();
@@ -972,7 +973,7 @@ fn labeled_input(
 	label: &'static str,
 	value: Signal<String>,
 	placeholder: &'static str,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Row {
 	Row::new()
 		.gap(8)
@@ -1002,7 +1003,7 @@ fn labeled_password_row(
 	value: Signal<String>,
 	placeholder: &'static str,
 	show: Signal<bool>,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Row {
 	let toggle = show.clone();
 	Row::new()
@@ -1028,16 +1029,19 @@ fn labeled_password_row(
 					.font(type_body_small())),
 		)
 		.child(
-			Button::new(Text::glyph(move || {
-				if show.get() {
-					"visibility_off".to_string()
-				} else {
-					"visibility".to_string()
-				}
-			}))
-				.style(Style::new().width(28.0).height(28.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_SM).color(theme.get().palette.text))
-				.cursor(CursorShape::Pointer)
-				.on_click(move |_cx| toggle.update(|v| *v = !*v)),
+			Button::new(
+				Text::new(move || {
+					if show.get() {
+						Icon::VisibilityOff.glyph().to_string()
+					} else {
+						Icon::Visibility.glyph().to_string()
+					}
+				})
+				.style(Style::new().font(icon(11.0)).color(theme.get().palette.text)),
+			)
+			.style(Style::new().width(28.0).height(28.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_SM).color(theme.get().palette.text))
+			.cursor(CursorShape::Pointer)
+			.on_click(move |_cx| toggle.update(|v| *v = !*v)),
 		)
 }
 
@@ -1045,7 +1049,7 @@ fn selector_pill(
 	label: &'static str,
 	value: Signal<String>,
 	current: &'static str,
-	theme: Signal<Theme>,
+	theme: Memo<Theme>,
 ) -> Button {
 	let check = value.clone();
 	let set = value.clone();

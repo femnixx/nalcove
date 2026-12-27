@@ -379,7 +379,7 @@ fn spawn_job(
 	});
 }
 
-fn metric_row(icon_glyph: &'static str, label: &'static str, value: Signal<String>, theme: Signal<Theme>) -> Row {
+fn metric_row(icon_glyph: &'static str, label: &'static str, value: Signal<String>, theme: Memo<Theme>) -> Row {
 	Row::new()
 		.gap(7)
 		.align(Align::Center)
@@ -396,7 +396,7 @@ fn metric_row(icon_glyph: &'static str, label: &'static str, value: Signal<Strin
 		)
 }
 
-fn segment_button(label: &'static str, target: &'static str, mode: Signal<String>, theme: Signal<Theme>) -> Button {
+fn segment_button(label: &'static str, target: &'static str, mode: Signal<String>, theme: Memo<Theme>) -> Button {
 	let mode_text = mode.clone();
 	let mode_style = mode.clone();
 	Button::new(Text::new(label).style(move || {
@@ -418,7 +418,7 @@ fn segment_button(label: &'static str, target: &'static str, mode: Signal<String
 	.on_click(move |_| mode.set(target.to_string()))
 }
 
-fn daily_row(day: Memo<Day>, theme: Signal<Theme>) -> Row {
+fn daily_row(day: Memo<Day>, theme: Memo<Theme>) -> Row {
 	let label = {
 		let day = day.clone();
 		move || day.get().label.clone()
@@ -468,7 +468,7 @@ fn daily_row(day: Memo<Day>, theme: Signal<Theme>) -> Row {
 		)
 }
 
-fn hourly_row(hour: Memo<Hour>, theme: Signal<Theme>) -> Row {
+fn hourly_row(hour: Memo<Hour>, theme: Memo<Theme>) -> Row {
 	let time = {
 		let hour = hour.clone();
 		move || hour.get().time.clone()
@@ -514,7 +514,7 @@ fn hourly_row(hour: Memo<Hour>, theme: Signal<Theme>) -> Row {
 		.child(Text::new(temp).style(Style::new().font(text_bold(11.0)).color(theme.get().palette.text)))
 }
 
-pub fn weather_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
+pub fn weather_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
 	let location = cx.signal(String::new());
 	let lat = cx.signal(0.0f64);
 	let lon = cx.signal(0.0f64);
@@ -658,7 +658,7 @@ pub fn weather_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 
 	let job_slot_poll = job_slot.clone();
 	let handle_job_poll = handle_job;
-	cx.interval(Duration::from_millis(100), move || {
+	cx.interval(Duration::from_millis(500), move || {
 		if let Ok(mut slot) = job_slot_poll.lock() {
 			if let Some(job) = slot.take() {
 				handle_job_poll(job);
@@ -913,12 +913,12 @@ pub fn weather_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 		.style(Style::new().width(283.0).grow(1.0))
 		.child(
 			ScrollView::new(daily_list)
-				.style(Style::new().width(283.0).grow(1.0))
+				.style(Style::new().width(283.0).grow(1.0).clip(true))
 				.visible(move || forecast_mode.get() == "Daily" && !area_daily.get().is_empty()),
 		)
 		.child(
 			ScrollView::new(hourly_list)
-				.style(Style::new().width(283.0).grow(1.0))
+				.style(Style::new().width(283.0).grow(1.0).clip(true))
 				.visible(move || area_mode.get() == "Hourly" && !area_hourly.get().is_empty()),
 		)
 		.visible(move || {

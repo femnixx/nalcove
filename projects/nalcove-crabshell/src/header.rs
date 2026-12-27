@@ -89,7 +89,7 @@ pub fn header(
 	collapse: impl Fn(&Cx) + 'static + Clone,
 	more_expanded: Signal<bool>,
 	header_h: impl Fn() -> f32 + Copy + 'static,
-	theme_signal: Signal<Theme>,
+	theme_signal: Memo<Theme>,
 ) -> Column {
 	let clock = cx.clock(Precision::Minute);
 	let date_time = move || clock.with(|c| c.strftime("%a %-d %b · %I:%M %p").to_string());
@@ -158,7 +158,7 @@ pub fn header(
 
 	Column::new()
 		.style(move || Style::new().width(EXPANDED_W).height(header_h()))
-		.padding(0, CARD_PADDING as u32)
+		.padding(8, CARD_PADDING as u32)
 		.gap(4)
 		.child(
 			Row::new()
