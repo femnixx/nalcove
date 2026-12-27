@@ -112,6 +112,13 @@ pub fn home_tab(
 	let mic_muted = cx.signal(false);
 	let out_muted = cx.signal(false);
 	let active_ws = cx.signal(1u32);
+	let niri_for_ws = niri.clone();
+	cx.effect(move || {
+		let all = niri_for_ws.workspaces().get();
+		if let Some(fw) = all.iter().find(|w| w.is_focused) {
+			active_ws.set(fw.idx);
+		}
+	});
 
 	let out_default = audio.default_sink();
 	let in_default = audio.default_source();
@@ -174,8 +181,8 @@ pub fn home_tab(
 				list.iter()
 					.find(|s| &s.name == n)
 					.map(|s| s.description.clone())
-			})
-		});
+		})
+	});
 		desc.unwrap_or_else(|| name.unwrap_or_else(|| "Default Output".to_string()))
 	};
 	let source_label = move || {
@@ -242,6 +249,21 @@ pub fn home_tab(
 					"Unknown Artist".to_string()
 				} else {
 					p.artists.join(", ")
+				}
+			})
+		})
+	});
+
+	let mpris_art = cx.memo(move || {
+		active_player.with(|p| {
+			p.as_ref().and_then(|p| {
+				let url = p.art_url.trim();
+				if url.is_empty() {
+					None
+				} else if let Some(path) = url.strip_prefix("file://") {
+					Some(std::path::PathBuf::from(path))
+				} else {
+					None
 				}
 			})
 		})
@@ -403,13 +425,18 @@ pub fn home_tab(
 										.radius(6.0)
 										.background(theme.get().secondary_container()),
 								)
-								.child(
-									m3_icon_fn(
-										move || Icon::Media,
-										move || true,
-										move || theme.get().on_secondary_container(),
-										14.0,
-									),
+								.child_when(
+									move || mpris_art.get().is_some(),
+									move |_cx| {
+										let path = mpris_art.get().unwrap();
+										Image::new(path).fit(Fit::Cover).width(28).height(28)
+									},
+								)
+								.child_when(
+									move || mpris_art.get().is_none(),
+									move |_cx| {
+										m3_icon_fn(move || Icon::Media, move || true, move || theme.get().on_secondary_container(), 14.0)
+									},
 								),
 						)
 						.child(
@@ -860,26 +887,32 @@ pub fn home_tab(
 			move || (1..=10u32).collect::<Vec<_>>(),
 			|id| *id,
 			move |_cx, id| {
-				let id = id.get();
-				let active = active_ws.get() == id;
+				let idx = id.get();
 				let niri = niri_grid.clone();
+				let all = niri.workspaces().get_untracked();
+				let focused_output = all.iter().find(|w| w.is_focused).and_then(|w| w.output.clone());
+				let ws_opt = all.iter().find(|w| w.output == focused_output && w.idx == idx).cloned();
+				let exists = ws_opt.is_some();
+				let is_active = ws_opt.as_ref().map(|w| w.is_focused).unwrap_or(false);
+				let ws_id = ws_opt.map(|w| w.id);
 				Button::new(
-					Text::new(id.to_string())
-				.style(Style::new().color(if active { theme.get().on_accent() } else { theme.get().palette.text_muted }).font(text_bold(15.0))),
+					Text::new(idx.to_string())
+				.style(Style::new().color(if is_active { theme.get().on_accent() } else { theme.get().palette.text_muted }).font(text_bold(15.0))),
 			)
 			.style(move || {
 				Style::new()
 					.width(35.0)
 					.height(32.0)
 					.radius(RADIUS_SM)
-						.background(if active { theme.get().palette.accent } else { theme.get().palette.surface_alt })
-						.border(1.0, if active { theme.get().palette.accent } else { theme.get().palette.border })
-						.color(if active { theme.get().on_accent() } else { theme.get().palette.text_muted })
+						.background(if is_active { theme.get().palette.accent } else { theme.get().palette.surface_alt })
+						.border(1.0, if is_active { theme.get().palette.accent } else { theme.get().palette.border })
+						.color(if is_active { theme.get().on_accent() } else { theme.get().palette.text_muted })
 				})
-				.cursor(CursorShape::Pointer)
+				.cursor(if exists { CursorShape::Pointer } else { CursorShape::Default })
 				.on_click(move |_| {
-					niri.focus_workspace(id as u64);
-					active_ws.set(id);
+					if let Some(id) = ws_id {
+						niri.focus_workspace(id);
+					}
 				})
 			},
 		);
@@ -904,16 +937,28 @@ pub fn home_tab(
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(
 					small_icon_button(Icon::ChevronLeft, move || {
-						let id = active_ws.get().saturating_sub(1).max(1);
-						niri_prev.focus_workspace(id as u64);
-						active_ws.set(id);
+						let all = niri_prev.workspaces().get_untracked();
+						let focused_output = all.iter().find(|w| w.is_focused).and_then(|w| w.output.clone());
+						let mut ws: Vec<_> = all.into_iter().filter(|w| w.output == focused_output).collect();
+						ws.sort_by_key(|w| w.idx);
+						if let Some(pos) = ws.iter().position(|w| w.is_focused) {
+							if pos > 0 {
+								niri_prev.focus_workspace(ws[pos - 1].id);
+							}
+						}
 					}, theme),
 				)
 				.child(
 					small_icon_button(Icon::ChevronRight, move || {
-						let id = active_ws.get().saturating_add(1).min(10);
-						niri_next.focus_workspace(id as u64);
-						active_ws.set(id);
+						let all = niri_next.workspaces().get_untracked();
+						let focused_output = all.iter().find(|w| w.is_focused).and_then(|w| w.output.clone());
+						let mut ws: Vec<_> = all.into_iter().filter(|w| w.output == focused_output).collect();
+						ws.sort_by_key(|w| w.idx);
+						if let Some(pos) = ws.iter().position(|w| w.is_focused) {
+							if pos + 1 < ws.len() {
+								niri_next.focus_workspace(ws[pos + 1].id);
+							}
+						}
 					}, theme),
 				),
 		);
