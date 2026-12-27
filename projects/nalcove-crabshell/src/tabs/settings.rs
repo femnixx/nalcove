@@ -8,9 +8,11 @@
 //! migrated on load. The header seeds from [`saved_theme`] and updates its
 //! reactive theme when appearance toggles change.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crabshell::ShellExt;
 use crabshell_reactive::Signal;
 use crabshell_ui::prelude::*;
 use crabshell_ui::{ScrollView, TextInput};
@@ -240,6 +242,8 @@ pub struct GeneralSettings {
   pub top_margin_px: i32,
   #[serde(default)]
   pub shell_style: ShellStyle,
+  #[serde(default)]
+  pub notch_outputs: HashMap<String, bool>,
 }
 
 impl Default for GeneralSettings {
@@ -264,6 +268,7 @@ impl Default for GeneralSettings {
       exclusive_zone: false,
       top_margin_px: 0,
       shell_style: ShellStyle::Notch,
+      notch_outputs: HashMap::new(),
     }
   }
 }
@@ -750,6 +755,13 @@ const CATEGORIES: &[Category] = &[
     settings: APPEARANCE_SETTINGS,
   },
   Category {
+    id: "displays",
+    label: "Displays",
+    icon: "\u{f108}",
+    desc: "Per-output control for where the notch appears.",
+    settings: &[],
+  },
+  Category {
     id: "modules",
     label: "Modules",
     icon: "\u{f0ec}",
@@ -945,6 +957,7 @@ struct GeneralSignals {
   exclusive_zone: Signal<bool>,
   top_margin_px: Signal<i32>,
   shell_style: Signal<ShellStyle>,
+  notch_outputs: Signal<HashMap<String, bool>>,
 }
 
 impl AppearanceSignals {
@@ -985,6 +998,7 @@ impl GeneralSignals {
       exclusive_zone: self.exclusive_zone.get(),
       top_margin_px: self.top_margin_px.get(),
       shell_style: self.shell_style.get(),
+      notch_outputs: self.notch_outputs.get(),
     }
   }
 }
@@ -1104,6 +1118,7 @@ impl Draft {
       exclusive_zone: cx.signal(config.general.exclusive_zone),
       top_margin_px: cx.signal(config.general.top_margin_px),
       shell_style: cx.signal(config.general.shell_style),
+      notch_outputs: cx.signal(config.general.notch_outputs.clone()),
     };
     let appearance = AppearanceSignals {
       theme: cx.signal(config.appearance.theme.clone()),
@@ -1232,6 +1247,9 @@ impl Draft {
       .exclusive_zone
       .set(cfg.general.exclusive_zone);
     self.general.top_margin_px.set(cfg.general.top_margin_px);
+    self.general
+      .notch_outputs
+      .set(cfg.general.notch_outputs.clone());
     self.appearance
       .high_contrast
       .set(cfg.appearance.high_contrast);
@@ -1382,6 +1400,24 @@ impl Draft {
       tabs.push(tab.to_owned());
     }
     self.set_visible_hub_tabs(tabs);
+  }
+
+  fn set_notch_output(&self, name: String, show: bool) {
+    let mut cfg = self.snapshot();
+    cfg.general.notch_outputs.insert(name, show);
+    self.sync_from_config(&cfg);
+    let _ = save_config_at(&cfg, &self.path);
+  }
+
+  fn toggle_notch_output(&self, name: &str) {
+    let show = !self
+      .general
+      .notch_outputs
+      .get()
+      .get(name)
+      .copied()
+      .unwrap_or(true);
+    self.set_notch_output(name.to_owned(), show);
   }
 
   fn set_hover_trigger(&self, trigger: String) {
@@ -2070,6 +2106,125 @@ fn visible_tabs_control(draft: &Draft, theme_signal: Signal<Theme>) -> Column {
   columns
 }
 
+fn notch_outputs_control(
+  draft: Draft,
+  cx: &Cx,
+  theme_signal: Signal<Theme>,
+  row_w: f32,
+) -> Column {
+  let outputs = cx.outputs();
+  let items = Column::new()
+    .gap(4)
+    .style(Style::new().width(row_w))
+    .children_keyed(
+      move || outputs.get(),
+      |o| o.name.clone(),
+      move |_cx, o| {
+        let draft = draft.clone();
+        let info = o.get();
+        let name = info.name.clone();
+        let label = name.clone();
+        let lookup_text = name.clone();
+        let lookup_style = name.clone();
+        let click_name = name.clone();
+        let desc = {
+          let mut d = info.description.clone();
+          if d.trim().is_empty() {
+            d = format!("{} {}", info.make, info.model);
+          }
+          let d = d.trim().to_owned();
+          if d.is_empty() {
+            format!("{}×{}", info.width, info.height)
+          } else {
+            d
+          }
+        };
+        let toggle = Button::new(
+          Text::new(move || {
+            let on = draft
+              .general
+              .notch_outputs
+              .get()
+              .get(&lookup_text)
+              .copied()
+              .unwrap_or(true);
+            if on { "On" } else { "Off" }.to_owned()
+          })
+          .style(move || {
+            let on = draft
+              .general
+              .notch_outputs
+              .get()
+              .get(&lookup_style)
+              .copied()
+              .unwrap_or(true);
+            let palette = theme_signal.get().palette;
+            Style::new()
+              .width(64.0)
+              .height(28.0)
+              .padding(0, 10)
+              .radius(RADIUS_MD)
+              .background(if on { palette.accent } else { palette.surface })
+              .border(1.0, if on { palette.accent } else { palette.border })
+              .color(if on { palette.accent_text } else { palette.text_muted })
+              .font(type_body_small())
+          }),
+        )
+        .cursor(CursorShape::Pointer)
+        .on_click(move |_| draft.toggle_notch_output(&click_name));
+        Row::new()
+          .gap(8)
+          .align(Align::Center)
+          .justify(Justify::SpaceBetween)
+          .style(
+            Style::new()
+              .width(row_w)
+              .height(48.0)
+              .padding(0, 12)
+              .radius(RADIUS_MD)
+              .background(theme_signal.get().palette.surface_alt)
+              .border(1.0, theme_signal.get().palette.border),
+          )
+          .child(
+            Column::new()
+              .gap(1)
+              .style(Style::new().grow(1.0).min_width(0.0))
+              .child(
+                Text::new(label)
+                  .elide(Elide::End)
+                  .style(move || {
+                    let palette = theme_signal.get().palette;
+                    Style::new().color(palette.text).font(type_body_small())
+                  }),
+              )
+              .child(
+                Text::new(desc.clone())
+                  .elide(Elide::End)
+                  .style(move || {
+                    let palette = theme_signal.get().palette;
+                    Style::new().color(palette.text_muted).font(type_body_small())
+                  }),
+              ),
+          )
+          .child(toggle)
+      },
+    );
+  Column::new()
+    .gap(6)
+    .style(Style::new().width(row_w))
+    .child(items)
+    .child_when(
+      move || outputs.get().is_empty(),
+      move |_| {
+        Text::new("No outputs detected.")
+          .style(move || {
+            let palette = theme_signal.get().palette;
+            Style::new().color(palette.text_muted).font(type_body_small())
+          })
+      },
+    )
+}
+
 fn wallpaper_path_control(draft: &Draft, theme_signal: Signal<Theme>) -> Row {
   let path = draft.appearance.wallpaper_path;
   let apply = draft.clone();
@@ -2372,6 +2527,7 @@ fn category_rows(cat: &'static Category) -> Vec<RowItem> {
       rows.push(RowItem::Custom("appearance.blur"));
     }
     "modules" => rows.push(RowItem::Custom("modules.visible_tabs")),
+    "displays" => rows.push(RowItem::Custom("displays.notch_outputs")),
     "keybinds" => {
       rows.push(RowItem::Custom("keybinds.hover_trigger"));
       rows.push(RowItem::Custom("keybinds.hover_delay"));
@@ -2617,6 +2773,29 @@ fn custom_row(
       190.0,
       theme_signal,
     ),
+    "displays.notch_outputs" => Row::new()
+      .gap(0)
+      .align(Align::Start)
+      .style(
+        Style::new()
+          .width(row_w)
+          .padding(12, 12)
+          .radius(RADIUS_MD)
+          .background(theme_signal.get().palette.surface_alt)
+          .border(1.0, theme_signal.get().palette.border),
+      )
+      .child({
+        let control = notch_outputs_control(draft.clone(), cx, theme_signal, row_w - 24.0);
+        Column::new()
+          .gap(8)
+          .style(Style::new().width(row_w - 24.0).min_width(0.0))
+          .child(m3_row_title(theme_signal, "Notch per display"))
+          .child(m3_subtitle(
+            theme_signal,
+            "Choose which outputs show the notch. Hidden outputs never display it.",
+          ))
+          .child(control)
+      }),
     "keybinds.hover_trigger" => row_shell(
       "Hover trigger",
       "What opens the hover peek.",
@@ -3056,14 +3235,25 @@ mod tests {
   }
 
   #[test]
-  fn catalog_has_five_m3_categories() {
+  fn catalog_has_six_m3_categories() {
     let ids: Vec<&str> = CATEGORIES.iter().map(|cat| cat.id).collect();
-    assert_eq!(ids, ["general", "appearance", "modules", "keybinds", "about"]);
+    assert_eq!(
+      ids,
+      ["general", "appearance", "displays", "modules", "keybinds", "about"]
+    );
     let labels: Vec<&str> = CATEGORIES.iter().map(|cat| cat.label).collect();
     assert_eq!(
       labels,
-      ["General", "Appearance", "Modules", "Keybinds / Behavior", "About"]
+      ["General", "Appearance", "Displays", "Modules", "Keybinds / Behavior", "About"]
     );
+    let displays = CATEGORIES
+      .iter()
+      .find(|cat| cat.id == "displays")
+      .expect("displays category");
+    assert!(displays.settings.is_empty());
+    assert!(category_rows(displays)
+      .iter()
+      .any(|row| matches!(row, RowItem::Custom(key) if *key == "displays.notch_outputs")));
     assert!(GENERAL_SETTINGS.iter().any(|s| s.key == "auto_collapse"));
     assert!(GENERAL_SETTINGS.iter().any(|s| s.key == "do_not_disturb"));
     assert!(GENERAL_SETTINGS.iter().any(|s| s.key == "pin_on_open"));
@@ -3082,6 +3272,23 @@ mod tests {
     keys.sort();
     keys.dedup();
     assert_eq!(keys.len(), CATEGORIES.iter().map(|c| c.settings.len()).sum::<usize>());
+  }
+
+  #[test]
+  fn notch_outputs_roundtrip_in_config() {
+    let mut cfg = Config::default();
+    assert!(cfg.general.notch_outputs.is_empty());
+    cfg.general
+      .notch_outputs
+      .insert("DP-1".to_owned(), false);
+    cfg.general.notch_outputs.insert("eDP-1".to_owned(), true);
+    let json = serde_json::to_string(&cfg).unwrap();
+    let back: Config = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.general.notch_outputs.get("DP-1"), Some(&false));
+    assert_eq!(back.general.notch_outputs.get("eDP-1"), Some(&true));
+    // Older configs without the field default to empty (all outputs show).
+    let legacy: Config = serde_json::from_str("{}").unwrap();
+    assert!(legacy.general.notch_outputs.is_empty());
   }
 
   #[test]

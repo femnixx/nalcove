@@ -10,35 +10,16 @@ use crabshell::prelude::*;
 pub const OBSIDIAN: Color = Color::hex("#0C0C0F");
 pub const SURFACE: Color = Color::hex("#141418");
 pub const SURFACE_LITE: Color = Color::hex("#1B1B20");
-pub const SURFACE_ELEVATED: Color = Color::hex("#1A1A1F");
-pub const CARD_BG: Color = Color::hex("#111115");
 pub const CARD_LIFT: Color = Color::hex("#141419");
-pub const CARD_BORDER: Color = Color::hex("#24242C");
-pub const CHIP_ACTIVE_BG: Color = Color::hex("#272438");
-pub const CHIP_ACTIVE_BORDER: Color = Color::hex("#6B5A8C");
-pub const INPUT_BG: Color = Color::hex("#151519");
-pub const INPUT_BORDER: Color = Color::hex("#26262C");
 pub const TRACK: Color = Color::hex("#242429");
-pub const CARD_ELEVATED: Color = Color::hex("#1E1E24");
-pub const BUTTON_BG: Color = Color::hex("#1D1D22");
-pub const BUTTON_BORDER: Color = Color::hex("#34343C");
-pub const TEXT_SECONDARY: Color = Color::hex("#A0A0A8");
 pub const RIM_LIGHT: Color = Color::hex("#3A3A42");
 pub const TEXT: Color = Color::hex("#F2F2F5");
-pub const TEXT_MUTED: Color = Color::hex("#A1A1AA");
-pub const TEXT_DIM: Color = Color::hex("#72727A");
 pub const ACCENT: Color = Color::hex("#A78BFA");
-pub const ACCENT_HOVER: Color = Color::hex("#B79CFF");
-pub const ACCENT_DEEP: Color = Color::hex("#8B5CF6");
 // Font Awesome glyph names used by mute toggles.
 pub const ICON_SPEAKER: &str = "\u{f028}";
 pub const ICON_SPEAKER_MUTED: &str = "\u{f026}";
 pub const ICON_MICROPHONE: &str = "\u{f130}";
 pub const ICON_MICROPHONE_MUTED: &str = "\u{f131}";
-
-// Notch shape colors (NotchShape.qml)
-pub const NOTCH_FILL: Color = Color::hex("#050505");
-pub const NOTCH_BORDER: Color = Color::hex("#3A3A42");
 
 // ---- Geometry ----
 pub const PILL_W: f32 = 290.0;

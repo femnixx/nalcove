@@ -466,6 +466,28 @@ pub fn window(
 
 	// Output width, to center the notch within the full-width panel.
 	let output_name = o.name();
+	let output_name_string = o.name().to_owned();
+	let show_notch = cx.signal(
+		load_config()
+			.general
+			.notch_outputs
+			.get(&output_name_string)
+			.copied()
+			.unwrap_or(true),
+	);
+	let show_notch_poll = show_notch;
+	cx.interval(Duration::from_millis(250), move || {
+		let cfg = load_config();
+		let show = cfg
+			.general
+			.notch_outputs
+			.get(&output_name_string)
+			.copied()
+			.unwrap_or(true);
+		if show_notch_poll.get_untracked() != show {
+			show_notch_poll.set(show);
+		}
+	});
 	let outputs = cx.outputs();
 	let output_w = cx.memo(move || {
 		outputs.with(|all| {
@@ -522,6 +544,7 @@ pub fn window(
 			}
 		})
 		.mask_content(true)
+		.visible(move || show_notch.get())
 		.on_key(move |_cx, e| {
 			if e.key == Key::Escape {
 				// Collapse to the pill when unlocked, or keep the pinned peek
