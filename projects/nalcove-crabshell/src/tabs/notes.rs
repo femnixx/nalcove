@@ -2,6 +2,7 @@
 //! with a lavender pill toggle, copy, and trash. Ported from `NotesTab.qml`.
 
 use crabshell::prelude::*;
+use crate::icons::Icon;
 use crate::tabs::{notes_path, small_icon_button};
 use crate::theme::*;
 use crate::ui::m3_switch;
@@ -223,8 +224,8 @@ pub fn notes_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 									Row::new()
 										.gap(8)
 										.align(Align::Center)
-										.child(small_icon_button("\u{f0c5}", copy, theme))
-										.child(small_icon_button("\u{f1f8}", trash, theme))
+										.child(small_icon_button(Icon::Copy, copy, theme))
+										.child(small_icon_button(Icon::Delete, trash, theme))
 										.child(m3_switch(_cx, theme, done, set_done)),
 								),
 						)
@@ -323,7 +324,7 @@ pub fn notes_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 						}),
 				)
 				.child(
-					Button::new(Text::new("\u{f03e}").style(Style::new().font(icon(12.0)).color(theme.get().palette.text)))
+					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text, 12.0))
 						.style(Style::new().width(38.0).height(INPUT_H).radius(RADIUS_MD).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |cx| {
@@ -360,7 +361,7 @@ pub fn notes_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 						}),
 				)
 				.child(
-					Button::new(Text::new(move || if confirm_clear.get() { "Confirm?" } else { "\u{f1f8}" }.to_string()).style(move || {
+					Button::new(Text::new(move || if confirm_clear.get() { "Confirm?" } else { "delete" }.to_string()).style(move || {
 							if confirm_clear.get() {
 								Style::new().font(type_body_small()).color(theme.get().palette.danger)
 							} else {

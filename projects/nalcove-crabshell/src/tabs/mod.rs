@@ -44,7 +44,9 @@ pub use weather::weather_tab;
 /// Shared styling/helpers for the ported tabs.
 
 use crabshell::prelude::*;
+use crate::icons::Icon;
 use crate::theme::*;
+use crate::ui::m3_icon_fn;
 
 #[allow(dead_code)]
 pub(crate) fn card(width: f32, height: f32, radius: f32, theme: Signal<Theme>) -> Column {
@@ -62,20 +64,23 @@ pub(crate) fn card(width: f32, height: f32, radius: f32, theme: Signal<Theme>) -
 
 /// A subtle 20x20 icon button for crowded card headers.
 pub(crate) fn small_icon_button(
-	glyph: &'static str,
+	icon: Icon,
 	on_click: impl Fn() + 'static + Clone,
 	theme: Signal<Theme>,
 ) -> Button {
-	Button::new(Text::new(glyph.to_string()).style(
-		Style::new().font(icon(10.0)).line_height(0.85).color(theme.get().palette.text_muted),
+	Button::new(m3_icon_fn(
+		move || icon,
+		move || false,
+		move || theme.get().palette.text_muted,
+		10.0,
 	))
 	.style(move || {
 		Style::new()
 			.width(20.0)
 			.height(20.0)
 			.radius(RADIUS_XS)
-			.background(theme.get().palette.surface_alt)
-			.border(1.0, theme.get().palette.border)
+			.background(theme.get().surface_container_highest())
+			.border(0.0, Color::rgba(0, 0, 0, 0))
 			.color(theme.get().palette.text_muted)
 	})
 	.hover_style(
@@ -90,20 +95,23 @@ pub(crate) fn small_icon_button(
 /// A subtle icon button (26x26) with hover feedback.
 #[allow(dead_code)]
 pub(crate) fn icon_button(
-	glyph: &'static str,
+	icon: Icon,
 	on_click: impl Fn() + 'static + Clone,
 	theme: Signal<Theme>,
 ) -> Button {
-	Button::new(Text::new(glyph.to_string()).style(
-		Style::new().font(icon(11.0)).line_height(0.85).color(theme.get().palette.text_muted),
+	Button::new(m3_icon_fn(
+		move || icon,
+		move || false,
+		move || theme.get().palette.text_muted,
+		11.0,
 	))
 	.style(move || {
 		Style::new()
 			.width(26.0)
 			.height(26.0)
 			.radius(RADIUS_SM)
-			.background(theme.get().palette.surface_alt)
-			.border(1.0, theme.get().palette.border)
+			.background(theme.get().surface_container_highest())
+			.border(0.0, Color::rgba(0, 0, 0, 0))
 			.color(theme.get().palette.text_muted)
 	})
 	.hover_style(

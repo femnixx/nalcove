@@ -143,7 +143,7 @@ pub fn power_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 							.child_when(
 								move || is_charging.get(),
 								move |_cx| {
-									Text::glyph("\u{f0e7}").style(Style::new().font(icon(18.0)).color(theme.get().palette.accent))
+									crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.accent, 18.0)
 								},
 							),
 					)
@@ -244,9 +244,9 @@ pub fn power_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 					let label = label.get();
 					let set_profile = set_profile.clone();
 					let glyph = match label {
-						"Saver" => "\u{f06c}",
-						"Turbo" => "\u{f0e7}",
-						_ => "\u{f24e}",
+						"Saver" => "energy_savings_leaf",
+						"Turbo" => "flash_on",
+						_ => "speed",
 					};
 						Button::new(
 							Column::new()
@@ -338,10 +338,10 @@ pub fn power_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 		);
 
 	let power_actions = [
-		("Suspend", "\u{f186}", "systemctl", vec!["suspend"], theme.get().palette.text),
-		("Reboot", "\u{f01e}", "systemctl", vec!["reboot"], theme.get().palette.warning),
-		("Shutdown", "\u{f011}", "systemctl", vec!["poweroff"], theme.get().palette.danger),
-		("Quit Niri", "\u{f00d}", "niri", vec!["msg", "action", "quit"], theme.get().palette.text),
+		("Suspend", "bedtime", "systemctl", vec!["suspend"], theme.get().palette.text),
+		("Reboot", "restart_alt", "systemctl", vec!["reboot"], theme.get().palette.warning),
+		("Shutdown", "power_settings_new", "systemctl", vec!["poweroff"], theme.get().palette.danger),
+		("Quit Niri", "logout", "niri", vec!["msg", "action", "quit"], theme.get().palette.text),
 	];
 
 	let actions_card = m3_card(theme)

@@ -6,36 +6,43 @@
 //! close actions. All eleven primary tabs are functional; the secondary row
 //! renders placeholders.
 //!
+//! Icons come from the typed [`Icon`] enum rendered by [`crate::ui::m3_icon_fn`
+//! with Material Symbols Rounded: active tabs use a `secondary_container` pill
+//! with a filled icon and `on_secondary_container` label, inactive tabs use an
+//! outlined icon.
+//!
 //! No lock or session APIs are used here: the pin button only pins the peek,
 //! and collapse returns the hub to State 0.
 
 use crabshell::prelude::*;
+use crate::icons::Icon;
 use crate::theme::*;
+use crate::ui::{m3_icon, m3_icon_fn};
 
 /// Primary tab order, matching `NotchXHeader.qml`'s first row.
-const PRIMARY_TABS: [(&str, &str); 11] = [
-	("Home", "\u{f015}"),
-	("Media", "\u{f001}"),
-	("Shelf", "\u{f07c}"),
-	("Notes", "\u{f02d}"),
-	("Calendar", "\u{f073}"),
-	("Audio", "\u{f1de}"),
-	("Timer", "\u{f017}"),
-	("Apps", "\u{f00a}"),
-	("Wallpaper", "\u{f03e}"),
-	("System", "\u{f085}"),
-	("Monitor", "\u{f108}"),
+const PRIMARY_TABS: [(&str, Icon); 11] = [
+	("Home", Icon::Home),
+	("Media", Icon::Media),
+	("Shelf", Icon::Shelf),
+	("Notes", Icon::Notes),
+	("Calendar", Icon::Calendar),
+	("Audio", Icon::Audio),
+	("Timer", Icon::Timer),
+	("Apps", Icon::Apps),
+	("Wallpaper", Icon::Wallpaper),
+	("System", Icon::System),
+	("Monitor", Icon::Monitor),
 ];
 
 /// Secondary tab order, matching the QML's More row.
-const SECONDARY_TABS: [(&str, &str); 7] = [
-	("Clipboard", "\u{f0ea}"),
-	("Bluetooth", "\u{f294}"),
-	("Network", "\u{f1eb}"),
-	("Power", "\u{f0e7}"),
-	("Notifs", "\u{f0f3}"),
-	("Weather", "\u{f0c2}"),
-	("Settings", "\u{f013}"),
+const SECONDARY_TABS: [(&str, Icon); 7] = [
+	("Clipboard", Icon::Clipboard),
+	("Bluetooth", Icon::Bluetooth),
+	("Network", Icon::Network),
+	("Power", Icon::Power),
+	("Notifs", Icon::Notifications),
+	("Weather", Icon::Weather),
+	("Settings", Icon::Settings),
 ];
 
 /// Functional tabs (all primary tabs plus the secondary overflow tabs).
@@ -109,7 +116,7 @@ pub fn header(
 	let visible_label = |label: &str| {
 		visible.is_empty() || visible.iter().any(|tab| tab == label)
 	};
-	let primary: Vec<(&'static str, &'static str)> = PRIMARY_TABS
+	let primary: Vec<(&'static str, Icon)> = PRIMARY_TABS
 		.iter()
 		.copied()
 		.filter(|(label, _)| visible_label(label))
@@ -119,25 +126,25 @@ pub fn header(
 	} else {
 		primary
 	};
-	let mut secondary: Vec<(&'static str, &'static str)> = SECONDARY_TABS
+	let mut secondary: Vec<(&'static str, Icon)> = SECONDARY_TABS
 		.iter()
 		.copied()
 		.filter(|(label, _)| visible_label(label))
 		.collect();
 	let current = current_tab.get();
 	if !visible.iter().any(|tab| tab == &current) && is_functional(&current) {
-		if let Some((label, glyph)) = PRIMARY_TABS
+		if let Some((label, icon)) = PRIMARY_TABS
 			.iter()
 			.copied()
 			.find(|(label, _)| *label == current)
 		{
-			primary.push((label, glyph));
-		} else if let Some((label, glyph)) = SECONDARY_TABS
+			primary.push((label, icon));
+		} else if let Some((label, icon)) = SECONDARY_TABS
 			.iter()
 			.copied()
 			.find(|(label, _)| *label == current)
 		{
-			secondary.push((label, glyph));
+			secondary.push((label, icon));
 		}
 	}
 
@@ -167,8 +174,8 @@ pub fn header(
 					toggle_pin,
 					collapse_to_peek,
 					collapse,
-								theme,
-			)),
+					theme,
+				)),
 		)
 		.child_when(
 			move || more_expanded.get(),
@@ -182,24 +189,25 @@ pub fn header(
 
 /// A row of icon+label tab chips.
 fn chips_row(
-	tabs: &[(&'static str, &'static str)],
+	tabs: &[(&'static str, Icon)],
 	current_tab: Signal<String>,
 	select_tab: impl Fn(&str) + 'static + Clone,
 	theme: Memo<Theme>,
 ) -> Row {
 	let mut row = Row::new().gap(6).align(Align::Center);
-	for &(label, glyph) in tabs {
+	for &(label, icon) in tabs {
 		let active = move || current_tab.get() == label;
-		row = row.child(tab_chip(label, glyph, active, select_tab.clone(), theme));
+		row = row.child(tab_chip(label, icon, active, select_tab.clone(), theme));
 	}
 	row
 }
 
-
-/// One primary/secondary tab chip.
+/// One primary/secondary tab chip. Active: `secondary_container` pill, filled
+/// icon and `on_secondary_container` label. Inactive: transparent, outlined
+/// (unfilled) icon, `text`/`text_muted` label.
 fn tab_chip(
 	label: &'static str,
-	glyph: &'static str,
+	icon: Icon,
 	active: impl Fn() -> bool + Copy + 'static,
 	select_tab: impl Fn(&str) + 'static + Clone,
 	theme: Memo<Theme>,
@@ -210,41 +218,40 @@ fn tab_chip(
 			.align(Align::Center)
 			.justify(Justify::Center)
 			.gap(1)
-			.child(
-				Text::new(glyph.to_string())
-				.selectable(false)
-				.style(move || {
-					let theme = theme.get();
-					Style::new()
-						.font(icon(10.0))
-						.color(if active() {
-							theme.palette.accent
-						} else if functional {
-							theme.palette.text
-						} else {
-							theme.palette.text_muted
-						})
-				}),
-			)
+			.child(m3_icon_fn(
+				move || icon,
+				move || active(),
+				move || {
+					let t = theme.get();
+					if active() {
+						t.on_secondary_container()
+					} else if functional {
+						t.palette.text
+					} else {
+						t.palette.text_muted
+					}
+				},
+				10.0,
+			))
 			.child(
 				Text::new(label)
-				.selectable(false)
-				.style(move || {
-					let theme = theme.get();
-					Style::new()
-						.color(if active() {
-							theme.palette.accent
-						} else if functional {
-							theme.palette.text
-						} else {
-							theme.palette.text_muted
-						})
-						.font(type_label_small())
-				}),
+					.selectable(false)
+					.style(move || {
+						let t = theme.get();
+						Style::new()
+							.color(if active() {
+								t.on_secondary_container()
+							} else if functional {
+								t.palette.text
+							} else {
+								t.palette.text_muted
+							})
+							.font(type_label_small())
+					}),
 			),
 	)
 	.style(move || {
-		let theme = theme.get();
+		let t = theme.get();
 		let on = active();
 		Style::new()
 			.width(50.0)
@@ -252,14 +259,14 @@ fn tab_chip(
 			.shrink(0.0)
 			.height(28.0)
 			.radius(RADIUS_SM)
-			.background(if on { theme.palette.surface_alt } else { Color::hex("#00000000") })
-			.border(1.0, if on { theme.palette.accent } else { Color::hex("#00000000") })
+			.background(if on { t.secondary_container() } else { Color::rgba(0, 0, 0, 0) })
+			.border(0.0, Color::rgba(0, 0, 0, 0))
 			.color(if on {
-				theme.palette.accent
+				t.on_secondary_container()
 			} else if functional {
-				theme.palette.text
+				t.palette.text
 			} else {
-				theme.palette.text_muted
+				t.palette.text_muted
 			})
 	})
 	.hover_style(Style::new().background(theme.get().palette.surface_alt))
@@ -270,7 +277,6 @@ fn tab_chip(
 		}
 	})
 }
-
 
 /// The More toggle that reveals/hides the secondary overflow row.
 fn more_chip(
@@ -286,36 +292,37 @@ fn more_chip(
 			.justify(Justify::Center)
 			.style(Style::new().height(24.0))
 			.child(
-				Text::new(if more_expanded.get() { "\u{f078}" } else { "\u{f077}" })
-					.selectable(false)
-					.style(move || {
-						let theme = theme.get();
-						Style::new()
-							.font(icon(12.0))
-							.color(if more_expanded.get() || has_active() {
-								theme.palette.accent
-							} else {
-								theme.palette.text_muted
-							})
-					}),
+				m3_icon_fn(
+					move || if more_expanded.get() { Icon::ChevronUp } else { Icon::ChevronDown },
+					move || more_expanded.get(),
+					move || {
+						let t = theme.get();
+						if more_expanded.get() || has_active() {
+							t.palette.accent
+						} else {
+							t.palette.text_muted
+						}
+					},
+					12.0,
+				),
 			)
 			.child(
 				Text::new("More")
-				.selectable(false)
-				.style(move || {
-					let theme = theme.get();
-					Style::new()
-						.color(if more_expanded.get() || has_active() {
-							theme.palette.accent
-						} else {
-							theme.palette.text_muted
-						})
-						.font(type_label_small())
-				}),
+					.selectable(false)
+					.style(move || {
+						let t = theme.get();
+						Style::new()
+							.color(if more_expanded.get() || has_active() {
+								t.palette.accent
+							} else {
+								t.palette.text_muted
+							})
+							.font(type_label_small())
+					}),
 			),
 	)
 	.style(move || {
-		let theme = theme.get();
+		let t = theme.get();
 		let on = more_expanded.get() || has_active();
 		Style::new()
 			.width(50.0)
@@ -323,15 +330,18 @@ fn more_chip(
 			.shrink(0.0)
 			.height(28.0)
 			.radius(RADIUS_SM)
-			.background(if on { theme.palette.surface_alt } else { Color::hex("#00000000") })
-			.border(1.0, if on { theme.palette.accent } else { Color::hex("#00000000") })
-			.color(if on { theme.palette.accent } else { theme.palette.text_muted })
+			.background(if on { t.secondary_container() } else { Color::rgba(0, 0, 0, 0) })
+			.border(0.0, Color::rgba(0, 0, 0, 0))
+			.color(if on {
+				t.on_secondary_container()
+			} else {
+				t.palette.text_muted
+			})
 	})
 	.hover_style(Style::new().background(theme.get().palette.surface_alt))
 	.cursor(CursorShape::Pointer)
 	.on_click(move |_| toggle())
 }
-
 
 /// Top-right status cluster: date/time, light-gray battery pill, and the
 /// pin / collapse-to-peek / close actions.
@@ -365,25 +375,30 @@ fn header_right(
 						.padding(0, 4)
 						.radius(14.0)
 						.background(theme.get().palette.surface_alt)
-						.border(1.0, theme.get().palette.border),
+						.border(0.0, Color::rgba(0, 0, 0, 0)),
 				)
 				.child(action_button(
-					"\u{f0ac}",
+					Icon::Pin,
 					move || pinned.get(),
 					move |_| toggle_pin(),
 					theme,
 				))
-				.child(action_button("\u{f078}", move || false, collapse_to_peek, theme))
-				.child(action_button("\u{f00d}", move || false, close, theme)),
+				.child(action_button(
+					Icon::Collapse,
+					move || false,
+					collapse_to_peek,
+					theme,
+				))
+				.child(action_button(Icon::Close, move || false, close, theme)),
 		)
 }
 
-
-/// Light-gray battery percentage pill. Shows a bolt while charging.
+/// Light-gray battery percentage pill. Shows a charging bolt icon while
+/// charging and a level-specific filled battery otherwise.
 fn battery_pill(battery: Memo<(u32, bool)>, theme: Memo<Theme>) -> Row {
 	let (pct, charging) = battery.get();
 	Row::new()
-		.gap(8)
+		.gap(6)
 		.align(Align::Center)
 		.justify(Justify::Center)
 		.style(
@@ -395,10 +410,11 @@ fn battery_pill(battery: Memo<(u32, bool)>, theme: Memo<Theme>) -> Row {
 				.color(theme.get().palette.bg),
 		)
 		.child(
-			Text::new(battery_glyph(pct, charging).to_string()).style(
-				Style::new()
-					.font(icon(11.0))
-					.color(theme.get().palette.bg),
+			m3_icon(
+				battery_glyph(pct, charging),
+				18.0,
+				true,
+				theme.get().palette.bg,
 			),
 		)
 		.child(
@@ -410,54 +426,56 @@ fn battery_pill(battery: Memo<(u32, bool)>, theme: Memo<Theme>) -> Row {
 		)
 }
 
-
 /// One circular utility button in the header action pill.
 fn action_button(
-	glyph: &'static str,
+	icon: Icon,
 	active: impl Fn() -> bool + Copy + 'static,
 	on_click: impl Fn(&Cx) + 'static + Clone,
 	theme: Memo<Theme>,
 ) -> Button {
 	Button::new(
-		Text::new(glyph)
-		.selectable(false)
-		.style(move || {
-			let theme = theme.get();
-			Style::new()
-				.font(icon(10.0))
-				.line_height(0.85)
-				.color(if active() { theme.on_accent() } else { theme.palette.text_muted })
-		})
-		.style(move || {
-			let theme = theme.get();
-			let on = active();
-			Style::new()
-				.width(24.0)
-				.height(24.0)
-				.radius(RADIUS_PILL)
-				.background(if on { theme.palette.accent } else { theme.palette.surface_alt })
-				.border(1.0, if on { theme.palette.accent } else { theme.palette.border })
-				.color(if on { theme.on_accent() } else { theme.palette.text_muted })
-		}),
+		m3_icon_fn(
+			move || icon,
+			move || active(),
+			move || {
+				let t = theme.get();
+				if active() {
+					t.on_accent()
+				} else {
+					t.palette.text_muted
+				}
+			},
+			10.0,
+		),
 	)
+	.style(move || {
+		let t = theme.get();
+		let on = active();
+		Style::new()
+			.width(24.0)
+			.height(24.0)
+			.radius(RADIUS_PILL)
+			.background(if on { t.palette.accent } else { t.palette.surface_alt })
+			.border(0.0, Color::rgba(0, 0, 0, 0))
+			.color(if on { t.on_accent() } else { t.palette.text_muted })
+	})
 	.cursor(CursorShape::Pointer)
 	.on_click(move |cx| on_click(cx))
 }
 
-
-fn battery_glyph(pct: u32, charging: bool) -> &'static str {
+fn battery_glyph(pct: u32, charging: bool) -> Icon {
 	if charging {
-		"\u{f0e7}"
+		Icon::BatteryChargingFull
 	} else if pct >= 85 {
-		"\u{f240}"
+		Icon::BatteryFull
 	} else if pct >= 60 {
-		"\u{f241}"
+		Icon::BatteryThreeQuarter
 	} else if pct >= 35 {
-		"\u{f242}"
+		Icon::BatteryHalf
 	} else if pct >= 15 {
-		"\u{f243}"
+		Icon::BatteryQuarter
 	} else {
-		"\u{f244}"
+		Icon::BatteryEmpty
 	}
 }
 

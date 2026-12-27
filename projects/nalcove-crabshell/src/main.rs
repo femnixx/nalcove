@@ -3,6 +3,7 @@
 //! are out of scope: this crate is notch + peek only.
 
 mod header;
+mod icons;
 mod ipc;
 mod notch;
 mod osd;

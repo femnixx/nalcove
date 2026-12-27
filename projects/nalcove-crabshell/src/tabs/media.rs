@@ -281,7 +281,7 @@ pub fn media_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 		.justify(Justify::Center)
 		.style(Style::new().height(40.0))
 		.child(
-			Button::new(Text::new("\u{f074}").style(Style::new().font(icon(11.0)).line_height(0.85).color(if shuffle.get() { theme.get().on_accent() } else { theme.get().palette.text_muted })))
+			Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Shuffle, move || false, move || if shuffle.get() { theme.get().on_accent() } else { theme.get().palette.text_muted }, 11.0))
 				.style(move || {
 					let on = shuffle.get();
 					Style::new()
@@ -296,15 +296,19 @@ pub fn media_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				.on_click(toggle_shuffle),
 		)
 		.child(
-			Button::new(Text::glyph("\u{f048}").style(Style::new().font(icon(16.0)).line_height(0.85).color(if has_player.get() { theme.get().palette.text } else { theme.get().palette.text_muted })))
+			Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::SkipPrevious, move || false, move || if has_player.get() { theme.get().palette.text } else { theme.get().palette.text_muted }, 16.0))
 				.style(Style::new().width(32.0).height(32.0).radius(16.0).background(Color::rgba(0, 0, 0, 0)))
 				.cursor(CursorShape::Pointer)
 				.on_click(previous),
 		)
 		.child(
 			Button::new(
-				Text::new(move || if playing.get() { "\u{f04c}" } else { "\u{f04b}" }.to_string())
-					.style(Style::new().font(icon(16.0)).line_height(0.85).color(theme.get().palette.text)),
+				crate::ui::icon_text_fn(
+					move || if playing.get() { crate::icons::Icon::Pause } else { crate::icons::Icon::Play },
+					move || true,
+					move || theme.get().palette.text,
+					16.0,
+				),
 			)
 			.style(move || {
 				let on = playing.get();
@@ -320,13 +324,13 @@ pub fn media_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 			.on_click(play_pause),
 		)
 		.child(
-			Button::new(Text::glyph("\u{f051}").style(Style::new().font(icon(16.0)).line_height(0.85).color(if has_player.get() { theme.get().palette.text } else { theme.get().palette.text_muted })))
+			Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::SkipNext, move || false, move || if has_player.get() { theme.get().palette.text } else { theme.get().palette.text_muted }, 16.0))
 				.style(Style::new().width(32.0).height(32.0).radius(16.0).background(Color::rgba(0, 0, 0, 0)))
 				.cursor(CursorShape::Pointer)
 				.on_click(next),
 		)
 		.child(
-			Button::new(Text::new("\u{f01e}").style(Style::new().font(icon(11.0)).line_height(0.85).color(if loop_active.get() { theme.get().on_accent() } else { theme.get().palette.text_muted })))
+			Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Repeat, move || false, move || if loop_active.get() { theme.get().on_accent() } else { theme.get().palette.text_muted }, 11.0))
 				.style(move || {
 					let on = loop_active.get();
 					Style::new()
@@ -345,7 +349,7 @@ pub fn media_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 		.gap(PANE_GAP as u32)
 		.align(Align::Center)
 		.style(Style::new().width(content_w).height(28.0))
-		.child(Text::glyph("\u{f028}").style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)))
+		.child(crate::ui::icon_text_fn(move || crate::icons::Icon::VolumeHigh, move || false, move || theme.get().palette.text_muted, 12.0))
 		.child(
 			m3_slider(theme, vol, 0.0, 100.0, 360.0, move |_v| {})
 		);
@@ -385,7 +389,7 @@ pub fn media_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 						.child_when(
 							move || art_path.get().is_none(),
 							move |_cx| {
-								Text::glyph("\u{f001}").style(Style::new().font(icon(48.0)).line_height(0.85).color(theme.get().palette.accent))
+								crate::ui::icon_text_fn(move || crate::icons::Icon::Album, move || false, move || theme.get().palette.accent, 48.0)
 							},
 						),
 				)
@@ -420,8 +424,7 @@ pub fn media_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 										.style(Style::new().color(theme.get().palette.text_muted).font(type_body_small())),
 								)
 								.child(
-									Text::new("\u{f017}")
-										.style(Style::new().font(icon(10.0)).color(theme.get().palette.accent)),
+									crate::ui::icon_text_fn(move || crate::icons::Icon::Media, move || false, move || theme.get().palette.accent, 10.0),
 								)
 								.child(
 									Text::new(move || if playing.get() { "Playing".to_string() } else { "Paused".to_string() })

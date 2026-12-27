@@ -625,7 +625,7 @@ pub fn timer_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 	// ---- Left column: circular progress ring ----
 
 	let ring_size = 200.0;
-	let ring_stroke = 4.5;
+	let ring_stroke = 8.0;
 	let ring_radius = (ring_size - ring_stroke) / 2.0;
 
 	let ring = Canvas::new(move |pen| {
@@ -641,10 +641,10 @@ pub fn timer_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 		let start_x = cxp;
 		let start_y = cyp - ring_radius;
 		let track = Path::new().move_to(Point::new(start_x, start_y)).arc(Point::new(cxp, cyp), ring_radius, -90.0, 360.0);
-		pen.stroke(&track, &Stroke::new(ring_stroke, theme.get().palette.border));
+		pen.stroke(&track, &Stroke::new(ring_stroke, theme.get().surface_container_highest()).cap(Cap::Round));
 		if progress > 0.001 {
 			let arc = Path::new().move_to(Point::new(start_x, start_y)).arc(Point::new(cxp, cyp), ring_radius, -90.0, progress * 360.0);
-			pen.stroke(&arc, &Stroke::new(ring_stroke, theme.get().palette.accent).cap(Cap::Round));
+			pen.stroke(&arc, &Stroke::new(ring_stroke, theme.get().primary()).cap(Cap::Round));
 		}
 	})
 	.style(Style::new().width(ring_size).height(ring_size));
@@ -679,42 +679,80 @@ pub fn timer_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 		.align(Align::Center)
 		.style(Style::new().height(PILL_BTN_H))
 		.child(
-			Button::new(Text::new("\u{f0e2}").style(Style::new().font(icon(13.0)).color(theme.get().palette.text_muted)))
-				.style(Style::new().width(32.0).height(PILL_BTN_H).radius(RADIUS_PILL).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
-				.cursor(CursorShape::Pointer)
-				.on_click(move |_| reset()),
+			Button::new(
+				crate::ui::m3_icon_fn(
+					move || crate::icons::Icon::Refresh,
+					move || false,
+					move || theme.get().palette.text_muted,
+					14.0,
+				),
+			)
+			.style(
+				Style::new()
+					.width(36.0)
+					.height(36.0)
+					.radius(RADIUS_PILL)
+					.background(theme.get().surface_container_highest())
+					.border(0.0, Color::rgba(0, 0, 0, 0))
+					.color(theme.get().palette.text_muted),
+			)
+			.cursor(CursorShape::Pointer)
+			.on_click(move |_| reset()),
 		)
 		.child(
 			Button::new(
-				Text::new(move || {
-					if running.get() {
-						"\u{f04c}".to_string()
-					} else {
-						"\u{f04b}".to_string()
-					}
-				})
-				.style(move || {
-					Style::new()
-						.font(icon(16.0))
-						.color(if running.get() { theme.get().on_accent() } else { theme.get().palette.text })
-				}),
+				Row::new()
+					.gap(8)
+					.align(Align::Center)
+					.child(
+						crate::ui::m3_icon_fn(
+							move || if running.get() { crate::icons::Icon::Pause } else { crate::icons::Icon::Play },
+							move || true,
+							move || theme.get().on_primary(),
+							16.0,
+						),
+					)
+					.child(
+						Text::new(move || if running.get() { "Pause".to_string() } else { "Play".to_string() })
+							.style(move || {
+								Style::new()
+									.color(theme.get().on_primary())
+									.font(text_bold(11.0))
+							}),
+					),
 			)
 			.style(move || {
 				Style::new()
-					.width(34.0)
-					.height(34.0)
+					.height(40.0)
+					.padding(0, 16)
 					.radius(RADIUS_PILL)
-					.background(if running.get() { theme.get().palette.accent } else { theme.get().palette.surface_alt })
-					.border(1.0, theme.get().palette.border).color(theme.get().palette.text)
+					.background(if running.get() { theme.get().palette.accent } else { theme.get().primary() })
+					.border(0.0, Color::rgba(0, 0, 0, 0))
+					.color(theme.get().on_primary())
 			})
 			.cursor(CursorShape::Pointer)
 			.on_click(move |_| running.update(|v| *v = !*v)),
 		)
 		.child(
-			Button::new(Text::new("\u{f051}").style(Style::new().font(icon(13.0)).color(theme.get().palette.text_muted)))
-				.style(Style::new().width(32.0).height(PILL_BTN_H).radius(RADIUS_PILL).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
-				.cursor(CursorShape::Pointer)
-				.on_click(move |_| complete()),
+			Button::new(
+				crate::ui::m3_icon_fn(
+					move || crate::icons::Icon::SkipNext,
+					move || false,
+					move || theme.get().palette.text_muted,
+					14.0,
+				),
+			)
+			.style(
+				Style::new()
+					.width(36.0)
+					.height(36.0)
+					.radius(RADIUS_PILL)
+					.background(theme.get().surface_container_highest())
+					.border(0.0, Color::rgba(0, 0, 0, 0))
+					.color(theme.get().palette.text_muted),
+			)
+			.cursor(CursorShape::Pointer)
+			.on_click(move |_| complete()),
 		);
 
 	const LEFT_W: f32 = 380.0;
@@ -729,7 +767,7 @@ pub fn timer_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				Text::new(move || format!("Custom · {}", format_clock(total.get())))
 					.style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())),
 			)
-			.child(Text::new("\u{f078}").style(Style::new().font(icon(9.0)).color(theme.get().palette.accent))),
+			.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.accent, 9.0)),
 	)
 	.style(
 		Style::new()
@@ -794,7 +832,7 @@ pub fn timer_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 					.child(
 						Column::new()
 							.justify(Justify::End)
-							.style(Style::new().width(chart_col_w).height(76.0).radius(RADIUS_SM).background(theme.get().palette.border))
+							.style(Style::new().width(chart_col_w).height(76.0).radius(RADIUS_SM).background(theme.get().surface_container_highest()))
 					.child(
 						Column::new().style(move || {
 							let mins = item.with(|d| d.3);

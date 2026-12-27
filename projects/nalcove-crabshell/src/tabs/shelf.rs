@@ -9,6 +9,7 @@
 use crabshell::prelude::*;
 use crate::shelf_store::*;
 use crate::theme::*;
+use crate::ui::*;
 use std::path::PathBuf;
 
 fn home() -> String {
@@ -331,7 +332,7 @@ pub fn shelf_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 						Row::new()
 							.gap(8)
 							.align(Align::Center)
-							.child(Text::new(format!("To {}", ext.to_uppercase())).style(Style::new().color(theme.get().palette.text).font(type_title_small()))),
+							.child(m3_row_title(theme, format!("To {}", ext.to_uppercase())))
 					)
 					.style(Style::new().height(26.0).padding(0, 10).radius(8.0).background(Color::rgba(0, 0, 0, 0)))
 					.cursor(CursorShape::Pointer)
@@ -351,7 +352,7 @@ pub fn shelf_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
-				.child(Text::new("\u{f067}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text)))
+				.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text, 11.0))
 				.child(Text::new("Add").style(Style::new().color(theme.get().palette.text).font(type_title_small()))),
 		)
 		.style(Style::new().height(PILL_BTN_H).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_LG).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
@@ -363,7 +364,7 @@ pub fn shelf_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
-				.child(Text::new("\u{f187}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text)))
+				.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text, 11.0))
 				.child(Text::new(if zip_mode.get() { "Cancel" } else { "Zip" }).style(Style::new().color(theme.get().palette.text).font(type_title_small()))),
 		)
 		.style(Style::new().height(PILL_BTN_H).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_LG).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
@@ -383,7 +384,7 @@ pub fn shelf_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 				Row::new()
 					.gap(8)
 					.align(Align::Center)
-					.child(Text::new("\u{f187}").style(Style::new().font(icon(11.0)).color(theme.get().on_accent())))
+					.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().on_accent(), 11.0))
 					.child(Text::new(move || format!("Zip ({}) {}", selected_paths().len(), if selected_paths().len() == 1 { "item" } else { "items" })).style(Style::new().color(theme.get().on_accent()).font(type_title_small()))),
 			)
 			.style(move || {
@@ -406,7 +407,7 @@ pub fn shelf_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
-				.child(Text::new("\u{f07c}").style(Style::new().font(icon(11.0)).color(if selected.with(|s| s.first().map(|p| p.to_lowercase().ends_with(".zip")).unwrap_or(false)) { theme.get().palette.text } else { theme.get().palette.text_muted })))
+				.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || if selected.with(|s| s.first().map(|p| p.to_lowercase().ends_with(".zip")).unwrap_or(false)) { theme.get().palette.text } else { theme.get().palette.text_muted }, 11.0))
 				.child(Text::new("Unzip").style(Style::new().color(if selected.with(|s| s.first().map(|p| p.to_lowercase().ends_with(".zip")).unwrap_or(false)) { theme.get().palette.text } else { theme.get().palette.text_muted }).font(type_title_small()))),
 		)
 		.style(move || {
@@ -428,9 +429,9 @@ pub fn shelf_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
-				.child(Text::new("\u{f03e}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text)))
+				.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text, 11.0))
 				.child(Text::new("Convert").style(Style::new().color(theme.get().palette.text).font(type_title_small())))
-				.child(Text::new("\u{f0d7}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text_muted))),
+				.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 11.0)),
 		)
 		.style(move || {
 			let enabled = has_image();
@@ -455,7 +456,7 @@ pub fn shelf_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 			Row::new()
 				.gap(8)
 				.align(Align::Center)
-				.child(Text::new("\u{f125}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text)))
+				.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text, 11.0))
 				.child(Text::new("Capture").style(Style::new().color(theme.get().palette.text).font(type_title_small()))),
 		)
 		.style(Style::new().height(PILL_BTN_H).padding(0, CARD_PADDING_COMPACT as u32).radius(RADIUS_LG).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
@@ -526,14 +527,13 @@ pub fn shelf_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 								.background(theme.get().palette.surface_alt)
 								.border(1.0, theme.get().palette.border),
 						)
-						.child(Text::new(if is_zip { "\u{f187}" } else { "\u{f016}" })
+						.child(Text::new(if is_zip { "archive" } else { "description" })
 							.style(Style::new().font(icon(20.0)).color(theme.get().palette.accent)))
 				},
 			);
 		let path_rm = path.clone();
 		let remove_btn = Button::new(
-			Text::new("\u{f00d}")
-				.style(Style::new().font(icon(9.0)).color(theme.get().palette.danger)),
+			crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.danger, 9.0),
 		)
 		.style(
 			Style::new()
@@ -717,10 +717,9 @@ pub fn shelf_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 								.align(Align::Center)
 								.justify(Justify::Center)
 								.gap(8)
-								.child(Text::new("\u{f07c}").style(Style::new().font(icon(18.0)).color(theme.get().palette.accent)))
+								.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.accent, 18.0))
 								.child(
-									Text::new("Drop files here, click + Add to open Files, or Capture a screenshot")
-										.style(Style::new().color(theme.get().palette.text_muted).font(text(12.0))),
+									m3_subtitle(theme, "Drop files here, click + Add to open Files, or Capture a screenshot")
 								),
 							)
 							.style(

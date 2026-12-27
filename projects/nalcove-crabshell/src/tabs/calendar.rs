@@ -230,7 +230,7 @@ fn time_panel(
 					Row::new()
 						.gap(4)
 						.align(Align::Center)
-						.child(step_button("\u{f06d}", picked_hour, -1, 24, theme))
+						.child(step_button("remove", picked_hour, -1, 24, theme))
 						.child(
 							Text::new(move || {
 								if use24.get() {
@@ -242,14 +242,14 @@ fn time_panel(
 							})
 							.style(Style::new().color(theme.get().palette.text).font(type_title_medium()).width(34.0).text_align(TextAlign::Center)),
 						)
-						.child(step_button("\u{f067}", picked_hour, 1, 24, theme))
+						.child(step_button("add", picked_hour, 1, 24, theme))
 						.child(Text::new(":").style(Style::new().width(12.0).color(theme.get().palette.accent).font(text_bold(16.0))))
-						.child(step_button("\u{f06d}", picked_minute, -1, 60, theme))
+						.child(step_button("remove", picked_minute, -1, 60, theme))
 						.child(
 							Text::new(move || format!("{:02}", picked_minute.get()))
 								.style(Style::new().color(theme.get().palette.text).font(type_title_medium()).width(34.0).text_align(TextAlign::Center)),
 						)
-						.child(step_button("\u{f067}", picked_minute, 1, 60, theme)),
+						.child(step_button("add", picked_minute, 1, 60, theme)),
 				)
 				.child(
 					Button::new(Text::new("Set Time").style(Style::new().color(theme.get().on_accent()).font(type_label_small()).text_align(TextAlign::Center)))
@@ -382,7 +382,7 @@ pub fn calendar_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 				.align(Align::Center)
 				.style(Style::new().height(26.0))
 				.child(
-					Button::new(Text::new("\u{f053}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text_muted)))
+					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 11.0))
 						.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| nav(-1)),
@@ -392,7 +392,7 @@ pub fn calendar_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 						.style(Style::new().color(theme.get().palette.text).font(type_title_medium()).text_align(TextAlign::Center)),
 				)
 				.child(
-					Button::new(Text::new("\u{f054}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text_muted)))
+					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 11.0))
 						.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| nav(1)),
@@ -520,7 +520,7 @@ pub fn calendar_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 							.gap(4)
 							.align(Align::Center)
 							.justify(Justify::Center)
-							.child(Text::new("\u{f017}").style(Style::new().font(icon(11.0)).color(if time_selected.get() { theme.get().palette.accent } else { theme.get().palette.text_muted })))
+							.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || if time_selected.get() { theme.get().palette.accent } else { theme.get().palette.text_muted }, 11.0))
 							.child(Text::new(move || effective_time(|| clock.get(), move || use24.get(), move || time_selected.get(), move || picked_hour.get(), move || picked_minute.get())).style(Style::new().color(if time_selected.get() { theme.get().palette.accent } else { theme.get().palette.text_muted }).font(type_body_small()))),
 				)
 					.style(move || {
@@ -547,7 +547,7 @@ pub fn calendar_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 					}),
 				)
 				.child(
-					Button::new(Text::new("\u{f067}").style(Style::new().font(icon(13.0)).color(theme.get().on_accent()).text_align(TextAlign::Center)))
+					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().on_accent(), 13.0))
 						.style(Style::new().width(38.0).height(INPUT_H).radius(RADIUS_MD).background(theme.get().palette.accent).color(theme.get().palette.text))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {
@@ -619,7 +619,7 @@ pub fn calendar_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 									.child(Text::new(rem.time.clone()).style(Style::new().color(theme.get().palette.accent).font(text_bold(10.0)))),
 							)
 							.child(
-								Button::new(Text::new("\u{f00d}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text_muted).text_align(TextAlign::Center)))
+								Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 11.0))
 									.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 									.cursor(CursorShape::Pointer)
 					.on_click(move |_| { reminders.update(|v| v.retain(|r| r.id != id)); let sel = selected.get_untracked(); let all = reminders.get(); persist_reminders(&sel, &all); })

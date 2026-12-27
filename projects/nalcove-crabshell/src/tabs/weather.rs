@@ -219,19 +219,19 @@ fn wmo_description(code: u8) -> String {
 
 fn wmo_glyph(code: u8) -> &'static str {
 	if code == 0 {
-		"\u{f185}"
+		"wb_sunny"
 	} else if code <= 3 {
-		"\u{f0c2}"
+		"partly_cloudy_day"
 	} else if code <= 48 {
-		"\u{f0c2}"
+		"partly_cloudy_day"
 	} else if code <= 67 || (80..=82).contains(&code) {
-		"\u{f043}"
+		"water_drop"
 	} else if code <= 77 {
-		"\u{f2dc}"
+		"ac_unit"
 	} else if code >= 95 {
-		"\u{f0e7}"
+		"flash_on"
 	} else {
-		"\u{f0c2}"
+		"partly_cloudy_day"
 	}
 }
 
@@ -522,7 +522,7 @@ pub fn weather_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 	let loading = cx.signal(false);
 	let temp = cx.signal("--°C".to_string());
 	let condition = cx.signal(String::new());
-	let current_icon = cx.signal("\u{f0c2}".to_string());
+	let current_icon = cx.signal("partly_cloudy_day".to_string());
 	let feels_like = cx.signal("--".to_string());
 	let temp_min = cx.signal("--".to_string());
 	let temp_max = cx.signal("--".to_string());
@@ -625,7 +625,7 @@ pub fn weather_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 						hourly.set(Vec::new());
 						temp.set("--°C".to_string());
 						condition.set("Loading...".to_string());
-						current_icon.set("\u{f0c2}".to_string());
+						current_icon.set("partly_cloudy_day".to_string());
 						start_weather();
 					}
 					None => {
@@ -644,7 +644,7 @@ pub fn weather_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 						hourly.set(Vec::new());
 						temp.set("--°C".to_string());
 						condition.set("Loading...".to_string());
-						current_icon.set("\u{f0c2}".to_string());
+						current_icon.set("partly_cloudy_day".to_string());
 						start_weather();
 					}
 					None => {
@@ -705,7 +705,7 @@ pub fn weather_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 									if badge_loc.get() {
 										current_icon.get()
 									} else {
-										"\u{f3c5}".to_string()
+										"cloud".to_string()
 									}
 								})
 								.style(Style::new().font(icon(20.0)).color(theme.get().palette.accent))),
@@ -748,7 +748,7 @@ pub fn weather_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 						),
 				)
 				.child(
-					Button::new(Text::glyph("\u{f021}").style(Style::new().font(icon(11.0)).color(theme.get().palette.accent)))
+					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.accent, 11.0))
 						.style(
 							Style::new()
 								.width(28.0)
@@ -794,7 +794,7 @@ pub fn weather_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 						Row::new()
 							.gap(5)
 							.align(Align::Center)
-							.child(Text::glyph("\u{f124}").style(Style::new().font(icon(10.0)).color(theme.get().palette.accent)))
+							.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.accent, 10.0))
 							.child(Text::new("Auto").style(Style::new().font(text_bold(11.0)).color(theme.get().palette.text))),
 					)
 					.style(
@@ -820,20 +820,20 @@ pub fn weather_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 					Column::new()
 						.style(Style::new().grow(1.0))
 						.justify(Justify::SpaceBetween)
-						.child(metric_row("\u{f2c9}", "Feels Like", feels_like.clone(), theme))
-						.child(metric_row("\u{f2c7}", "Temperature Max", temp_max.clone(), theme))
-						.child(metric_row("\u{f185}", "Sunrise", sunrise.clone(), theme))
-						.child(metric_row("\u{f07d}", "Elevation", elevation.clone(), theme))
-						.child(metric_row("\u{f017}", "Timezone", timezone.clone(), theme)),
+						.child(metric_row("device_thermostat", "Feels Like", feels_like.clone(), theme))
+						.child(metric_row("arrow_upward", "Temperature Max", temp_max.clone(), theme))
+						.child(metric_row("wb_twilight", "Sunrise", sunrise.clone(), theme))
+						.child(metric_row("height", "Elevation", elevation.clone(), theme))
+						.child(metric_row("add", "Timezone", timezone.clone(), theme)),
 				)
 				.child(
 					Column::new()
 						.style(Style::new().grow(1.0))
 						.justify(Justify::SpaceBetween)
-						.child(metric_row("\u{f2cb}", "Temperature Min", temp_min.clone(), theme))
-						.child(metric_row("\u{f0e4}", "Wind", wind.clone(), theme))
-						.child(metric_row("\u{f186}", "Sunset", sunset.clone(), theme))
-						.child(metric_row("\u{f185}", "UV Index", uv.clone(), theme)),
+						.child(metric_row("arrow_downward", "Temperature Min", temp_min.clone(), theme))
+						.child(metric_row("air", "Wind", wind.clone(), theme))
+						.child(metric_row("wb_twilight", "Sunset", sunset.clone(), theme))
+						.child(metric_row("brightness_6", "UV Index", uv.clone(), theme)),
 				),
 		);
 
@@ -874,7 +874,7 @@ pub fn weather_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 		.justify(Justify::Center)
 		.align(Align::Center)
 		.gap(6)
-		.child(Text::new("\u{f0c2}").style(Style::new().font(icon(24.0)).color(theme.get().palette.text_muted)))
+		.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 24.0))
 		.child(Text::new("No forecast yet").style(Style::new().font(type_body_medium()).color(theme.get().palette.text_muted)))
 		.child(Text::new("Search a city or use Auto").style(Style::new().font(type_body_small()).color(theme.get().palette.text_muted)))
 		.visible(move || {

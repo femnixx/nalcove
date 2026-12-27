@@ -5,7 +5,10 @@
 //! 2x5 workspace grid plus the 2x3 quick-toggle grid. Uses [`crate::ui`]
 //! primitives throughout so nothing can overflow `TAB_CONTENT_W × TAB_CONTENT_H`.
 
+use std::time::Duration;
+
 use crabshell::prelude::*;
+use crate::icons::Icon;
 use crate::tabs::{notes_path, run, screenshot_capture_command, small_icon_button, watch_change};
 use crate::theme::*;
 use crate::ui::*;
@@ -13,6 +16,49 @@ use crate::ui::*;
 	const GAP: u32 = 10;
 #[allow(dead_code)]
 const CARD_RADIUS: f32 = RADIUS_LG;
+
+fn read_uptime_secs() -> f64 {
+	std::fs::read_to_string("/proc/uptime")
+		.ok()
+		.and_then(|text| text.split_whitespace().next()?.parse().ok())
+		.unwrap_or(0.0)
+}
+
+fn format_uptime(secs: f64) -> String {
+	let secs = secs.max(0.0) as u64;
+	let h = secs / 3600;
+	let m = (secs % 3600) / 60;
+	if h > 0 {
+		format!("{}h {:02}m", h, m)
+	} else {
+		format!("{:02}m", m)
+	}
+}
+
+fn weather_icon(cond: Option<Condition>) -> Icon {
+	match cond {
+		Some(Condition::Clear) => Icon::WeatherSunny,
+		Some(Condition::PartlyCloudy) | Some(Condition::Overcast) => Icon::WeatherCloudy,
+		Some(Condition::Rain) | Some(Condition::Drizzle) | Some(Condition::Thunderstorm) => Icon::WeatherRain,
+		Some(Condition::Snow) => Icon::WeatherSnow,
+		_ => Icon::WeatherCloudy,
+	}
+}
+
+fn condition_label(cond: Condition) -> &'static str {
+	match cond {
+		Condition::Clear => "Clear",
+		Condition::PartlyCloudy => "Partly Cloudy",
+		Condition::Overcast => "Overcast",
+		Condition::Fog => "Fog",
+		Condition::Drizzle => "Drizzle",
+		Condition::Rain => "Rain",
+		Condition::Snow => "Snow",
+		Condition::Thunderstorm => "Thunderstorm",
+		Condition::Unknown => "Unknown",
+		_ => "Unknown",
+	}
+}
 
 pub fn home_tab(
 	cx: &Cx,
@@ -142,63 +188,368 @@ pub fn home_tab(
 
 	// Clock + status.
 	let clock = cx.clock(Precision::Second);
+
+	// Uptime signal.
+	let uptime_secs = cx.signal(0.0f64);
+	let _uptime_tick = cx.interval(Duration::from_secs(60), move || {
+		uptime_secs.set(read_uptime_secs());
+	});
+
+	// Weather signal (read location from ~/.config/notch-niri/weather.json, fall back to Berlin).
+	let weather_location = std::fs::read_to_string(
+		format!(
+			"{}/.config/notch-niri/weather.json",
+			std::env::var("HOME").unwrap_or_else(|_| ".".to_string())
+		),
+	)
+	.ok()
+	.and_then(|text| {
+		let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+		let lat = value.get("lat")?.as_f64()?;
+		let lon = value.get("lon")?.as_f64()?;
+		Some((lat, lon))
+	});
+	let weather = cx.weather(
+		weather_location
+			.map_or(Location::Coordinates { latitude: 52.52, longitude: 13.40 }, |(lat, lon)| {
+				Location::Coordinates { latitude: lat, longitude: lon }
+			}),
+		Units::Metric,
+	);
+
+	// MPRIS media signals for mini player.
+	let mpris = cx.mpris();
+	let players = mpris.players();
+	let active_player = cx.memo(move || {
+		players.with(|list| {
+			list.iter()
+				.find(|p| p.status == PlaybackStatus::Playing)
+				.or_else(|| list.first())
+				.cloned()
+		})
+	});
+	let has_player = cx.memo(move || active_player.with(|p| p.is_some()));
+	let playing = cx.memo(move || {
+		active_player.with(|p| p.as_ref().map_or(false, |p| p.status == PlaybackStatus::Playing))
+	});
+	let mpris_title = cx.memo(move || {
+		active_player.with(|p| p.as_ref().map_or_else(|| "Nothing Playing".to_string(), |p| p.title.clone()))
+	});
+	let mpris_artist = cx.memo(move || {
+		active_player.with(|p| {
+			p.as_ref().map_or_else(|| "Unknown Artist".to_string(), |p| {
+				if p.artists.is_empty() {
+					"Unknown Artist".to_string()
+				} else {
+					p.artists.join(", ")
+				}
+			})
+		})
+	});
+
 	let clock_card = m3_card(theme)
 		.style(Style::new().width(140.0).height(TAB_CONTENT_H))
-		.padding(CARD_PADDING_COMPACT as u32, 8)
-		.gap(4)
+		.padding(10, 8)
+		.gap(10)
 		.child(
-			Row::new()
-				.gap(2)
+			// Section 1: Clock + date + status pill + uptime.
+			Column::new()
 				.align(Align::Center)
-				.style(Style::new().height(30.0))
-				.child(
-					Text::new(move || clock.with(|c| c.strftime("%I:%M").to_string()))
-						.style(Style::new().color(theme.get().palette.text).font(text_bold(22.0))),
-				)
-				.child(
-					Text::new(move || clock.with(|c| c.strftime("%p").to_string()))
-						.style(Style::new().color(theme.get().palette.accent).font(text_bold(14.0))),
-				),
-		)
-		.child(
-			Text::new(move || clock.with(|c| c.strftime("%A, %-d %b").to_string()))
-				.elide(Elide::End)
-				.style(Style::new().color(theme.get().palette.text_muted).font(text(14.0))),
-		)
-		.child(
-			Row::new()
-				.justify(Justify::Center)
-				.style(Style::new().height(20.0))
+				.gap(4)
 				.child(
 					Row::new()
-						.gap(4)
+						.gap(2)
 						.align(Align::Center)
-						.justify(Justify::Center)
-						.style(
-							Style::new()
-								.height(20.0)
-								.padding(0, 8)
-								.radius(RADIUS_SM)
-								.background(theme.get().palette.surface_alt)
-								.border(1.0, theme.get().palette.border),
+						.style(Style::new().height(30.0))
+						.child(
+							Text::new(move || clock.with(|c| c.strftime("%I:%M").to_string()))
+								.style(Style::new().color(theme.get().palette.text).font(text_bold(22.0))),
 						)
 						.child(
-							Column::new()
+							Text::new(move || clock.with(|c| c.strftime("%p").to_string()))
+								.style(Style::new().color(theme.get().palette.accent).font(text_bold(14.0))),
+						),
+				)
+				.child(
+					Text::new(move || clock.with(|c| c.strftime("%A, %-d %b").to_string()))
+						.elide(Elide::End)
+						.style(Style::new().color(theme.get().palette.text_muted).font(text(14.0))),
+				)
+				.child(
+					Row::new()
+						.gap(8)
+						.align(Align::Center)
+						.style(Style::new().height(20.0))
+						.child(
+							Row::new()
+								.gap(4)
+								.align(Align::Center)
+								.justify(Justify::Center)
 								.style(
 									Style::new()
-										.width(6.0)
-										.height(6.0)
-										.radius(3.0)
-										.background(theme.get().palette.accent),
+										.height(20.0)
+										.padding(0, 8)
+										.radius(RADIUS_SM)
+										.background(theme.get().palette.surface_alt)
+										.border(0.0, Color::rgba(0, 0, 0, 0)),
+								)
+								.child(
+									Column::new()
+										.style(
+											Style::new()
+												.width(6.0)
+												.height(6.0)
+												.radius(3.0)
+												.background(theme.get().palette.accent),
+										),
+								)
+								.child(
+									Text::new("Niri · Wayland").style(
+										Style::new().color(theme.get().palette.text_muted).font(text(9.0)),
+									),
 								),
 						)
 						.child(
-							Text::new("Niri · Wayland").style(
-								Style::new().color(theme.get().palette.text_muted).font(text(9.0)),
+							m3_icon_fn(
+								move || Icon::Schedule,
+								move || false,
+								move || theme.get().palette.text_muted,
+								12.0,
 							),
+						)
+						.child(
+							Text::new(move || format_uptime(uptime_secs.get()))
+								.style(Style::new().color(theme.get().palette.text_muted).font(text(9.0))),
 						),
 				),
-		);
+		)
+		.child(
+			// Section 2: Weather Glance sub-card.
+			Column::new()
+				.align(Align::Center)
+				.gap(6)
+				.style(
+					Style::new()
+						.width(124.0)
+						.background(theme.get().surface_container_highest())
+						.border(0.0, Color::rgba(0, 0, 0, 0))
+						.radius(RADIUS_MD),
+				)
+				.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
+				.child(
+					Row::new()
+						.gap(6)
+						.align(Align::Center)
+						.style(Style::new().height(20.0))
+						.child(
+							m3_icon_fn(
+								move || weather_icon(weather.with(|w| w.current.as_ref().map(|c| c.condition.clone()))),
+								move || true,
+								move || theme.get().palette.accent,
+								18.0,
+							),
+						)
+						.child(
+							Text::new(move || {
+								weather.with(|w| {
+									w.current.as_ref().map_or_else(
+										|| "--°".to_string(),
+										| c| format!("{:.0}°", c.temperature),
+									)
+								})
+							})
+							.style(Style::new().color(theme.get().palette.text).font(text_bold(14.0))),
+						)
+						.child(
+							Text::new(move || {
+								weather.with(|w| {
+									w.current.as_ref().map_or_else(
+										|| "--".to_string(),
+										| c| condition_label(c.condition).to_string(),
+									)
+								})
+							})
+							.elide(Elide::End)
+							.style(Style::new().color(theme.get().palette.text_muted).font(text(10.0))),
+						),
+				),
+		)
+		.child(
+			// Section 3: Mini media player sub-card.
+			Column::new()
+				.align(Align::Center)
+				.gap(8)
+				.style(
+					Style::new()
+						.width(124.0)
+						.background(theme.get().surface_container_highest())
+						.border(0.0, Color::rgba(0, 0, 0, 0))
+						.radius(RADIUS_MD),
+				)
+				.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
+				.child(
+					// Row 1: Track info.
+					Row::new()
+						.gap(8)
+						.align(Align::Center)
+						.child(
+							Column::new()
+								.align(Align::Center)
+								.justify(Justify::Center)
+								.style(
+									Style::new()
+										.width(28.0)
+										.height(28.0)
+										.radius(6.0)
+										.background(theme.get().secondary_container()),
+								)
+								.child(
+									m3_icon_fn(
+										move || Icon::Media,
+										move || true,
+										move || theme.get().on_secondary_container(),
+										14.0,
+									),
+								),
+						)
+						.child(
+							Column::new()
+								.align(Align::Start)
+								.gap(1)
+								.style(Style::new().width(64.0).clip(true))
+								.child(
+									Text::new(move || mpris_title.get())
+										.elide(Elide::End)
+										.style(Style::new().color(theme.get().palette.text).font(text_bold(12.0))),
+								)
+								.child(
+									Text::new(move || mpris_artist.get())
+										.elide(Elide::End)
+										.style(Style::new().color(theme.get().palette.text_muted).font(text(10.0))),
+								),
+						),
+				)
+				.child(
+					// Thin progress bar.
+					Row::new()
+						.style(
+							Style::new()
+								.width(100.0)
+								.height(3.0)
+								.radius(RADIUS_PILL)
+								.background(theme.get().surface_container()),
+						)
+						.child(
+							Column::new().style(
+								Style::new()
+									.width(60.0)
+									.height(3.0)
+									.radius(RADIUS_PILL)
+									.background(theme.get().palette.accent),
+							),
+						),
+				)
+				.child(
+					// Row 2: Transport controls.
+					Row::new()
+						.gap(12)
+						.justify(Justify::Center)
+						.align(Align::Center)
+						.child(
+							Button::new(
+								m3_icon_fn(
+									move || Icon::SkipPrevious,
+									move || false,
+									move || theme.get().palette.text_muted,
+									14.0,
+								),
+							)
+							.style(
+								Style::new()
+									.width(28.0)
+									.height(28.0)
+									.radius(14.0)
+									.background(Color::rgba(0, 0, 0, 0))
+									.border(0.0, Color::rgba(0, 0, 0, 0)),
+							)
+							.cursor(CursorShape::Pointer)
+							.on_click({
+								let m_prev = mpris.clone();
+								move |_| {
+									active_player.with(|p| {
+										if let Some(p) = p.as_ref() {
+											m_prev.previous(&p.id);
+										}
+									});
+								}
+							}),
+						)
+						.child(
+							Button::new(
+								m3_icon_fn(
+									move || if playing.get() { Icon::Pause } else { Icon::Play },
+									move || true,
+									move || theme.get().palette.text,
+									16.0,
+								),
+							)
+							.style(
+								Style::new()
+									.width(32.0)
+									.height(32.0)
+									.radius(16.0)
+									.background(theme.get().surface_container_highest())
+									.border(0.0, Color::rgba(0, 0, 0, 0)),
+							)
+							.cursor(CursorShape::Pointer)
+							.on_click({
+								let m_play = mpris.clone();
+								move |_| {
+									active_player.with(|p| {
+										if let Some(p) = p.as_ref() {
+											m_play.play_pause(&p.id);
+										}
+									});
+								}
+							}),
+						)
+						.child(
+							Button::new(
+								m3_icon_fn(
+									move || Icon::SkipNext,
+									move || false,
+									move || theme.get().palette.text_muted,
+									14.0,
+								),
+							)
+							.style(
+								Style::new()
+									.width(28.0)
+									.height(28.0)
+									.radius(14.0)
+									.background(Color::rgba(0, 0, 0, 0))
+									.border(0.0, Color::rgba(0, 0, 0, 0)),
+							)
+							.cursor(CursorShape::Pointer)
+							.on_click({
+								let m_next = mpris.clone();
+								move |_| {
+									active_player.with(|p| {
+										if let Some(p) = p.as_ref() {
+											m_next.next(&p.id);
+										}
+									});
+								}
+							}),
+						),
+				)
+				.child(
+					Text::new("No media playing")
+						.style(Style::new().color(theme.get().palette.text_muted).font(text(10.0)))
+						.visible(move || !has_player.get()),
+				),
+		)
+		.child(Spacer::new().style(Style::new().grow(1.0)));
 
 	let audio_out = audio.clone();
 	let audio_in = audio.clone();
@@ -262,8 +613,7 @@ pub fn home_tab(
 		.align(Align::Center)
 		.style(Style::new().width(200.0).height(20.0))
 		.child(
-			Text::new("\u{f185}")
-				.style(Style::new().font(icon(13.0)).color(theme.get().palette.text_muted)),
+			crate::ui::icon_text_fn(move || crate::icons::Icon::Brightness, move || false, move || theme.get().palette.text_muted, 13.0),
 		)
         .child(m3_slider(theme, bright, 0.0, 100.0, 128.0, move |v| {
 			if let Some(device) = brightness_devices.get_untracked().first() {
@@ -375,7 +725,7 @@ pub fn home_tab(
 				)
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(
-					small_icon_button("\u{f08e}", move || _on_select("Notes"), theme),
+					small_icon_button(Icon::Notes, move || _on_select("Notes"), theme),
 				),
 		)
 		.child(
@@ -423,14 +773,14 @@ pub fn home_tab(
 				.align(Align::Center)
 				.style(Style::new().height(24.0))
 				.child(
-					Text::new("NOTES")
+					Text::new("BLUETOOTH")
 						.elide(Elide::End)
 						.style(Style::new().color(theme.get().palette.text_muted).font(type_title_small())),
 				)
 				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(small_icon_button("\u{f021}", || {}, theme))
+				.child(small_icon_button(Icon::Refresh, || {}, theme))
 				.child(small_icon_button(
-					"\u{f013}",
+					Icon::Bluetooth,
 					|| run("blueman-manager", &[]),
 					theme,
 				)),
@@ -450,8 +800,7 @@ pub fn home_tab(
 								.align(Align::Center)
 								.style(Style::new().height(40.0).padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32))
 								.child(
-									Text::new("\u{f294}")
-										.style(Style::new().font(icon(13.0)).color(if device.connected { theme.get().palette.accent } else { theme.get().palette.text_muted })),
+									crate::ui::icon_text_fn(move || crate::icons::Icon::Bluetooth, move || false, move || if device.connected { theme.get().palette.accent } else { theme.get().palette.text_muted }, 13.0),
 								)
 								.child(
 									Column::new()
@@ -554,14 +903,14 @@ pub fn home_tab(
 				)
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(
-					small_icon_button("\u{f053}", move || {
+					small_icon_button(Icon::ChevronLeft, move || {
 						let id = active_ws.get().saturating_sub(1).max(1);
 						niri_prev.focus_workspace(id as u64);
 						active_ws.set(id);
 					}, theme),
 				)
 				.child(
-					small_icon_button("\u{f054}", move || {
+					small_icon_button(Icon::ChevronRight, move || {
 						let id = active_ws.get().saturating_add(1).min(10);
 						niri_next.focus_workspace(id as u64);
 						active_ws.set(id);
@@ -581,12 +930,12 @@ pub fn home_tab(
 				let i = i.get();
 				let glyph = move |i: u32| -> &'static str {
 					match i {
-						0 => "\u{f0e7}",
-						1 => "\u{f111}",
-						2 => "\u{f132}",
-						3 => "\u{f0c4}",
-						4 => "\u{f1fc}",
-						_ => "\u{f002}",
+						0 => "flash_on",
+						1 => "mic",
+						2 => "battery_full",
+						3 => "wifi",
+						4 => "bluetooth",
+						_ => "search",
 					}
 				};
 				Button::new(

@@ -653,8 +653,7 @@ let submit = {
 								.justify(Justify::SpaceBetween)
 								.style(Style::new().width(WIFI_ROW_W))
 								.child(
-									Text::glyph("\u{f1eb}")
-										.style(Style::new().font(icon(12.0)).color(if n.connected { theme.get().palette.accent } else { theme.get().palette.text })),
+									crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || if n.connected { theme.get().palette.accent } else { theme.get().palette.text }, 12.0),
 								)
 								.child(
 									Text::new(ssid.clone())
@@ -663,13 +662,13 @@ let submit = {
 								)
 								.child_when(
 									move || secured,
-									move |_cx| Text::glyph("\u{f023}").style(Style::new().font(icon(10.0)).color(theme.get().palette.text_muted)),
+									move |_cx| crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 10.0),
 								)
 								.child(
 									Text::new(format!("{}%", n.strength))
 										.style(Style::new().color(theme.get().palette.text_muted).font(type_body_small()).width(32.0).text_align(TextAlign::End)),
 								)
-								.child(Text::glyph("\u{f061}").style(Style::new().font(icon(10.0)).color(theme.get().palette.text_muted))),
+								.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 10.0)),
 						)
 						.style(Style::new().width(WIFI_ROW_W).height(40.0).padding(0, 12).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_MD).color(theme.get().palette.text))
 						.cursor(CursorShape::Pointer)
@@ -721,7 +720,7 @@ let submit = {
 						move |_cx| {
 							let disconnect_active = disconnect_active.clone();
 							Button::new(
-								Text::glyph("\u{f127}").style(Style::new().font(icon(12.0)).color(theme.get().palette.danger)),
+								crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.danger, 12.0),
 							)
 							.style(
 								Style::new()
@@ -790,7 +789,7 @@ let submit = {
 								}),
 							)
 							.child(
-								Button::new(Text::glyph("\u{f013}").style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)))
+								Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 12.0))
 									.style(Style::new().width(24.0).height(24.0).radius(RADIUS_SM).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 									.cursor(CursorShape::Pointer)
 									.on_click(move |_cx| show_static_ip.update(|v| *v = !*v)),
@@ -832,7 +831,7 @@ let submit = {
 				Column::new()
 					.align(Align::Center)
 					.gap(8)
-					.child(Text::glyph("\u{f00d}").style(Style::new().font(icon(32.0)).color(theme.get().palette.text_muted)))
+					.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 32.0))
 					.child(Text::new("Wi-Fi is turned off").style(Style::new().color(theme.get().palette.text).font(type_title_medium())))
 					.child(
 						Button::new(Text::new("Enable Wi-Fi").style(Style::new().color(theme.get().on_accent()).font(type_label_small())))
@@ -874,7 +873,7 @@ let submit = {
 							.gap(8)
 							.align(Align::Center)
 							.child(
-								Button::new(Text::glyph("\u{f021}").style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)))
+								Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 12.0))
 									.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 									.cursor(CursorShape::Pointer)
 									.on_click(rescan.clone()),
@@ -1031,9 +1030,9 @@ fn labeled_password_row(
 		.child(
 			Button::new(Text::glyph(move || {
 				if show.get() {
-					"\u{f070}".to_string()
+					"visibility_off".to_string()
 				} else {
-					"\u{f06e}".to_string()
+					"visibility".to_string()
 				}
 			}))
 				.style(Style::new().width(28.0).height(28.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_SM).color(theme.get().palette.text))

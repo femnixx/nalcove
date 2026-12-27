@@ -27,20 +27,20 @@ const SPLIT_W: f32 = (CONTENT_W - CARD_GAP) / 2.0;
 const SPLIT_INNER_W: f32 = SPLIT_W - 2.0 * CARD_PAD_H as f32;
 const FULL_INNER_W: f32 = CONTENT_W - 2.0 * CARD_PAD_H as f32;
 
-const CPU_GAUGE: &str = "\u{f2db}";
-const THERMOMETER: &str = "\u{f2c7}";
-const MEMORY_CHIP: &str = "\u{f538}";
-const NETWORK: &str = "\u{f1eb}";
-const DOWNLOAD: &str = "\u{f063}";
-const UPLOAD: &str = "\u{f062}";
-const CPU_ICON: &str = "\u{f126}";
-const GPU_ICON: &str = "\u{f0b0}";
-const OS_ICON: &str = "\u{f17c}";
-const KERNEL_ICON: &str = "\u{f085}";
-const WM_ICON: &str = "\u{f1ad}";
-const UPTIME_ICON: &str = "\u{f017}";
-const SYSTEM_ICON: &str = "\u{f0a0}";
-const RESOURCES_ICON: &str = "\u{f07a}";
+const CPU_GAUGE: &str = "speed";
+const THERMOMETER: &str = "thermostat";
+const MEMORY_CHIP: &str = "memory";
+const NETWORK: &str = "wifi";
+const DOWNLOAD: &str = "download";
+const UPLOAD: &str = "upload";
+const CPU_ICON: &str = "memory";
+const GPU_ICON: &str = "videogame_asset";
+const OS_ICON: &str = "desktop_windows";
+const KERNEL_ICON: &str = "computer";
+const WM_ICON: &str = "window";
+const UPTIME_ICON: &str = "schedule";
+const SYSTEM_ICON: &str = "computer";
+const RESOURCES_ICON: &str = "monitoring";
 
 // ---- Static system information (read once, cached for the process lifetime) ----
 
@@ -810,8 +810,8 @@ pub fn system_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 							Style::new()
 								.padding(SPACE_XS as u32, 8)
 								.radius(RADIUS_SM)
-								.background(theme.get().palette.surface_alt)
-								.border(1.0, theme.get().palette.border),
+								.background(theme.get().surface_container_highest())
+								.border(0.0, Color::rgba(0, 0, 0, 0)),
 						)
 						.child(
 							Text::new(move || {

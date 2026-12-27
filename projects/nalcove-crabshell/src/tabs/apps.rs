@@ -6,7 +6,7 @@ use crate::theme::*;
 use crabshell::prelude::*;
 use std::path::{Path, PathBuf};
 
-const FALLBACK_GLYPH: &str = "\u{f013}";
+const FALLBACK_GLYPH: &str = "settings";
 const GENERIC_ICON: &str = "application-x-executable";
 
 fn icon_dirs() -> Vec<PathBuf> {
@@ -502,9 +502,9 @@ pub fn apps_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 	let view_btn = Button::new(
 		Text::new(move || {
 			if view.get() == "list" {
-				"\u{f03a}".to_string()
+				"list".to_string()
 			} else {
-				"\u{f00a}".to_string()
+				"grid_view".to_string()
 			}
 		})
 		.style(Style::new().font(icon(11.0)).color(theme.get().palette.text_muted)),
@@ -529,7 +529,7 @@ pub fn apps_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 	});
 
 	let refresh_btn =
-		Button::new(Text::new("\u{f021}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text_muted)))
+		Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 11.0))
 			.style(
 				Style::new()
 					.width(28.0)
@@ -560,10 +560,10 @@ pub fn apps_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 					Row::new()
 						.gap(6)
 						.align(Align::Center)
-						.child(filter_pill("Recent", "\u{f017}"))
-						.child(filter_pill("All", "\u{f00a}"))
-						.child(filter_pill("Categories", "\u{f02c}"))
-						.child(filter_pill("Providers", "\u{f0e7}")),
+						.child(filter_pill("Recent", "add"))
+						.child(filter_pill("All", "grid_view"))
+						.child(filter_pill("Categories", "apps"))
+						.child(filter_pill("Providers", "flash_on")),
 				),
 		)
 		.child(Spacer::new().style(Style::new().grow(1.0)))
@@ -632,14 +632,11 @@ pub fn apps_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 			});
 
 			let sel_badge = is_selected.clone();
-			let badge_icon = Text::glyph("\u{f1b2}")
-				.style(move || {
-					Style::new().font(icon(11.0)).color(if sel_badge() {
+			let badge_icon = crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || if sel_badge() {
 						theme.get().on_accent()
 					} else {
 						theme.get().palette.text_muted
-					})
-				})
+					}, 11.0)
 				.visible(move || has_badge);
 
 			Button::new(
@@ -779,7 +776,7 @@ pub fn apps_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 				.border(1.0, theme.get().palette.border)
 				.radius(RADIUS_LG),
 		)
-		.child(Text::glyph("\u{f00a}").style(Style::new().font(icon(24.0)).color(theme.get().palette.accent)))
+		.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.accent, 24.0))
 		.child(
 			Text::new(move || {
 				if loaded.get() {
@@ -823,7 +820,7 @@ pub fn apps_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 				.radius(RADIUS_MD),
 		)
 		.child(
-			Button::new(Text::glyph("\u{f002}").style(Style::new().font(icon(12.0)).color(theme.get().palette.accent)))
+			Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.accent, 12.0))
 				.style(
 					Style::new()
 						.width(26.0)
@@ -851,7 +848,7 @@ pub fn apps_tab(cx: &Cx, theme: Signal<Theme>) -> Stack {
 		)
 		.child(
 			Button::new(
-				Text::glyph("\u{f011}").style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)),
+				crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 12.0),
 			)
 			.style(
 				Style::new()

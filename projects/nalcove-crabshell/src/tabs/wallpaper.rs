@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crabshell::prelude::*;
 use crate::theme::*;
+use crate::ui::*;
 
 #[derive(Clone, PartialEq)]
 struct WallEntry {
@@ -51,7 +52,7 @@ fn apply_wallpaper(path: &str) {
 	let _ = std::fs::write(format!("{}/wallpaper", config_dir), path);
 
 	if std::process::Command::new("swww")
-		.args(["img", path, "--transition-type", "fade", "--transition-duration", "0.4"])
+		.args(["img", path, "--transition-type", "cloud", "--transition-duration", "0.4"])
 		.spawn()
 		.is_ok()
 	{
@@ -157,9 +158,9 @@ pub fn wallpaper_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				.align(Align::Center)
 				.justify(Justify::Center)
 				.gap(2)
-				.style(Style::new().width(140.0).height(100.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_SM))
-				.child(Text::new("\u{f07b}").style(Style::new().font(icon(28.0)).color(theme.get().palette.text_muted)))
-				.child(Text::new(name).elide(Elide::End).style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())))
+				.style(Style::new().width(140.0).height(100.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_LG))
+				.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 28.0))
+				.child(m3_subtitle(theme, name).elide(Elide::End))
 		} else {
 			Column::new()
 				.align(Align::Center)
@@ -219,7 +220,7 @@ pub fn wallpaper_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 		.justify(Justify::Center)
 		.gap(PANE_GAP as u32)
 		.style(Style::new().width(TAB_CONTENT_W).grow(1.0))
-		.child(Text::new("No images here").style(Style::new().color(theme.get().palette.text_muted).font(type_body_medium())));
+		.child(m3_subtitle(theme, "No images here"));
 
 	let folder_button = {
 		let current_dir = current_dir.clone();
@@ -264,7 +265,7 @@ pub fn wallpaper_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				.align(Align::Center)
 				.style(Style::new().height(34.0))
 				.child(
-					Button::new(Text::new("\u{f062}").style(Style::new().font(icon(12.0)).color(theme.get().palette.text)))
+					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text, 12.0))
 						.style(Style::new().width(30.0).height(30.0).radius(RADIUS_SM).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {
@@ -283,7 +284,7 @@ pub fn wallpaper_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				.child(folder_button("Downloads", downloads_dir.clone()))
 				.child(folder_button("Home", home_dir.clone()))
 				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(Text::new("Double-click or Apply").style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())))
+				.child(m3_subtitle(theme, "Double-click or Apply"))
 				.child_when(
 					move || selected.get().is_some(),
 					move |_cx| {

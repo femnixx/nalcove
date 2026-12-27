@@ -4,14 +4,15 @@
 //! session-lock or screen-lock APIs.
 
 use crabshell::prelude::*;
+use crate::icons::Icon;
 use crate::tabs::run;
 use crate::theme::*;
-use crate::ui::m3_card;
+use crate::ui::{m3_card, m3_icon_fn};
 
 const CARD_W: f32 = (TAB_CONTENT_W - PANE_GAP) / 2.0;
 const CARD_CONTENT_W: f32 = CARD_W - 2.0 * CARD_PADDING;
 
-fn device_icon(name: &str) -> &'static str {
+fn device_icon(name: &str) -> Icon {
 	let n = name.to_lowercase();
 	if n.contains("headphone")
 		|| n.contains("buds")
@@ -19,15 +20,15 @@ fn device_icon(name: &str) -> &'static str {
 		|| n.contains("wh-")
 		|| n.contains("wf-")
 	{
-		"\u{f025}"
+		Icon::Headphones
 	} else if n.contains("controller")
 		|| n.contains("gamepad")
 		|| n.contains("xbox")
 		|| n.contains("dualsense")
 	{
-		"\u{f11b}"
+		Icon::Gamepad
 	} else {
-		"\u{f294}"
+		Icon::Bluetooth
 	}
 }
 
@@ -74,6 +75,7 @@ fn device_action_style(dev: &BluetoothDevice, theme: Signal<Theme>) -> Style {
 
 fn device_row(dev: Memo<BluetoothDevice>, bluetooth: Bluetooth, theme: Signal<Theme>) -> Row {
 	let name = dev.get().name.clone();
+	let dev_icon = device_icon(&name);
 
 	Row::new()
 		.gap(8)
@@ -93,12 +95,21 @@ fn device_row(dev: Memo<BluetoothDevice>, bluetooth: Bluetooth, theme: Signal<Th
 				.style(Style::new().width(24.0).height(24.0))
 				.align(Align::Center)
 				.justify(Justify::Center)
-				.child(Text::new(device_icon(&name)).style(move || {
-					let connected = dev.get().connected;
-					Style::new()
-						.font(icon(13.0))
-						.color(if connected { theme.get().palette.accent } else { theme.get().palette.text_muted })
-				})),
+				.child(
+				m3_icon_fn(
+					move || dev_icon,
+					move || false,
+					move || {
+						let connected = dev.get().connected;
+						if connected {
+							theme.get().palette.accent
+						} else {
+							theme.get().palette.text_muted
+						}
+					},
+					13.0,
+				),
+			)
 		)
 		.child(
 			Column::new()
@@ -261,15 +272,20 @@ pub fn bluetooth_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				Row::new()
 					.gap(8)
 					.align(Align::Center)
-					.child(Text::glyph("\u{f294}").style(move || {
-						Style::new()
-							.font(icon(12.0))
-							.color(if adapter_powered.get() {
+					.child(
+					m3_icon_fn(
+						move || Icon::Bluetooth,
+						move || false,
+						move || {
+							if adapter_powered.get() {
 								theme.get().palette.accent
 							} else {
 								theme.get().palette.text_muted
-							})
-					}))
+							}
+						},
+						12.0,
+					),
+				)
 					.child(
 						Text::new(move || {
 							if adapter_powered.get() {
@@ -317,13 +333,20 @@ pub fn bluetooth_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 						Row::new()
 							.gap(8)
 							.align(Align::Center)
-							.child(Text::glyph("\u{f021}").style(move || {
-								Style::new().font(icon(11.0)).color(if scanning.get() {
-									theme.get().palette.accent
-								} else {
-									theme.get().palette.text_muted
-								})
-							}))
+							.child(
+							m3_icon_fn(
+								move || Icon::Refresh,
+								move || false,
+								move || {
+									if scanning.get() {
+										theme.get().palette.accent
+									} else {
+										theme.get().palette.text_muted
+									}
+								},
+								11.0,
+							),
+						)
 							.child(
 								Text::new(move || {
 									if scanning.get() {
@@ -352,8 +375,12 @@ pub fn bluetooth_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				)
 				.child(
 					Button::new(
-						Text::glyph("\u{f013}")
-							.style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)),
+						m3_icon_fn(
+							move || Icon::Settings,
+							move || false,
+							move || theme.get().palette.text_muted,
+							12.0,
+						),
 					)
 					.style(
 						Style::new()

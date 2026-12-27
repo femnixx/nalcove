@@ -19,15 +19,8 @@ const CONTENT_W: f32 = CARD_W - 2.0 * CARD_PAD_H as f32 - BADGE - ROW_GAP;
 const CONTENT_H: f32 = CARD_H - 2.0 * CARD_PAD_V as f32;
 const TRACK_W: f32 = 210.0;
 
-const ICON_SPEAKER_OFF: &str = "\u{f026}";
-const ICON_SPEAKER_LOW: &str = "\u{f027}";
-const ICON_SPEAKER_HIGH: &str = "\u{f028}";
-const ICON_MIC: &str = "\u{f130}";
-const ICON_MIC_MUTED: &str = "\u{f131}";
-const ICON_RECORDING: &str = "\u{f111}";
-const ICON_RECORD_SAVED: &str = "\u{f03d}";
-const ICON_SCREENSHOT_SAVED: &str = "\u{f030}";
-const ICON_BRIGHTNESS: &str = "\u{f185}";
+use crate::icons::Icon;
+use crate::ui::m3_icon_fn;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OsdEvent {
@@ -108,31 +101,38 @@ impl OsdEvent {
         }
     }
 
-    fn icon(&self) -> &'static str {
+    fn icon(&self) -> Icon {
         match self {
             OsdEvent::SpeakerVolume { percent, muted } => {
-                if *muted {
-                    ICON_SPEAKER_OFF
+                if *muted || *percent == 0 {
+                    Icon::VolumeMute
+                } else if *percent < 50 {
+                    Icon::VolumeLow
                 } else {
-                    match *percent {
-                        0 => ICON_SPEAKER_OFF,
-                        p if p < 50 => ICON_SPEAKER_LOW,
-                        _ => ICON_SPEAKER_HIGH,
-                    }
+                    Icon::VolumeHigh
                 }
             }
             OsdEvent::SpeakerMute { muted } => {
-                if *muted { ICON_SPEAKER_OFF } else { ICON_SPEAKER_HIGH }
+                if *muted { Icon::VolumeMute } else { Icon::VolumeHigh }
             }
             OsdEvent::MicMute { muted } => {
-                if *muted { ICON_MIC_MUTED } else { ICON_MIC }
+                if *muted { Icon::MicOff } else { Icon::Mic }
             }
-            OsdEvent::MicVolume { .. } => ICON_MIC,
-            OsdEvent::Brightness { .. } => ICON_BRIGHTNESS,
-            OsdEvent::RecordingStarted { .. } => ICON_RECORDING,
-            OsdEvent::RecordingSaved { .. } => ICON_RECORD_SAVED,
-            OsdEvent::ScreenshotSaved { .. } => ICON_SCREENSHOT_SAVED,
+            OsdEvent::MicVolume { .. } => Icon::Mic,
+            OsdEvent::Brightness { .. } => Icon::Brightness,
+            OsdEvent::RecordingStarted { .. } => Icon::Record,
+            OsdEvent::RecordingSaved { .. } => Icon::Save,
+            OsdEvent::ScreenshotSaved { .. } => Icon::Screenshot,
         }
+    }
+
+    fn filled(&self) -> bool {
+        matches!(
+            self,
+            OsdEvent::RecordingStarted { .. }
+                | OsdEvent::RecordingSaved { .. }
+                | OsdEvent::ScreenshotSaved { .. }
+        )
     }
 
     fn icon_color(&self, t: &Theme) -> Color {
@@ -514,23 +514,18 @@ fn pill_content(osd: Osd) -> impl Widget {
                 .justify(Justify::Center)
                 .style(Style::new().width(BADGE).height(BADGE))
                 .child(
-                    Text::glyph(move || {
-                        active_osd
-                            .get()
-                            .map(|e| e.icon().to_string())
-                            .unwrap_or_else(|| ICON_SPEAKER_HIGH.to_string())
-                    })
-                    .style(move || {
-                        let t = theme.get();
-                        Style::new()
-                            .font(icon(18.0))
-                            .color(
-                                active_osd
-                                    .get()
-                                    .map(|e| e.icon_color(&t))
-                                    .unwrap_or(t.palette.accent),
-                            )
-                    }),
+                    m3_icon_fn(
+                        move || active_osd.get().map(|e| e.icon()).unwrap_or(Icon::VolumeHigh),
+                        move || active_osd.get().map(|e| e.filled()).unwrap_or(false),
+                        move || {
+                            let t = theme.get();
+                            active_osd
+                                .get()
+                                .map(|e| e.icon_color(&t))
+                                .unwrap_or(t.palette.accent)
+                        },
+                        18.0,
+                    ),
                 ),
         );
 

@@ -2084,8 +2084,7 @@ pub fn monitor_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				)
 				.child(
 					Button::new(
-						Text::glyph("\u{f021}")
-							.style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)),
+						crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 12.0),
 					)
 					.style(move || {
 						let t = theme.get();
@@ -2321,8 +2320,7 @@ pub fn monitor_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 			.gap(SPACE_SM as u32)
 			.style(Style::new().width(inspector_w).height(SLIDER_ROW_H))
 			.child(
-				Text::glyph("\u{f185}")
-					.style(Style::new().font(icon(14.0)).color(theme.get().palette.text_muted)),
+				crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 14.0),
 			)
 			.child(label)
 			.child(slider)

@@ -8,7 +8,63 @@ use crabshell::prelude::*;
 use crate::tabs::watch_change;
 use crate::ui::*;
 use crate::theme::*;
+use crate::icons::Icon;
 use std::collections::HashMap;
+
+/// Resolve a context-aware Material Symbols icon for an audio application.
+/// Real icon files are not loaded here (no icon-theme resolver is wired in);
+/// instead the PipeWire `application.icon_name` and `application.name` are
+/// mapped to the closest Material Symbols Rounded ligature so every app card
+/// shows a meaningful glyph instead of a generic gear.
+fn app_icon_for(app_name: &str, _icon_name: &str) -> Icon {
+	let name = app_name.to_lowercase();
+	// Browsers / web apps.
+	if name.contains("waterfox") || name.contains("firefox") || name.contains("chromium")
+		|| name.contains("chrome") || name.contains("edge") || name.contains("opera")
+	{
+		return Icon::Web;
+	}
+	// Media players.
+	if name.contains("spotify") || name.contains("mpv") || name.contains("vlc")
+		|| name.contains("audacious") || name.contains("amarok") || name.contains("rhythmbox")
+		|| name.contains("music") || name.contains("player")
+	{
+		return Icon::Media;
+	}
+	// Generic audio / mixer / system streams.
+	if name.contains("audio") || name.contains("sound") || name.contains("pulse")
+		|| name.contains("pipewire") || name.contains("pavucontrol")
+	{
+		return Icon::GraphicEq;
+	}
+	Icon::Web
+}
+
+/// Render an application icon inside a tonal M3 squircle container.
+fn app_icon_column(icon: Icon, theme: Signal<Theme>, size: f32) -> Column {
+	let t_bg = theme;
+	let t_fg = theme;
+	Column::new()
+		.align(Align::Center)
+		.justify(Justify::Center)
+		.style(move || {
+			let t = t_bg.get();
+			Style::new()
+				.width(size)
+				.height(size)
+				.radius(RADIUS_SM)
+				.background(t.secondary_container())
+				.border(0.0, Color::rgba(0, 0, 0, 0))
+		})
+		.child(
+			m3_icon_fn(
+				move || icon,
+				move || true,
+				move || t_fg.get().on_secondary_container(),
+				size * 0.55,
+			),
+		)
+}
 
 #[derive(Clone, PartialEq)]
 struct StreamInfo {
@@ -173,7 +229,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 		Row::new()
 			.gap(8)
 			.align(Align::Center)
-			.style(Style::new().height(20.0))
+			.style(Style::new().height(32.0))
 			.child(mute_btn(
 				move || out_muted.get(),
 				move |m| {
@@ -204,7 +260,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 		Row::new()
 			.gap(8)
 			.align(Align::Center)
-			.style(Style::new().height(20.0))
+			.style(Style::new().height(32.0))
 			.child(mute_btn(
 				move || in_muted.get(),
 				move |m| {
@@ -278,7 +334,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				.justify(Justify::Center)
 				.gap(8)
 				.style(Style::new().grow(1.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_LG))
-				.child(Text::new("\u{f001}").style(Style::new().font(icon(24.0)).color(theme.get().palette.accent)))
+				.child(m3_icon(Icon::VolumeHigh, 20.0, true, theme.get().palette.accent))
 				.child(Text::new("No applications currently using audio").style(Style::new().color(theme.get().palette.text_muted).font(type_body_medium()))),
 		);
 
@@ -291,32 +347,18 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				let group = group.get();
 				let name = group.name.clone();
 				let streams = group.streams.clone();
+				let streams_collapsed_src = streams.clone();
 				let out_vol = row_cx.signal(group.out_vol as f32);
 				let group_in_vol = row_cx.signal(group.out_vol as f32);
 				let sink = group.streams.first().map(|s| s.sink.clone()).unwrap_or_default();
 				let count = streams.len();
-				let audio_vol = audio.clone();
+				let group_icon = app_icon_for(&name, &group.icon);
+
 				let audio_for_streams = audio.clone();
 				let audio_group = audio.clone();
 				let streams_group = streams.clone();
 				let streams_vol = streams.clone();
 				let streams_vol_button = streams_vol.clone();
-
-				let streams_vol_out = streams_vol.clone();
-				let audio_vol_out = audio_vol.clone();
-				watch_change(row_cx, out_vol, move |v| {
-					for stream in &streams_vol_out {
-						if !stream.muted {
-							audio_vol_out.set_stream_volume(stream.index, v as u32);
-						}
-					}
-				});
-
-				watch_change(row_cx, group_in_vol, move |v| {
-					for stream in &streams_vol {
-						audio_vol.set_stream_volume(stream.index, v as u32);
-					}
-				});
 
 				let sink_items_vec = sink_items_fn();
 				let _sink_items = sink_items_vec.clone();
@@ -342,7 +384,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				let toggle_btn = {
 					let name = name.clone();
 					let groups = expanded_groups.clone();
-					Button::new(Text::new(move || if is_expanded_btn() { "\u{f078}".to_string() } else { "\u{f054}".to_string() }).style(Style::new().font(icon(10.0)).color(theme.get().palette.text_muted)))
+					Button::new(Text::new(move || if is_expanded_btn() { "expand_more".to_string() } else { "chevron_right".to_string() }).style(Style::new().font(icon(10.0)).color(theme.get().palette.text_muted)))
 						.style(Style::new().width(22.0).height(22.0).radius(RADIUS_XS).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {
@@ -367,7 +409,6 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				let source_items_list = source_items_vec.clone();
 				let stream_list = Column::new()
 					.gap(8)
-					.style(Style::new().padding(0, CARD_PADDING_COMPACT as u32))
 					.visible(move || count > 1 && is_expanded_visible())
 					.children_keyed(
 						move || streams.clone(),
@@ -380,39 +421,20 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 							let stream_vol = _row_cx.signal(s.volume as f32);
 							let stream_vol_in = _row_cx.signal(s.volume as f32);
 							let stream_muted = _row_cx.signal(s.muted as u32 as f32);
-							let audio_s = audio_for_streams.clone();
 							let audio_m = audio_for_streams.clone();
-							let audio_si = audio_for_streams.clone();
-							let streams_signal = audio_for_streams.streams();
-							_row_cx.effect(move || {
-								let current = streams_signal.with(|list| {
-									list.iter()
-										.find(|s| s.index == index)
-										.map(|s| (s.volume_percent, s.muted))
-								});
-								if let Some((v, muted)) = current {
-									let v = v as f32;
-									let m = muted as u32 as f32;
-									if (stream_vol.get() - v).abs() > 0.5 {
-										stream_vol.set(v);
-									}
-									if (stream_vol_in.get() - v).abs() > 0.5 {
-										stream_vol_in.set(v);
-									}
-									if (stream_muted.get() - m).abs() > 0.5 {
-										stream_muted.set(m);
-									}
-								}
-							});
 							let sink_items_inner = sink_items_vec.clone();
 							let source_items_inner = source_items_list.clone();
 
+							let audio_s_vol = audio_for_streams.clone();
+							let audio_s_slider = audio_for_streams.clone();
 							watch_change(_row_cx, stream_vol, move |v| {
-								audio_s.set_stream_volume(index, v as u32);
+								audio_s_vol.set_stream_volume(index, v as u32);
 							});
 
+							let audio_si_vol = audio_for_streams.clone();
+							let audio_si_slider = audio_for_streams.clone();
 							watch_change(_row_cx, stream_vol_in, move |v| {
-								audio_si.set_stream_volume(index, v as u32);
+								audio_si_vol.set_stream_volume(index, v as u32);
 							});
 
 							_row_cx.effect(move || {
@@ -433,31 +455,27 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 							let sink_open = _row_cx.signal(false);
 							let source_open = _row_cx.signal(false);
 
-							let row_inner_w = TAB_CONTENT_W - (SPACE_LG * 2.0);
+							let parent_inner_w = TAB_CONTENT_W - 2.0 * CARD_PADDING_COMPACT;
 							let app_info_w = 148.0;
-							let out_dropdown_w = 72.0;
-							let in_dropdown_w = 104.0;
-							let icon_w = 16.0;
+							let dropdown_w = 68.0;
+							let mute_w = 16.0;
 							let pct_w = 26.0;
 							let gap = SPACE_SM;
-							let gaps = gap * 8.0;
-							let remaining_w = row_inner_w - 28.0 - app_info_w - out_dropdown_w - in_dropdown_w - (icon_w * 2.0) - (pct_w * 2.0) - gaps;
-							let per_slider_w = (remaining_w / 2.0).max(120.0);
+							let fixed_w = app_info_w + 2.0 * mute_w + 2.0 * pct_w + 2.0 * dropdown_w + gap * 6.0;
+							let slider_w = (parent_inner_w - 2.0 - fixed_w) / 2.0;
+							let per_slider_w_out = slider_w.max(80.0);
+							let per_slider_w_in = slider_w.max(80.0);
 
 							Row::new()
 								.gap(gap as u32)
 								.align(Align::Center)
-								.style(Style::new().height(34.0).padding(0, CARD_PADDING_COMPACT as u32).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_SM))
+								.style(Style::new().grow(1.0).basis(0.0).height(34.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_SM))
 								.child(
 									Row::new()
 										.gap(gap as u32)
 										.align(Align::Center)
 										.style(Style::new().width(app_info_w))
-										.child(
-											Column::new()
-												.style(Style::new().width(32.0).height(32.0).radius(RADIUS_SM).background(theme.get().palette.surface))
-												.child(Text::glyph("\u{f001}").style(Style::new().font(icon(13.0)).color(theme.get().palette.accent))),
-										)
+										.child(app_icon_column(group_icon, theme, 32.0))
 										.child(
 											Column::new()
 												.align(Align::Start)
@@ -484,7 +502,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 											muted_track(&theme.get().palette),
 											16.0,
 										))
-										.child(m3_slider(theme, stream_vol, 0.0, 100.0, per_slider_w, move |_v| {}))
+										.child(m3_slider(theme, stream_vol, 0.0, 100.0, per_slider_w_out, move |v| { audio_s_slider.set_stream_volume(index, v as u32); }))
 										.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(move || {
 										let t = theme.get();
 										Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
@@ -495,7 +513,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 									sink_open,
 									move || "Out".to_string(),
 									move || sink_items_inner.clone(),
-									out_dropdown_w,
+									dropdown_w,
 									{
 										let audio_for_sink = audio_for_streams.clone();
 										move |n| {
@@ -520,7 +538,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 											muted_track(&theme.get().palette),
 											16.0,
 										))
-										.child(m3_slider_colored(theme, stream_vol_in, 0.0, 100.0, per_slider_w, move || theme.get().palette.success, move |_v| {}))
+										.child(m3_slider_colored(theme, stream_vol_in, 0.0, 100.0, per_slider_w_in, move || theme.get().palette.success, move |v| { audio_si_slider.set_stream_volume(index, v as u32); }))
 										.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(move || {
 										let t = theme.get();
 										Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
@@ -531,7 +549,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 									source_open,
 									move || "In".to_string(),
 									move || source_items_inner.clone(),
-									in_dropdown_w,
+									dropdown_w,
 									{
 										let audio_for_source = audio_for_streams.clone();
 										move |n| {
@@ -552,19 +570,23 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 					let stream_vol = row_cx.signal(s.volume as f32);
 					let stream_vol_in = row_cx.signal(s.volume as f32);
 					let stream_muted = row_cx.signal(s.muted as u32 as f32);
-					let audio_s = audio_single.clone();
 					let audio_m = audio_single.clone();
-					let audio_si = audio_single.clone();
 					let sink_items_inner = sink_items_single.clone();
 					let source_items_inner = source_items_single.clone();
 
+					let audio_s_watch = audio_single.clone();
 					watch_change(row_cx, stream_vol, move |v| {
-						audio_s.set_stream_volume(index, v as u32);
+						audio_s_watch.set_stream_volume(index, v as u32);
 					});
 
+					let audio_s_slider = audio_single.clone();
+
+					let audio_si_watch = audio_single.clone();
 					watch_change(row_cx, stream_vol_in, move |v| {
-						audio_si.set_stream_volume(index, v as u32);
+						audio_si_watch.set_stream_volume(index, v as u32);
 					});
+
+					let audio_si_slider = audio_single.clone();
 
 					row_cx.effect(move || {
 						let muted = stream_muted.get() > 0.5;
@@ -582,12 +604,13 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 					});
 
 					let sink_open = row_cx.signal(false);
+					let dropdown_w = 68.0;
 					let stream_sink_btn = m3_dropdown(
 						theme,
 						sink_open,
 						move || "Out".to_string(),
 						move || sink_items_inner.clone(),
-						72.0,
+						dropdown_w,
 						{
 							let audio_for_sink = audio_single.clone();
 							move |n| {
@@ -603,7 +626,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 						source_open,
 						move || "In".to_string(),
 						move || source_items_inner.clone(),
-						104.0,
+						dropdown_w,
 						{
 							let audio_for_source = audio_single.clone();
 							move |n| {
@@ -613,16 +636,13 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 						},
 					);
 
-					let row_inner_w = TAB_CONTENT_W - (SPACE_LG * 2.0);
+					let parent_inner_w = TAB_CONTENT_W - 2.0 * CARD_PADDING_COMPACT;
 					let app_info_w = 148.0;
-					let out_dropdown_w = 72.0;
-					let in_dropdown_w = 104.0;
-					let icon_w = 16.0;
 					let pct_w = 26.0;
 					let gap = SPACE_SM;
-					let gaps = gap * 8.0;
-					let remaining_w = row_inner_w - 28.0 - app_info_w - out_dropdown_w - in_dropdown_w - (icon_w * 2.0) - (pct_w * 2.0) - gaps;
-					let per_slider_w = (remaining_w / 2.0).max(120.0);
+					let fixed_w = app_info_w + 2.0 * 16.0 + 2.0 * pct_w + 2.0 * dropdown_w + gap * 6.0;
+					let slider_w = (parent_inner_w - 2.0 - fixed_w) / 2.0;
+					let per_slider_w = slider_w.max(80.0);
 
 					Column::new()
 						.style(
@@ -644,11 +664,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 										.gap(gap as u32)
 										.align(Align::Center)
 										.style(Style::new().width(app_info_w))
-										.child(
-											Column::new()
-												.style(Style::new().width(32.0).height(32.0).radius(RADIUS_SM).background(theme.get().palette.surface))
-												.child(Text::glyph("\u{f001}").style(Style::new().font(icon(13.0)).color(theme.get().palette.accent))),
-										)
+										.child(app_icon_column(app_icon_for(&name, ""), theme, 32.0))
 										.child(
 											Column::new()
 												.align(Align::Start)
@@ -670,7 +686,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 									Row::new()
 										.gap(gap as u32)
 										.align(Align::Center)
-										.style(Style::new().height(20.0))
+										.style(Style::new().grow(1.0).basis(0.0).height(20.0))
 										.child(mute_btn(
 											move || stream_muted.get() > 0.5,
 											move |m| {
@@ -682,7 +698,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 											muted_track(&theme.get().palette),
 											16.0,
 										))
-										.child(m3_slider(theme, stream_vol, 0.0, 100.0, per_slider_w, move |_v| {}))
+										.child(m3_slider(theme, stream_vol, 0.0, 100.0, per_slider_w, move |v| { audio_s_slider.set_stream_volume(index, v as u32); }))
 										.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(move || {
 										let t = theme.get();
 										Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
@@ -693,7 +709,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 									Row::new()
 										.gap(gap as u32)
 										.align(Align::Center)
-										.style(Style::new().height(20.0))
+										.style(Style::new().grow(1.0).basis(0.0).height(20.0))
 										.child(mute_btn(
 											move || stream_in_muted.get(),
 											move |m| {
@@ -705,7 +721,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 											muted_track(&theme.get().palette),
 											16.0,
 										))
-										.child(m3_slider_colored(theme, stream_vol_in, 0.0, 100.0, per_slider_w, move || theme.get().palette.success, move |_v| {}))
+										.child(m3_slider_colored(theme, stream_vol_in, 0.0, 100.0, per_slider_w, move || theme.get().palette.success, move |v| { audio_si_slider.set_stream_volume(index, v as u32); }))
 										.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(move || {
 										let t = theme.get();
 										Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
@@ -757,6 +773,16 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 					// Multi-instance app: group header + expandable per-stream rows.
 					let sink_open = row_cx.signal(false);
 					let source_open = row_cx.signal(false);
+					let header_inner_w = TAB_CONTENT_W - 2.0 * CARD_PADDING_COMPACT;
+					let header_app_info_w = 150.0;
+					let header_dropdown_w = 110.0;
+					let header_mute_w = 24.0;
+					let header_pct_w = 26.0;
+					let header_gap = SPACE_SM;
+					let header_fixed_w = 28.0 + 22.0 + header_app_info_w
+						+ header_mute_w * 2.0 + header_pct_w * 2.0 + header_dropdown_w * 2.0
+						+ 32.0 + header_gap * 7.0;
+					let header_slider_w = ((header_inner_w - header_fixed_w) / 2.0).max(80.0);
 					Column::new()
 						.style(
 							Style::new()
@@ -772,11 +798,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 								.gap(8)
 								.align(Align::Center)
 								.style(Style::new().height(LIST_ROW_H))
-								.child(
-									Column::new()
-										.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(theme.get().palette.surface))
-										.child(Text::glyph("\u{f001}").style(Style::new().font(icon(13.0)).color(theme.get().palette.accent))),
-								)
+								.child(app_icon_column(group_icon, theme, 28.0))
 								.child(
 									Column::new()
 										.style(Style::new().width(22.0).height(22.0).radius(RADIUS_MD).background(theme.get().palette.surface_alt))
@@ -790,7 +812,7 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 									Column::new()
 										.align(Align::Start)
 										.gap(1)
-										.style(Style::new().grow(1.0))
+										.style(Style::new().width(150.0))
 										.child(
 											Text::new(name.clone()).elide(Elide::End).style(
 												Style::new().color(theme.get().palette.text).font(type_label_small()),
@@ -817,19 +839,28 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 											muted_track(&theme.get().palette),
 											24.0,
 										))
-										.child(m3_slider(theme, out_vol, 0.0, 100.0, 95.0, move |_v| {}))
+										.child(
+											{
+												let audio_out_collapsed = audio.clone();
+												let streams_collapsed = streams_collapsed_src.clone();
+												m3_slider(theme, out_vol, 0.0, 100.0, header_slider_w, move |v| {
+													for stream in &streams_collapsed {
+														audio_out_collapsed.set_stream_volume(stream.index, v as u32);
+													}
+												})
+											}
+										)
 										.child(Text::new(move || format!("{}%", out_vol.get().round() as u32)).style(move || {
 											let t = theme.get();
 											Style::new().color(t.palette.text_muted).font(type_label_small()).width(26.0)
 										}),),
 								)
-								.child(Spacer::new().style(Style::new().grow(1.0)))
 										.child(m3_dropdown(
 											theme,
 											sink_open,
 											move || sinks.with(|list| list.iter().find(|s| s.name == sink).map(|s| s.description.clone())).unwrap_or_else(|| sink.clone()),
 											move || _sink_items.clone(),
-											100.0,
+											header_dropdown_w,
 											{
 												let audio_for_sink = audio.clone();
 												move |n| {
@@ -856,19 +887,39 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 													muted_track(&theme.get().palette),
 													24.0,
 												))
-												.child(m3_slider_colored(theme, group_in_vol, 0.0, 100.0, 95.0, move || theme.get().palette.success, move |_v| {}))
+												.child(
+													{
+														let audio_in_collapsed = audio.clone();
+														let default_source_collapsed = default_source.clone();
+														m3_slider_colored(
+															theme,
+															group_in_vol,
+															0.0,
+															100.0,
+															header_slider_w,
+															move || theme.get().palette.success,
+															move |v| {
+																if let Some(source) =
+																	default_source_collapsed.with(|s| s.clone())
+																{
+																	audio_in_collapsed
+																		.set_source_volume(&source.name, v as u32);
+																}
+															},
+														)
+													}
+												)
 												.child(Text::new(move || format!("{}%", group_in_vol.get().round() as u32)).style(move || {
 											let t = theme.get();
 											Style::new().color(t.palette.text_muted).font(type_label_small()).width(26.0)
 										}),),
 								)
-								.child(Spacer::new().style(Style::new().grow(1.0)))
 										.child(m3_dropdown(
 											theme,
 											source_open,
 											move || default_source.with(|d| d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())),
 											move || source_items_vec.clone(),
-											100.0,
+											header_dropdown_w,
 											{
 												let audio_for_source = audio.clone();
 												move |n| {
@@ -906,12 +957,12 @@ pub fn audio_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
 				)
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(
-					Button::new(Text::new("\u{f021}").style(Style::new().font(icon(13.0)).color(theme.get().palette.text_muted)))
+					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Tune, move || false, move || theme.get().palette.text_muted, 13.0))
 						.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 						.cursor(CursorShape::Pointer),
 				)
 				.child(
-					Button::new(Text::new("\u{f013}").style(Style::new().font(icon(13.0)).color(theme.get().palette.text_muted)))
+					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Equalizer, move || false, move || theme.get().palette.text_muted, 13.0))
 						.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
 						.cursor(CursorShape::Pointer)
 						.on_click(move |_| {

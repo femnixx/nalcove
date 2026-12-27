@@ -5,6 +5,7 @@
 
 use crate::tabs::settings::{config_path, load_config, save_config_at};
 use crate::theme::*;
+use crate::ui::*;
 use crabshell::prelude::*;
 
 #[derive(Clone, PartialEq)]
@@ -22,14 +23,6 @@ struct NotifItem {
     body: String,
     urgency: u8,
     timestamp: u64,
-}
-
-fn urgency_color(urgency: u8, theme: Signal<Theme>) -> Color {
-    match urgency {
-        2 => theme.get().palette.danger,
-        0 => theme.get().palette.text_muted,
-        _ => theme.get().palette.accent,
-    }
 }
 
 fn time_ago(ts: u64) -> String {
@@ -189,7 +182,7 @@ pub fn notifs_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
         .align(Align::Center)
         .style(Style::new().width(TAB_CONTENT_W).height(32.0))
         .child(
-            Text::new("Notifications").style(Style::new().color(theme.get().palette.text).font(type_headline_small())),
+            m3_title(theme, "Notifications")
         )
         .child(
             Column::new()
@@ -220,9 +213,9 @@ pub fn notifs_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
                     .child(
                         Text::new(move || {
                             if dnd.get() {
-                                "\u{f1f6}".to_string()
+                                "notifications".to_string()
                             } else {
-                                "\u{f0f3}".to_string()
+                                "notifications".to_string()
                             }
                         })
                         .style(
@@ -272,7 +265,7 @@ pub fn notifs_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
         )
         .child(
             Button::new(
-                Text::glyph("\u{f2ed}").style(Style::new().font(icon(11.0)).color(theme.get().palette.text_muted)),
+                crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 11.0),
             )
             .style(
                 Style::new()
@@ -367,9 +360,9 @@ pub fn notifs_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
                 .child(
                     Text::new(move || {
                         if dnd.get() {
-                            "\u{f1f6}".to_string()
+                            "notifications".to_string()
                         } else {
-                            "\u{f0a2}".to_string()
+                            "notifications".to_string()
                         }
                     })
                     .style(Style::new().font(icon(20.0)).color(
@@ -422,15 +415,7 @@ pub fn notifs_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
                 let dismiss_app = dismiss_app.clone();
                 let toggle_group = toggle_group.clone();
 
-                Column::new()
-                    .style(
-                        Style::new()
-                            .grow(1.0)
-                            .background(theme.get().palette.surface_alt)
-                            .border(1.0, theme.get().palette.border)
-                            .radius(RADIUS_LG),
-                    )
-                    .padding(SPACE_SM as u32, SPACE_SM as u32)
+                m3_card_compact(theme)
                     .gap(8)
                     .child(
                         Row::new()
@@ -448,12 +433,7 @@ pub fn notifs_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
                                             .background(theme.get().palette.surface_alt)
                                             .border(1.0, theme.get().palette.border),
                                     )
-                                    .child(Text::glyph("\u{f0f3}").style(move || {
-                                        let g = group.clone();
-                                        let urgency =
-                                            g.get().items.first().map_or(1, |h| h.urgency);
-                                        Style::new().font(icon(13.0)).color(urgency_color(urgency, theme))
-                                    })),
+                                    .child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.accent, 13.0)),
                             )
                             .child(
                                 Column::new()
@@ -576,9 +556,9 @@ pub fn notifs_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
                                     let arrow = move || {
                                         let g = group.clone();
                                         if g.get().expanded {
-                                            "\u{f077}".to_string()
+                                            "expand_less".to_string()
                                         } else {
-                                            "\u{f078}".to_string()
+                                            "expand_more".to_string()
                                         }
                                     };
                                     let toggle_group_btn = {
@@ -628,9 +608,7 @@ pub fn notifs_tab(cx: &Cx, theme: Signal<Theme>) -> Column {
                                 ),
                             )
                             .child(
-                                Button::new(Text::glyph("\u{f00d}").style(
-                                    Style::new().font(icon(10.0)).color(theme.get().palette.text_muted),
-                                ))
+                                Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 10.0))
                                 .style(
                                     Style::new()
                                         .width(22.0)

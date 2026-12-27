@@ -5,6 +5,7 @@
 
 use crabshell::prelude::*;
 use crate::theme::*;
+use crate::ui::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -101,9 +102,9 @@ pub fn clipboard_tab(
 
 	let icon_glyph = |is_image: bool| {
 		if is_image {
-			"\u{f03e}"
+			"image"
 		} else {
-			"\u{f0f6}"
+			"content_paste"
 		}
 	};
 
@@ -141,27 +142,19 @@ pub fn clipboard_tab(
 			.gap(0)
 			.style(Style::new().grow(1.0))
 			.child(
-				Text::new(preview).elide(Elide::End).style(
-					Style::new().color(theme.get().palette.text).font(type_title_small()),
-				),
+				m3_row_title(theme, preview).elide(Elide::End),
 			)
 			.child(
-				Text::new(if is_image { "Image" } else { "Text" }).style(
-					Style::new().color(theme.get().palette.text_muted).font(type_label_small()),
-				),
+				m3_subtitle(theme, if is_image { "Image" } else { "Text" }),
 			);
 
-		let copy_btn = Button::new(Text::glyph("\u{f0c5}").style(
-			Style::new().font(icon(12.0)).color(theme.get().palette.text_muted),
-		))
+		let copy_btn = Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 12.0))
 		.style(Style::new().width(24.0).height(24.0).radius(RADIUS_MD).background(Color::hex("#00000000")))
 		.hover_style(Style::new().background(theme.get().palette.surface_alt).color(theme.get().palette.accent))
 		.cursor(CursorShape::Pointer)
 		.on_click(move |_| copy_clip(id_copy));
 
-		let del_btn = Button::new(Text::glyph("\u{f1f8}").style(
-			Style::new().font(icon(12.0)).color(theme.get().palette.text_muted),
-		))
+		let del_btn = Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 12.0))
 		.style(Style::new().width(24.0).height(24.0).radius(RADIUS_MD).background(Color::hex("#00000000")))
 		.hover_style(Style::new().background(Color::rgba(theme.get().palette.danger.r, theme.get().palette.danger.g, theme.get().palette.danger.b, 0x3B)).color(theme.get().palette.danger))
 		.cursor(CursorShape::Pointer)
@@ -182,9 +175,9 @@ pub fn clipboard_tab(
 					.width(EXPANDED_W - 32.0)
 					.background(theme.get().palette.surface_alt)
 					.border(1.0, theme.get().palette.border)
-					.radius(RADIUS_MD),
+					.radius(RADIUS_LG),
 			)
-			.padding(SPACE_SM as u32, SPACE_SM as u32)
+			.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
 			.gap(8)
 			.child(row)
 	};
@@ -201,8 +194,7 @@ pub fn clipboard_tab(
 			},
 		)
 		.child(
-			Text::new("Clipboard history is empty — copy text or an image to test")
-				.style(Style::new().color(theme.get().palette.text_muted).font(type_body_medium()))
+			m3_subtitle(theme, "Clipboard history is empty — copy text or an image to test")
 				.visible(move || history.get().is_empty()),
 		);
 
@@ -217,7 +209,7 @@ pub fn clipboard_tab(
 		.gap(8)
 		.align(Align::Center)
 		.style(Style::new().height(40.0).radius(RADIUS_MD).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).padding(0, CARD_PADDING_COMPACT as u32))
-		.child(Text::glyph("\u{f002}").style(Style::new().font(icon(12.0)).color(theme.get().palette.text_muted)))
+		.child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 12.0))
 		.child(
 			TextInput::new(search.clone())
 				.placeholder("Search clips…")

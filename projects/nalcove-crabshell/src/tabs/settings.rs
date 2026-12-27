@@ -743,42 +743,42 @@ const CATEGORIES: &[Category] = &[
   Category {
     id: "general",
     label: "General",
-    icon: "\u{f015}",
+    icon: "tune",
     desc: "Core hub behavior and notification control.",
     settings: GENERAL_SETTINGS,
   },
   Category {
     id: "appearance",
     label: "Appearance",
-    icon: "\u{f1c5}",
+    icon: "palette",
     desc: "Contrast, motion and wallpaper palette mode.",
     settings: APPEARANCE_SETTINGS,
   },
   Category {
     id: "displays",
     label: "Displays",
-    icon: "\u{f108}",
+    icon: "desktop_windows",
     desc: "Per-output control for where the notch appears.",
     settings: &[],
   },
   Category {
     id: "modules",
     label: "Modules",
-    icon: "\u{f0ec}",
+    icon: "extension",
     desc: "Enable or disable hub modules.",
     settings: MODULES_SETTINGS,
   },
   Category {
     id: "keybinds",
     label: "Keybinds / Behavior",
-    icon: "\u{f11c}",
+    icon: "keyboard",
     desc: "Pointer, hover and swipe behavior.",
     settings: KEYBINDS_SETTINGS,
   },
   Category {
     id: "about",
     label: "About",
-    icon: "\u{f05a}",
+    icon: "info",
     desc: "nalcove-crabshell diagnostics and preferences.",
     settings: ABOUT_SETTINGS,
   },
@@ -3096,7 +3096,7 @@ pub fn settings_tab(cx: &crabshell_ui::Cx, theme_signal: Signal<Theme>) -> Colum
             if search.get().trim().is_empty() {
               active_category(&category.get()).icon.to_owned()
             } else {
-              "\u{f002}".to_owned()
+              "search".to_owned()
             }
           })
           .style(move || {

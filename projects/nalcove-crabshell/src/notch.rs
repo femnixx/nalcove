@@ -668,7 +668,7 @@ pub fn window(
 										.justify(Justify::Center)
 										.gap(8)
 										.style(Style::new().grow(1.0))
-										.child(Text::glyph("\u{f128}").style(move || {
+										.child(Text::glyph("cpu").style(move || {
 											let t = notch_theme.get();
 											Style::new()
 												.font(icon(30.0))

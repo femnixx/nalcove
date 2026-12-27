@@ -8,8 +8,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use crabshell::prelude::*;
+use crate::icons::Icon;
 use crate::shelf_store::*;
 use crate::theme::*;
+use crate::ui::m3_icon_fn;
 
 thread_local! {
     static REMINDER_CACHE: RefCell<HashMap<String, Vec<(String, String, String)>>> =
@@ -229,8 +231,8 @@ pub fn peek(
 								.width(PEEK_W - 20.0)
 								.height(26.0),
 						)
-						.child(mode_pill(cx, theme, "Nook", "\u{f015}", peek_mode.clone(), None))
-						.child(mode_pill(cx, theme, "Tray", "\u{f07c}", peek_mode.clone(), Some(tray_refresh.clone())))
+						.child(mode_pill(cx, theme, "Nook", Icon::Home, peek_mode.clone(), None))
+						.child(mode_pill(cx, theme, "Tray", Icon::Shelf, peek_mode.clone(), Some(tray_refresh.clone())))
 						.child(Spacer::new().style(Style::new().grow(1.0)))
 						.child(pin_button(cx, theme, pinned, toggle_pin))
 						.child(expand_button(cx, theme, expand)),
@@ -275,7 +277,7 @@ fn mode_pill(
 	_cx: &Cx,
 	theme: Signal<Theme>,
 	label: &'static str,
-	glyph: &'static str,
+	icon: Icon,
 	mode: Signal<String>,
 	on_activate: Option<Signal<u32>>,
 ) -> Button {
@@ -288,10 +290,12 @@ fn mode_pill(
 			.justify(Justify::Center)
 			.style(Style::new().height(24.0))
 			.child(
-				Text::glyph(glyph).style(move || {
-					let t = theme.get();
-					Style::new().font(icon(10.0)).color(t.palette.text)
-				}),
+				m3_icon_fn(
+					move || icon,
+					move || active(),
+					move || theme.get().palette.text,
+					10.0,
+				),
 			)
 			.child(Text::new(label).style(move || {
 				let t = theme.get();
@@ -335,14 +339,19 @@ fn pin_button(
 	toggle_pin: impl Fn() + 'static,
 ) -> Button {
 	Button::new(
-		Text::new("\u{f023}").style(move || {
-			let t = theme.get();
-			let on = pinned.get();
-			Style::new()
-				.font(icon(11.0))
-				.line_height(0.85)
-				.color(if on { t.on_accent() } else { t.palette.text_muted })
-		}),
+		m3_icon_fn(
+			move || Icon::Lock,
+			move || pinned.get(),
+			move || {
+				let t = theme.get();
+				if pinned.get() {
+					t.on_accent()
+				} else {
+					t.palette.text_muted
+				}
+			},
+			11.0,
+		),
 	)
 	.style(move || {
 		let t = theme.get();
@@ -368,13 +377,12 @@ fn expand_button(
 	expand: impl Fn(&Cx) + 'static,
 ) -> Button {
 	Button::new(
-		Text::new("\u{f065}").style(move || {
-			let t = theme.get();
-			Style::new()
-				.font(icon(11.0))
-				.line_height(0.85)
-				.color(t.palette.text_muted)
-		}),
+		m3_icon_fn(
+			move || Icon::Expand,
+			move || false,
+			move || theme.get().palette.text_muted,
+			11.0,
+		),
 	)
 	.style(move || {
 		let t = theme.get();
@@ -396,17 +404,16 @@ fn expand_button(
 /// catcher behind it.
 fn transport_button(
 	theme: Signal<Theme>,
-	glyph: &'static str,
+	icon: Icon,
 	on_click: impl Fn(&Cx) + 'static + Clone,
 ) -> Button {
 	Button::new(
-		Text::new(glyph).style(move || {
-			let t = theme.get();
-			Style::new()
-				.font(icon(13.0))
-				.line_height(0.85)
-				.color(t.palette.text)
-		}),
+		m3_icon_fn(
+			move || icon,
+			move || false,
+			move || theme.get().palette.text,
+			13.0,
+		),
 	)
 	.style(Style::new().width(24.0).height(24.0).radius(0.0))
 	.cursor(CursorShape::Pointer)
@@ -460,16 +467,7 @@ fn media_column(
 				)
 				.child_when(
 					move || art_path.get().is_none(),
-					move |_cx| {
-						Text::glyph("\u{f001}")
-							.style(move || {
-								let t = theme.get();
-								Style::new()
-									.font(icon(24.0))
-									.line_height(0.85)
-									.color(t.palette.accent)
-							})
-					},
+					move |_cx| m3_icon_fn(|| Icon::Star, move || false, move || theme.get().palette.accent, 24.0),
 				),
 		)
 		.child(
@@ -487,28 +485,22 @@ fn media_column(
 						.border(2.0, t.on_accent())
 				})
 				.child(
-					Text::glyph("\u{f001}").style(move || {
-						let t = theme.get();
-						Style::new()
-							.font(icon(9.0))
-							.line_height(0.85)
-							.color(t.on_accent())
-					}),
+					m3_icon_fn(
+						move || Icon::Star,
+						move || true,
+						move || theme.get().on_accent(),
+						9.0,
+					),
 				),
 		);
 
 	let play = Button::new(
-		Text::new(move || {
-			if playing.get() {
-				"\u{f04c}".to_string()
-			} else {
-				"\u{f04b}".to_string()
-			}
-		})
-		.style(move || {
-			let t = theme.get();
-			Style::new().font(icon(13.0)).line_height(0.85).color(t.palette.text)
-		}),
+		m3_icon_fn(
+			move || if playing.get() { Icon::Pause } else { Icon::Play },
+			move || true,
+			move || theme.get().palette.text,
+			13.0,
+		),
 	)
 	.style(Style::new().width(24.0).height(24.0).radius(0.0))
 	.cursor(CursorShape::Pointer)
@@ -519,9 +511,9 @@ fn media_column(
 		.align(Align::Center)
 		.justify(Justify::Center)
 		.style(Style::new().height(24.0))
-		.child(transport_button(theme, "\u{f048}", previous))
+		.child(transport_button(theme, Icon::SkipPrevious, previous))
 		.child(play)
-		.child(transport_button(theme, "\u{f051}", next))
+		.child(transport_button(theme, Icon::SkipNext, next))
 		.visible(move || has_media.get());
 
 	Column::new()
@@ -687,24 +679,23 @@ fn tray_column(
 													},
 												)
 												.child(
-													Text::new(if is_zip { "\u{f187}" } else { "\u{f016}" })
-														.style(move || {
-															let t = theme.get();
-															Style::new()
-																.font(icon(16.0))
-																.color(t.palette.accent)
-														}),
+													m3_icon_fn(
+														move || if is_zip { Icon::Archive } else { Icon::File },
+														move || false,
+														move || theme.get().palette.accent,
+														16.0,
+													),
 												)
 										},
 									);
 
 								let remove = Button::new(
-									Text::new("\u{f00d}").style(move || {
-										let t = theme.get();
-										Style::new()
-											.font(icon(8.0))
-											.color(t.palette.danger)
-									}),
+									m3_icon_fn(
+										move || Icon::Close,
+										move || false,
+										move || theme.get().palette.danger,
+										8.0,
+									),
 								)
 								.style(move || {
 									let t = theme.get();
@@ -877,13 +868,12 @@ fn tray_column(
 							.justify(Justify::Center)
 							.gap(PANE_GAP as u32)
 							.child(
-								Text::glyph("\u{f07b}")
-									.style(move || {
-										let t = theme.get();
-										Style::new()
-											.font(icon(16.0))
-											.color(t.palette.accent)
-									}),
+								m3_icon_fn(
+									move || Icon::FolderOpen,
+									move || false,
+									move || theme.get().palette.accent,
+									16.0,
+								),
 							)
 							.child(
 								Text::new("Drop files here to stage in Tray")
@@ -977,13 +967,12 @@ fn calendar_column(
 														.gap(8)
 														.align(Align::Center)
 														.child(
-															Text::glyph("\u{f111}").style(move || {
-																let t = theme.get();
-																Style::new()
-																	.font(icon(7.0))
-																	.line_height(0.85)
-																	.color(t.palette.accent)
-															}),
+															m3_icon_fn(
+																move || Icon::Circle,
+																move || true,
+																move || theme.get().palette.accent,
+																7.0,
+															),
 														)
 														.child(
 															Text::new(r.1.clone()).style(move || {

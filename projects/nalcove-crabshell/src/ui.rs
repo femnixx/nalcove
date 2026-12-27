@@ -6,7 +6,67 @@
 use std::rc::Rc;
 
 use crabshell::prelude::*;
+use crate::icons::Icon;
 use crate::theme::*;
+
+// ---------------------------------------------------------------------------
+// Icons
+// ---------------------------------------------------------------------------
+
+/// A single Material Symbols Rounded icon with the `filled`/`outlined`
+/// (`FILL`) axis, an integer-snapped size and normal hinting. `color` is a
+/// snapshot; prefer [`m3_icon_fn`] when the icon or color must react to
+/// selection/theme state. Filled is used for active tabs, active toggles and
+/// primary media play; outlined for every inactive/default state.
+pub fn m3_icon(icon: Icon, size: f32, filled: bool, color: Color) -> Text {
+	Text::new(icon.as_str())
+		.selectable(false)
+		.style(move || {
+			// Fixed square bounding box so the glyph sits in a predictable
+			// `size × size` slot; the parent row/column aligns it on the
+			// midline and the font centers the glyph optically within it.
+			Style::new()
+				.width(size)
+				.height(size)
+				.font(crate::icons::icon_font(size, filled))
+				.color(color)
+		})
+}
+
+/// Reactive form: `icon`, `filled` and `color` are re-read when their signals
+/// change, so active-state fills and palette-following colors stay live.
+pub fn m3_icon_fn(
+	icon: impl Fn() -> Icon + 'static + Clone,
+	filled: impl Fn() -> bool + 'static + Clone,
+	color: impl Fn() -> Color + 'static + Clone,
+	size: f32,
+) -> Text {
+	let text_icon = icon.clone();
+	Text::new(move || text_icon().as_str().to_string())
+		.selectable(false)
+		.style(move || {
+			Style::new()
+				.width(size)
+				.height(size)
+				.font(crate::icons::icon_font(size, filled()))
+				.color(color())
+		})
+}
+
+/// Snapshot convenience wrapper over [`m3_icon`] (typed [`Icon`]).
+pub fn icon_text(icon: Icon, size: f32, filled: bool, color: Color) -> Text {
+	m3_icon(icon, size, filled, color)
+}
+
+/// Reactive convenience wrapper over [`m3_icon_fn`] (typed [`Icon`]).
+pub fn icon_text_fn(
+	icon: impl Fn() -> Icon + 'static + Clone,
+	filled: impl Fn() -> bool + 'static + Clone,
+	color: impl Fn() -> Color + 'static + Clone,
+	size: f32,
+) -> Text {
+	m3_icon_fn(icon, filled, color, size)
+}
 
 // ---------------------------------------------------------------------------
 // Layout enforcers
@@ -98,16 +158,16 @@ pub fn m3_split_three(
 // Cards
 // ---------------------------------------------------------------------------
 
-/// Pre-styled M3 card: `surface_alt`, `1.0px` `border`, `RADIUS_LG`,
-/// `CARD_PADDING`, `.clip(true)`.
+/// Pre-styled M3 card: `surface_container_high` tonal fill, no border (M3
+/// tonal separation), `RADIUS_LG`, `CARD_PADDING`, `.clip(true)`.
 pub fn m3_card(theme: Signal<Theme>) -> Column {
 	Column::new()
 		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
 	.style(move || {
 		let t = theme.get();
 		Style::new()
-			.background(t.palette.surface_alt)
-			.border(1.0, t.palette.border)
+			.background(t.surface_container_high())
+			.border(0.0, Color::rgba(0, 0, 0, 0))
 			.radius(RADIUS_LG)
 			.clip(true)
 	})
@@ -120,21 +180,22 @@ pub fn m3_card_compact(theme: Signal<Theme>) -> Column {
 	.style(move || {
 		let t = theme.get();
 		Style::new()
-			.background(t.palette.surface_alt)
-			.border(1.0, t.palette.border)
+			.background(t.surface_container_high())
+			.border(0.0, Color::rgba(0, 0, 0, 0))
 			.radius(RADIUS_LG)
 			.clip(true)
 	})
 }
 
-/// Recessed inner container: `surface_alt`, `1.0px` `border`, `RADIUS_MD`.
+/// Recessed inner container: `surface_container_highest` tonal fill, no border,
+/// `RADIUS_MD` (sliders/inputs/nested controls).
 pub fn m3_well(theme: Signal<Theme>) -> Column {
 	Column::new()
 		.style(move || {
 			let t = theme.get();
 			Style::new()
-				.background(t.palette.surface_alt)
-				.border(1.0, t.palette.border)
+				.background(t.surface_container_highest())
+				.border(0.0, Color::rgba(0, 0, 0, 0))
 				.radius(RADIUS_MD)
 		})
 }
@@ -183,15 +244,16 @@ pub fn m3_subtitle(theme: Signal<Theme>, label: impl Into<String>) -> Text {
 // Slider
 // ---------------------------------------------------------------------------
 
-/// M3 slider: a slim `6px` rounded track with a reactive fill bar and a
-/// `14x14` circular thumb, vertically centered inside a `20px` hit target.
+/// M3 Expressive (`illogical-impulse`) slider: a thick `14px` pill track with
+/// the inactive portion in `surface_container_highest` and the active filled
+/// portion in the accent color, separated from a vertical `4x20` expressive
+/// handle by a subtle `2px` gap. The handle uses the on-surface (text) color so
+/// it stays legible against the track behind it.
 ///
 /// Maps pointer X across `0.0..=width` to `min + ratio * (max - min)` —
 /// tap to seek, drag to slide — updating `value` and invoking
-/// `on_change(new_val)` on every change (the initial render is skipped).
-/// The fill and thumb border use the palette accent, the inactive track is a
-/// muted derived color, and the thumb is the palette text with an accent
-/// border. The theme is read reactively so repaints follow palette changes.
+/// `on_change(new_val)` on every change. The theme is read reactively so
+/// repaints follow palette changes.
 pub fn m3_slider_colored(
 	theme: Signal<Theme>,
 	value: Signal<f32>,
@@ -202,21 +264,31 @@ pub fn m3_slider_colored(
 	on_change: impl Fn(f32) + 'static + Clone,
 ) -> Stack {
 	let track_w = width;
-	let track_h = 6.0;
-	let track_y = 7.0;
-	let thumb_size = 14.0;
-	let thumb_y = 3.0;
+	let track_h = 14.0;            // thick M3 Expressive pill track
+	let thumb_w = 4.0;             // vertical expressive pill handle
+	let thumb_h = 20.0;            // taller than the track (expressive look)
+	let gap = 2.0;                 // separation between handle and track segments
+	let stack_h = thumb_h;         // stack tall enough for the handle
 	let span = (max - min).max(0.001);
 
 	let ratio = move || ((value.get().clamp(min, max) - min) / span).clamp(0.0, 1.0);
-
-	let fill_width = move || ratio() * track_w;
-	let thumb_x = move || (ratio() * track_w - thumb_size / 2.0).clamp(0.0, track_w - thumb_size);
+	// Handle centre, clamped so the handle stays fully inside the track.
+	let thumb_x = move || {
+		let p = ratio() * track_w;
+		p.clamp(thumb_w / 2.0, track_w - thumb_w / 2.0)
+	};
+	// Active fill stops `gap` before the handle's left edge; inactive resumes
+	// `gap` after its right edge, leaving a subtle separation.
+	let fill_width = move || (thumb_x() - gap - thumb_w / 2.0).max(0.0);
+	let inactive_start = move || (thumb_x() + gap + thumb_w / 2.0).min(track_w);
+	let inactive_w = move || (track_w - inactive_start()).max(0.0);
 
 	let on_change = Rc::new(on_change);
 	let fill_accent = accent.clone();
-	let thumb_accent = accent.clone();
 
+	let track_y = (stack_h - track_h) / 2.0;
+
+	// Inactive background track — full-width pill; active fill paints over its left.
 	let track = Column::new()
 		.style(
 			move || {
@@ -227,10 +299,11 @@ pub fn m3_slider_colored(
 					.width(track_w)
 					.height(track_h)
 					.radius(RADIUS_PILL)
-					.background(muted_track(&t.palette))
+					.background(t.surface_container_highest())
 			},
 		);
 
+	// Active filled portion — pill on the left end, ending before the handle gap.
 	let fill = Column::new()
 		.style(move || {
 			Style::new()
@@ -242,19 +315,31 @@ pub fn m3_slider_colored(
 				.background(fill_accent())
 		});
 
+	// Inactive tail — pill on the right end, resuming after the handle gap.
+	let tail = Column::new()
+		.style(move || {
+			let t = theme.get();
+			Style::new()
+				.left(inactive_start())
+				.top(track_y)
+				.width(inactive_w())
+				.height(track_h)
+				.radius(RADIUS_PILL)
+				.background(t.surface_container_highest())
+		});
+
+	// M3 Expressive handle: a vertical `4x20` pill with `2px` radius, on-surface
+	// colour, floating in the gap between the active and inactive track segments.
 	let thumb = Column::new()
 		.style(move || {
 			let t = theme.get();
-			let thumb_bg = ensure_contrast(t.palette.text, t.palette.bg, 4.5);
-			let thumb_border = ensure_contrast(thumb_accent(), thumb_bg, 3.0);
 			Style::new()
-				.left(thumb_x())
-				.top(thumb_y)
-				.width(thumb_size)
-				.height(thumb_size)
-				.radius(RADIUS_PILL)
-				.background(thumb_bg)
-				.border(2.0, thumb_border)
+				.left(thumb_x() - thumb_w / 2.0)
+				.top((stack_h - thumb_h) / 2.0)
+				.width(thumb_w)
+				.height(thumb_h)
+				.radius(2.0)
+				.background(t.palette.text)
 		});
 
 	let on_change_drag = on_change.clone();
@@ -262,7 +347,7 @@ pub fn m3_slider_colored(
 		.style(
 			Style::new()
 				.width(track_w)
-				.height(20.0)
+				.height(stack_h)
 				.background(Color::rgba(0, 0, 0, 0))
 				.border(0.0, Color::rgba(0, 0, 0, 0))
 				.color(theme.get().palette.text),
@@ -277,9 +362,10 @@ pub fn m3_slider_colored(
 		});
 
 	Stack::new()
-		.style(Style::new().width(width).height(20.0))
+		.style(Style::new().width(width).height(stack_h))
 		.child(track)
 		.child(fill)
+		.child(tail)
 		.child(thumb)
 		.child(hit)
 }
@@ -337,17 +423,12 @@ pub fn m3_dropdown(
 				)
 				.child(Spacer::new().style(Style::new().grow(1.0)))
 				.child(
-					Text::new(move || {
-						if is_open.get() {
-							"\u{f077}".to_string()
-						} else {
-							"\u{f078}".to_string()
-						}
-					})
-					.style(move || {
-						let t = theme.get();
-						Style::new().font(icon(10.0)).color(t.palette.text_muted)
-					}),
+					m3_icon_fn(
+						move || if is_open.get() { Icon::ChevronUp } else { Icon::ChevronDown },
+						move || is_open.get(),
+						move || theme.get().palette.text_muted,
+						10.0,
+					),
 				),
 		)
 		.style(move || {
@@ -357,8 +438,8 @@ pub fn m3_dropdown(
 				.height(PILL_BTN_H)
 				.padding(0, 10)
 				.radius(RADIUS_SM)
-				.background(t.palette.surface_alt)
-				.border(1.0, if is_open.get() { t.palette.accent } else { t.palette.border })
+				.background(t.surface_container_highest())
+				.border(0.0, Color::rgba(0, 0, 0, 0))
 				.color(t.palette.text)
 		})
 		.cursor(CursorShape::Pointer)
@@ -410,8 +491,8 @@ pub fn m3_dropdown(
 										.width(width - 16.0)
 										.height(28.0)
 										.radius(RADIUS_SM)
-										.background(if selected { t.palette.accent } else { Color::rgba(0, 0, 0, 0) })
-										.color(if selected { t.on_accent() } else { t.palette.text })
+										.background(if selected { t.secondary_container() } else { Color::rgba(0, 0, 0, 0) })
+										.color(if selected { t.on_secondary_container() } else { t.palette.text })
 										.border(0.0, Color::rgba(0, 0, 0, 0))
 								})
 								.cursor(CursorShape::Pointer)
@@ -426,8 +507,8 @@ pub fn m3_dropdown(
 						.style(move || {
 							let t = theme.get();
 							Style::new()
-								.background(t.palette.surface_alt)
-								.border(1.0, t.palette.accent)
+								.background(t.surface_container_highest())
+								.border(0.0, Color::rgba(0, 0, 0, 0))
 								.radius(RADIUS_SM)
 								.padding(4, 4)
 						})

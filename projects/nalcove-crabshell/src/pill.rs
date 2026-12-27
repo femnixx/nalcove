@@ -124,7 +124,7 @@ pub fn pill(cx: &Cx, theme: Signal<Theme>) -> Stack {
 							.justify(Justify::Center)
 							.style(Style::new().width(THUMB).height(THUMB))
 							.child(
-								Text::glyph("\u{f001}")
+								Text::glyph("star")
 									.style(move || {
 										let t = theme.get();
 										Style::new()

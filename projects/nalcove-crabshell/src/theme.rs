@@ -16,10 +16,10 @@ pub const RIM_LIGHT: Color = Color::hex("#3A3A42");
 pub const TEXT: Color = Color::hex("#F2F2F5");
 pub const ACCENT: Color = Color::hex("#A78BFA");
 // Font Awesome glyph names used by mute toggles.
-pub const ICON_SPEAKER: &str = "\u{f028}";
-pub const ICON_SPEAKER_MUTED: &str = "\u{f026}";
-pub const ICON_MICROPHONE: &str = "\u{f130}";
-pub const ICON_MICROPHONE_MUTED: &str = "\u{f131}";
+pub const ICON_SPEAKER: &str = "volume_up";
+pub const ICON_SPEAKER_MUTED: &str = "volume_off";
+pub const ICON_MICROPHONE: &str = "mic";
+pub const ICON_MICROPHONE_MUTED: &str = "mic_off";
 
 // ---- Geometry ----
 pub const PILL_W: f32 = 290.0;
@@ -98,7 +98,7 @@ pub const WIN_H: f32 = PEEK_H + MARGIN;
 
 // ---- Fonts ----
 pub const UI_FONT: &str = "Cantarell";
-pub const ICON_FONT: &str = "FontAwesome";
+pub const ICON_FONT: &str = "Material Symbols Rounded";
 
 /// Compatibility aliases used by the Settings tab.
 pub const FONT_ICON: Font = Font::new(ICON_FONT, 11.0);
@@ -670,10 +670,90 @@ impl Theme {
     }
   }
 
-  /// The color for text/icons drawn on the accent.
-  pub fn on_accent(&self) -> Color {
-    self.palette.accent_text
-  }
+/// The color for text/icons drawn on the accent.
+	pub fn on_accent(&self) -> Color {
+		self.palette.accent_text
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Material 3 tonal surface roles + glassy chrome
+// ---------------------------------------------------------------------------
+//
+// The palette is a compact 10-slot set, so the higher M3 tonal roles are
+// derived from it (mixing toward `text` for surface containers, toward
+// `accent` for the secondary container) and the on-colors are picked for
+// contrast. `notch_fill` and the specular rim keep the outer chrome translucent
+// so Niri's `background-effect` blur shows through.
+
+impl Theme {
+	/// `surface_container`: tonal surface one step above `surface`.
+	pub fn surface_container(&self) -> Color {
+		mix(self.palette.surface, self.palette.text, 0.06)
+	}
+
+	/// `surface_container_high`: elevated surface for dashboard/tab cards.
+	pub fn surface_container_high(&self) -> Color {
+		mix(self.palette.surface, self.palette.text, 0.11)
+	}
+
+	/// `surface_container_highest`: recessed controls, sliders, inputs.
+	pub fn surface_container_highest(&self) -> Color {
+		mix(self.palette.surface, self.palette.text, 0.17)
+	}
+
+	/// `secondary_container`: tonal accent container for active pills/items.
+	pub fn secondary_container(&self) -> Color {
+		mix(self.palette.bg, self.palette.accent, 0.22)
+	}
+
+	/// `on_secondary_container`: text/icons on [`Theme::secondary_container`].
+	pub fn on_secondary_container(&self) -> Color {
+		ensure_contrast(self.palette.text, self.secondary_container(), 4.5)
+	}
+
+	/// `primary`: the M3 primary color, aliased to the accent for tonal
+	/// pill buttons and active fills.
+	pub fn primary(&self) -> Color {
+		self.palette.accent
+	}
+
+	/// `on_primary`: text/icons on [`Theme::primary`].
+	pub fn on_primary(&self) -> Color {
+		ensure_contrast(self.palette.text, self.primary(), 4.5)
+	}
+
+	/// Translucent outer-notch fill (~0.82 alpha) so backdrop blur shines
+	/// through while keeping the shell legible.
+	pub fn notch_fill(&self) -> Color {
+		with_alpha(self.surface_container(), 208)
+	}
+
+	/// Translucent raised-card fill (~0.65 alpha) for dashboard cards.
+	pub fn card_fill(&self) -> Color {
+		with_alpha(self.surface_container_high(), 166)
+	}
+
+	/// Translucent recessed control fill (~0.75 alpha) for sliders/inputs.
+	pub fn control_fill(&self) -> Color {
+		with_alpha(self.surface_container_highest(), 191)
+	}
+
+	/// Subtle specular rim for the outer notch / elevated active pills:
+	/// a faint light (dark theme) or dark (light theme) 1px inner stroke.
+	pub fn specular_rim(&self) -> Color {
+		let dark = relative_luminance(self.palette.bg) < 0.40;
+		if dark {
+			Color::rgba(255, 255, 255, 20)
+		} else {
+			Color::rgba(0, 0, 0, 30)
+		}
+	}
+
+	/// Whether the palette is dark (drives specular/schematic direction).
+	pub fn is_dark(&self) -> bool {
+		relative_luminance(self.palette.bg) < 0.40
+	}
 }
 
 fn invert_palette(palette: &Palette) -> Palette {
