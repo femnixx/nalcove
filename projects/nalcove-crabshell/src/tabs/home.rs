@@ -357,24 +357,28 @@ pub fn home_tab(
         })
     });
 
-    let mpris_art = cx.memo(move || {
+    let art_url = cx.memo(move || {
+        active_player.with(|p| p.as_ref().map_or_else(String::new, |p| p.art_url.clone()))
+    });
+    let art_identity = cx.memo(move || {
         active_player.with(|p| {
-            p.as_ref().and_then(|p| {
-                let url = p.art_url.trim();
-                if url.is_empty() {
-                    None
-                } else if let Some(path) = url.strip_prefix("file://") {
-                    Some(std::path::PathBuf::from(path))
-                } else {
-                    None
-                }
+            p.as_ref().map_or_else(String::new, |p| {
+                format!("{}\u{1f}{}", p.title, p.artists.join(", "))
             })
         })
     });
-
-    let art_reload = cx.signal(0u32);
+    let art_signal = crate::art::track(cx, art_url, art_identity);
+    let mpris_art = cx.memo(move || art_signal.get());
     let art_last_path = cx.signal(Option::<std::path::PathBuf>::None);
     let art_last_present = cx.signal(false);
+    let art_reload = cx.signal(0u32);
+    let _art_retry = cx.interval(Duration::from_millis(100), move || {
+        let url = art_url.get();
+        if (url.starts_with("http://") || url.starts_with("https://")) && mpris_art.get().is_none()
+        {
+            crate::art::refresh(&art_signal, &url, &art_identity.get());
+        }
+    });
     let _art_poll = cx.interval(Duration::from_secs(2), move || {
         let path = mpris_art.get();
         let present = path.as_ref().map(|p| p.exists()).unwrap_or(false);
@@ -913,6 +917,7 @@ pub fn home_tab(
     };
 
     let sink_dropdown = m3_dropdown(
+        cx,
         theme,
         out_open,
         sink_label,
@@ -927,6 +932,7 @@ pub fn home_tab(
     );
 
     let source_dropdown = m3_dropdown(
+        cx,
         theme,
         in_open,
         source_label,

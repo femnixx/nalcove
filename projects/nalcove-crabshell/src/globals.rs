@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
 
+use serde::{Deserialize, Serialize};
+
 use crabshell::prelude::{BatteryState, Precision, ServicesExt};
 use crabshell_reactive::{Memo, Signal};
 use crabshell_ui::{Cx, Spring, Transition};
@@ -42,6 +44,33 @@ pub(crate) fn persist_wallpaper_path(path: &str) {
         let _ = std::fs::create_dir_all(parent);
     }
     let _ = std::fs::write(wallpaper_state_path(), path);
+}
+
+/// Lock screen preferences, persisted under `modules.lock` in the settings
+/// config. All three default on so a fresh lock screen shows the media row,
+/// the power tiles and the clock above the card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LockPrefs {
+    #[serde(default = "default_true")]
+    pub show_media: bool,
+    #[serde(default = "default_true")]
+    pub show_power_actions: bool,
+    #[serde(default = "default_true")]
+    pub show_clock: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for LockPrefs {
+    fn default() -> Self {
+        Self {
+            show_media: true,
+            show_power_actions: true,
+            show_clock: true,
+        }
+    }
 }
 
 /// Night Light color temperature in Kelvin. Lower is warmer; 6500 is neutral.
@@ -173,6 +202,11 @@ fn stop_gamma(state: &mut NightLightState) {
     state.kelvin = None;
 }
 
+/// Alias for the shared reactive signal used by `locked`. The reactive
+/// crate exposes a single-copy `Signal` rather than a separate `RwSignal`;
+/// this alias keeps the lock screen API explicit and is the same type.
+pub type RwSignal<T> = Signal<T>;
+
 /// All appearance signals, one per control. Created at root and never
 /// recreated, so effects on them never accumulate.
 #[derive(Clone)]
@@ -215,6 +249,14 @@ pub struct AppearanceSignals {
     pub media_title: Memo<String>,
     /// Active MPRIS primary artist, or an empty string.
     pub media_artist: Memo<String>,
+    /// Whether the lock screen is active. Backed by a JSON file under
+    /// `$XDG_RUNTIME_DIR` so a shell reload or crash re-locks, as
+    /// `ext-session-lock-v1` expects.
+    pub locked: RwSignal<bool>,
+    /// Lock screen module toggles (media row, power tiles, clock above card).
+    pub lock_show_media: Signal<bool>,
+    pub lock_show_power_actions: Signal<bool>,
+    pub lock_show_clock: Signal<bool>,
 }
 
 /// The root appearance handle: every signal plus the derived `Theme` memo
@@ -249,6 +291,8 @@ impl AppearanceGlobals {
         background_opacity: f32,
         high_contrast: bool,
         reduce_motion: bool,
+        locked: Signal<bool>,
+        lock: LockPrefs,
     ) -> Self {
         let wallpaper_path = if wallpaper_path.is_empty() {
             persisted_wallpaper_path()
@@ -353,6 +397,10 @@ impl AppearanceGlobals {
             bluetooth: bluetooth_on,
             media_title,
             media_artist,
+            locked,
+            lock_show_media: cx.signal(lock.show_media),
+            lock_show_power_actions: cx.signal(lock.show_power_actions),
+            lock_show_clock: cx.signal(lock.show_clock),
         };
 
         let wallpaper_palette = cx.memo(move || {

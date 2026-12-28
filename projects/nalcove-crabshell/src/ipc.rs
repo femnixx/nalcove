@@ -1,6 +1,6 @@
 //! IPC registration: `crabshell ipc notch toggle|peek|expand|collapse`,
-//! `notch tab <TabName>`, and `notch pin`. No `lock` function exists here
-//! (no ext-session-lock / lockscreen API).
+//! `notch tab <TabName>`, and `notch pin`. Lock control lives in
+//! `lockscreen.rs` as `lock on|off|toggle`.
 
 use crabshell::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};

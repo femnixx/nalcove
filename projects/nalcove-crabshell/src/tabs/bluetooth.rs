@@ -312,7 +312,7 @@ pub fn bluetooth_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                 theme.get().palette.text_muted
                             }
                         },
-                        12.0,
+                        16.0,
                     ))
                     .child(
                         Text::new(move || {
@@ -410,7 +410,7 @@ pub fn bluetooth_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                         move || Icon::Settings,
                         move || false,
                         move || theme.get().palette.text_muted,
-                        12.0,
+                        16.0,
                     ))
                     .style(
                         Style::new()

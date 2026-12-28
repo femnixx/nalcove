@@ -157,19 +157,27 @@ pub fn media_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 .unwrap_or_else(|| "Media Player".to_string())
         })
     });
-    let art_path = cx.memo(move || {
+    let art_url = cx.memo(move || {
+        active_player.with(|p| p.as_ref().map_or_else(String::new, |p| p.art_url.clone()))
+    });
+    let art_identity = cx.memo(move || {
         active_player.with(|p| {
-            p.as_ref().and_then(|p| {
-                let url = p.art_url.trim();
-                if url.is_empty() {
-                    None
-                } else if let Some(path) = url.strip_prefix("file://") {
-                    Some(std::path::PathBuf::from(path))
-                } else {
-                    None
-                }
+            p.as_ref().map_or_else(String::new, |p| {
+                format!("{}\u{1f}{}", p.title, p.artists.join(", "))
             })
         })
+    });
+    let art_path = crate::art::track(cx, art_url, art_identity);
+    let art_retry_url = art_url.clone();
+    let art_retry_identity = art_identity.clone();
+    let art_retry_path = art_path.clone();
+    let _art_retry = cx.interval(Duration::from_millis(100), move || {
+        let url = art_retry_url.get();
+        if (url.starts_with("http://") || url.starts_with("https://"))
+            && art_retry_path.get().is_none()
+        {
+            crate::art::refresh(&art_retry_path, &url, &art_retry_identity.get());
+        }
     });
     let length = cx.memo(move || active_player.with(|p| p.as_ref().and_then(|p| p.length)));
     let shuffle = cx.memo(move || {

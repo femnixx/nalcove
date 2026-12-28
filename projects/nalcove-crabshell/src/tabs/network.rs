@@ -814,7 +814,7 @@ pub fn network_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                             theme.get().palette.text
                                         }
                                     },
-                                    12.0,
+                                    16.0,
                                 ))
                                 .child(
                                     Text::new(ssid.clone()).elide(Elide::End).style(
@@ -831,7 +831,7 @@ pub fn network_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                             move || crate::icons::Icon::Settings,
                                             move || false,
                                             move || theme.get().palette.text_muted,
-                                            10.0,
+                                            16.0,
                                         )
                                     },
                                 )
@@ -848,7 +848,7 @@ pub fn network_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                     move || crate::icons::Icon::Settings,
                                     move || false,
                                     move || theme.get().palette.text_muted,
-                                    10.0,
+                                    16.0,
                                 )),
                         )
                         .style(
@@ -926,7 +926,7 @@ pub fn network_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                 move || crate::icons::Icon::Settings,
                                 move || false,
                                 move || theme.get().palette.danger,
-                                12.0,
+                                16.0,
                             ))
                             .style(
                                 Style::new()
@@ -1021,7 +1021,7 @@ pub fn network_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                     move || crate::icons::Icon::Settings,
                                     move || false,
                                     move || theme.get().palette.text_muted,
-                                    12.0,
+                                    16.0,
                                 ))
                                 .style(
                                     Style::new()
@@ -1058,7 +1058,7 @@ pub fn network_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 .style(
                     Style::new()
                         .align_self(Align::Stretch)
-                        .height(30.0)
+                        .height(40.0)
                         .radius(RADIUS_SM)
                         .background(theme.get().palette.accent)
                         .color(theme.get().on_accent()),
@@ -1176,7 +1176,7 @@ pub fn network_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                     move || crate::icons::Icon::Settings,
                                     move || false,
                                     move || theme.get().palette.text_muted,
-                                    12.0,
+                                    16.0,
                                 ))
                                 .style(
                                     Style::new()
@@ -1275,6 +1275,16 @@ pub fn network_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                     .font(type_label_small()),
                             ),
                         )
+                },
+            )
+            .child_when(
+                move || wifi_enabled.get() && !wifi_networks.get().is_empty(),
+                move |_cx| {
+                    Row::new().style(
+                        Style::new()
+                            .height(1.0)
+                            .background(theme.get().palette.border.with_alpha(0.25)),
+                    )
                 },
             )
             .child_when(

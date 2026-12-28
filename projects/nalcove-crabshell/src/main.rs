@@ -1,11 +1,13 @@
 //! Nalcove notch ported to Crabshell: collapsed pill + hover peek, concave
-//! "vampire ears", multi-monitor overlay panels. Lock and session handling
-//! are out of scope: this crate is notch + peek only.
+//! "vampire ears", multi-monitor overlay panels, and a Material Design 3
+//! session lock screen driven by `ext-session-lock-v1`.
 
+mod art;
 mod globals;
 mod header;
 mod icons;
 mod ipc;
+mod lockscreen;
 mod notch;
 mod osd;
 mod peek;
@@ -20,6 +22,7 @@ mod ui;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::time::Duration;
@@ -90,6 +93,13 @@ fn main() {
         let restore = crate::tabs::restore_wallpaper;
         cx.after(Duration::from_millis(500), restore);
         let cfg0 = crate::tabs::load_config();
+        // Keep the wanted lock state across shell reloads/crashes in the
+        // runtime dir; ext-session-lock-v1 is session-scoped, so a new shell
+        // should re-lock rather than silently wake up unlocked.
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/tmp"));
+        let locked = cx.json_file(runtime.join("crabshell/lock.json"), false);
         let window_layer = cx.signal(cfg0.general.window_layer);
         let hide_on_fullscreen = cx.signal(cfg0.general.hide_on_fullscreen);
         let exclusive_zone = cx.signal(cfg0.general.exclusive_zone);
@@ -109,7 +119,13 @@ fn main() {
             appearance.background_opacity,
             appearance.high_contrast,
             appearance.reduce_motion,
+            locked.clone(),
+            cfg0.modules.lock,
         );
+        lockscreen::register_lock_ipc(cx, locked.clone());
+        let lock_globals = globals.clone();
+        let lock_locked = locked.clone();
+        let _ = lockscreen::mount(cx, &lock_globals, lock_locked);
         cx.interval(Duration::from_millis(2000), move || {
             let cfg = crate::tabs::load_config();
             window_layer.set(cfg.general.window_layer);

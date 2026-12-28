@@ -14,7 +14,8 @@ use std::process::Command;
 
 use crate::globals::{AppearanceSignals, LockPrefs};
 use crate::ui::{
-    m3_card, m3_card_compact, m3_row_title, m3_slider, m3_subtitle, m3_switch, m3_title,
+    m3_card, m3_card_compact, m3_dropdown, m3_row_title, m3_slider, m3_subtitle, m3_switch,
+    m3_title,
 };
 use crabshell::ShellExt;
 use crabshell_reactive::{Memo, Signal};
@@ -1641,161 +1642,43 @@ fn option_label(options: &[(&'static str, &'static str)], value: &str) -> String
         .unwrap_or_else(|| value.to_owned())
 }
 
+/// Elevated M3 popup surface matching the global [`m3_dropdown`] menu.
 fn popup_style(theme_signal: Memo<Theme>) -> Style {
     let t = theme_signal.get();
     Style::new()
         .background(t.surface_container_highest())
-        .border(0.0, Color::rgba(0, 0, 0, 0))
-        .radius(RADIUS_SM)
-        .padding(4, 4)
+        .border(1.0, t.palette.border)
+        .radius(16.0)
+        .padding(6, 6)
 }
 
-fn option_button(
-    label: &'static str,
-    selected: bool,
-    on_select: impl Fn(&str) + 'static + Clone,
-    value: &'static str,
-    theme_signal: Memo<Theme>,
-) -> Button {
-    Button::new(
-        Row::new()
-            .gap(8)
-            .align(Align::Center)
-            .child(Text::new(label).style(move || {
-                let t = theme_signal.get();
-                Style::new()
-                    .color(if selected {
-                        t.on_secondary_container()
-                    } else {
-                        t.palette.text
-                    })
-                    .font(type_body_small())
-            }))
-            .child(
-                Text::new(if selected { "\u{2713}" } else { "" }).style(move || {
-                    let palette = theme_signal.get().palette;
-                    Style::new().color(palette.accent).font(type_body_small())
-                }),
-            ),
-    )
-    .style(move || {
-        let t = theme_signal.get();
-        Style::new()
-            .width(220.0)
-            .height(30.0)
-            .padding(0, 10)
-            .radius(RADIUS_SM)
-            .background(if selected {
-                t.secondary_container()
-            } else {
-                Color::rgba(0, 0, 0, 0)
-            })
-            .border(0.0, Color::rgba(0, 0, 0, 0))
-            .color(if selected {
-                t.on_secondary_container()
-            } else {
-                t.palette.text
-            })
-    })
-    .cursor(CursorShape::Pointer)
-    .on_click(move |cx| {
-        on_select(value);
-        cx.close_popup();
-    })
-}
-
+/// Settings select control backed by the global [`m3_dropdown`] component so
+/// its trigger, floating M3 menu, hover/selection states and popup lifetime
+/// match every other dropdown in the shell.
 fn select_button(
+    cx: &Cx,
     current: impl Fn() -> String + Copy + 'static,
     options: &'static [(&'static str, &'static str)],
     on_select: impl Fn(&str) + 'static + Clone,
     theme_signal: Memo<Theme>,
     is_open: Signal<bool>,
-) -> Button {
-    let on_select = on_select;
-    Button::new(
-        Row::new()
-            .gap(6)
-            .align(Align::Center)
-            .child(
-                Text::new(move || option_label(options, &current())).style(move || {
-                    let palette = theme_signal.get().palette;
-                    Style::new().color(palette.text).font(type_body_small())
-                }),
-            )
-            .child(Text::new("\u{25bc}").style(move || {
-                let palette = theme_signal.get().palette;
-                Style::new()
-                    .color(if is_open.get() {
-                        palette.accent
-                    } else {
-                        palette.text_muted
-                    })
-                    .font(type_body_small())
-            })),
+) -> Column {
+    m3_dropdown(
+        cx,
+        theme_signal,
+        is_open,
+        move || option_label(options, &current()),
+        move || {
+            options
+                .iter()
+                .map(|(label, value)| ((*value).to_owned(), (*label).to_owned()))
+                .collect()
+        },
+        240.0,
+        32.0,
+        || type_body_small(),
+        move |id| on_select(&id),
     )
-    .style(move || {
-        let palette = theme_signal.get().palette;
-        Style::new()
-            .width(240.0)
-            .height(32.0)
-            .padding(0, 10)
-            .radius(RADIUS_SM)
-            .background(palette.surface_alt)
-            .border(1.0, palette.border)
-            .color(palette.text)
-    })
-    .cursor(CursorShape::Pointer)
-    .on_click(move |cx| {
-        let current = current;
-        let on_select = on_select.clone();
-        let is_open = is_open;
-        if is_open.get() {
-            is_open.set(false);
-            crate::notch::set_popups(false);
-            cx.close_popup();
-        } else {
-            is_open.set(true);
-            let on_select = on_select.clone();
-            let current_label = current;
-            let is_open_for_close = is_open;
-            crate::notch::set_popups(true);
-            cx.open_popup(move |popup_cx| {
-                let mut list = Column::new().gap(0);
-                let n = options.len();
-                for (i, &(label, value)) in options.iter().enumerate() {
-                    let selected = current_label() == value;
-                    list = list.child(option_button(
-                        label,
-                        selected,
-                        on_select.clone(),
-                        value,
-                        theme_signal,
-                    ));
-                    if i + 1 < n {
-                        list = list.child(Column::new().style(move || {
-                            let palette = theme_signal.get().palette;
-                            Style::new()
-                                .width(220.0)
-                                .height(1.0)
-                                .background(palette.border)
-                        }));
-                    }
-                }
-                let popup_cx_effect = popup_cx.clone();
-                popup_cx.effect(move || {
-                    if !is_open_for_close.get() {
-                        popup_cx_effect.close_popup();
-                    }
-                });
-                PopupWindow::new()
-                    .style(move || popup_style(theme_signal))
-                    .on_close(move || {
-                        is_open_for_close.set(false);
-                    })
-                    .child(list)
-            });
-        }
-    })
 }
 
 fn swatch(hex: &'static str, size: f32, theme_signal: Memo<Theme>) -> Column {
@@ -2023,8 +1906,9 @@ fn accent_popup(draft: &Draft, theme_signal: Memo<Theme>) -> PopupWindow {
 
 fn theme_control(draft: &Draft, theme_signal: Memo<Theme>) -> Button {
     let draft = draft.clone();
+    let opacity_draft = draft.clone();
+    let cursor_draft = draft.clone();
     let draft_enabled = draft.clone();
-    let locked = draft.appearance.use_wallpaper.get();
     Button::new(
         Row::new()
             .gap(6)
@@ -2062,12 +1946,18 @@ fn theme_control(draft: &Draft, theme_signal: Memo<Theme>) -> Button {
             .background(palette.surface_alt)
             .border(1.0, palette.border)
             .color(palette.text)
-            .opacity(if locked { 0.50 } else { 1.0 })
+            .opacity(if opacity_draft.appearance.use_wallpaper.get() {
+                0.50
+            } else {
+                1.0
+            })
     })
-    .cursor(if locked {
-        CursorShape::Default
-    } else {
-        CursorShape::Pointer
+    .cursor(move || {
+        if cursor_draft.appearance.use_wallpaper.get() {
+            CursorShape::Default
+        } else {
+            CursorShape::Pointer
+        }
     })
     .enabled(move || !draft_enabled.appearance.use_wallpaper.get())
     .on_click(move |cx| {
@@ -2079,9 +1969,9 @@ fn theme_control(draft: &Draft, theme_signal: Memo<Theme>) -> Button {
 
 fn accent_control(draft: &Draft, theme_signal: Memo<Theme>) -> Button {
     let draft = draft.clone();
-    let _draft_style = draft.clone();
+    let opacity_draft = draft.clone();
+    let cursor_draft = draft.clone();
     let draft_enabled = draft.clone();
-    let locked = draft.appearance.use_wallpaper.get();
     Button::new(
         Row::new()
             .gap(6)
@@ -2126,12 +2016,18 @@ fn accent_control(draft: &Draft, theme_signal: Memo<Theme>) -> Button {
             .background(palette.surface_alt)
             .border(1.0, palette.border)
             .color(palette.text)
-            .opacity(if locked { 0.50 } else { 1.0 })
+            .opacity(if opacity_draft.appearance.use_wallpaper.get() {
+                0.50
+            } else {
+                1.0
+            })
     })
-    .cursor(if locked {
-        CursorShape::Default
-    } else {
-        CursorShape::Pointer
+    .cursor(move || {
+        if cursor_draft.appearance.use_wallpaper.get() {
+            CursorShape::Default
+        } else {
+            CursorShape::Pointer
+        }
     })
     .enabled(move || !draft_enabled.appearance.use_wallpaper.get())
     .on_click(move |cx| {
@@ -3006,6 +2902,7 @@ fn custom_row(
                 let set_draft = draft.clone();
                 let open = draft.open_signal(cx, "general.default_peek_tab");
                 select_button(
+                    cx,
                     move || current_draft.general.default_peek_tab.get(),
                     DEFAULT_PEEK_OPTIONS,
                     move |tab| set_draft.set_default_peek_tab(tab.to_owned()),
@@ -3047,6 +2944,7 @@ fn custom_row(
             Box::new({
                 let open = draft.open_signal(cx, "appearance.tone");
                 select_button(
+                    cx,
                     move || {
                         match draft.appearance.tone.get() {
                             Tone::Auto => "auto",
@@ -3078,6 +2976,7 @@ fn custom_row(
             Box::new({
                 let open = draft.open_signal(cx, "appearance.polarity");
                 select_button(
+                    cx,
                     move || {
                         match draft.appearance.polarity.get() {
                             Polarity::Normal => "normal",
@@ -3206,6 +3105,7 @@ fn custom_row(
             Box::new({
                 let open = draft.open_signal(cx, "keybinds.hover_trigger");
                 select_button(
+                    cx,
                     move || draft.keybinds.hover_trigger.get(),
                     HOVER_TRIGGER_OPTIONS,
                     move |value| draft.set_hover_trigger(value.to_owned()),
@@ -3242,6 +3142,7 @@ fn custom_row(
             Box::new({
                 let open = draft.open_signal(cx, "keybinds.click_outside");
                 select_button(
+                    cx,
                     move || draft.keybinds.click_outside.get(),
                     CLICK_OUTSIDE_OPTIONS,
                     move |value| draft.set_click_outside(value.to_owned()),
@@ -3259,6 +3160,7 @@ fn custom_row(
             Box::new({
                 let open = draft.open_signal(cx, "keybinds.wheel_scroll");
                 select_button(
+                    cx,
                     move || draft.keybinds.wheel_scroll.get(),
                     WHEEL_OPTIONS,
                     move |value| draft.set_wheel_scroll(value.to_owned()),
@@ -3340,6 +3242,7 @@ fn custom_row(
                 let current_draft = draft.clone();
                 let open = draft.open_signal(cx, "general.shell_style");
                 select_button(
+                    cx,
                     move || {
                         match current_draft.general.shell_style.get() {
                             ShellStyle::Bar => "bar",

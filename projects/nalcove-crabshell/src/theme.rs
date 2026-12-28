@@ -1,6 +1,6 @@
 //! Theme constants, fonts and styles for the nalcove notch (ported from
-//! `Theme.qml`). Lock and session handling are out of scope: this crate is
-//! notch + peek only.
+//! `Theme.qml`). The lock screen consumes these tokens through
+//! `lockscreen.rs`; this crate is notch + peek + lock.
 
 #![allow(dead_code)]
 
@@ -709,13 +709,14 @@ impl Theme {
         self.palette = palette;
         self
     }
+
+    /// Dimming fill for full-screen overlays such as the lock screen. It
+    /// follows the palette's polarity (dark on dark themes, light on light
+    /// themes, including wallpaper-extracted palettes) so the palette text
+    /// color always stays legible over it.
     pub fn scrim(&self, alpha: f32) -> Color {
         let alpha = alpha.clamp(0.0, 1.0);
-        if relative_luminance(self.palette.bg) > 0.4 {
-            Color::rgba(0, 0, 0, (alpha * 255.0) as u8)
-        } else {
-            Color::rgba(255, 255, 255, (alpha * 255.0) as u8)
-        }
+        with_alpha(self.palette.bg, (alpha * 255.0).round() as u8)
     }
 
     /// The color for text/icons drawn on the accent.
@@ -791,6 +792,22 @@ impl Theme {
         ensure_contrast(self.palette.text, self.primary_container(), 4.5)
     }
 
+    /// `error_container`: tonal container for destructive actions and errors.
+    pub fn error_container(&self) -> Color {
+        mix(self.palette.bg, self.palette.danger, 0.22)
+    }
+
+    /// `on_error_container`: text/icons on [`Theme::error_container`].
+    pub fn on_error_container(&self) -> Color {
+        ensure_contrast(self.palette.text, self.error_container(), 4.5)
+    }
+
+    /// Muted text lifted to at least 4.5:1 on `bg`, for unselected pills and
+    /// secondary labels that sit on a tinted surface.
+    pub fn muted_on(&self, bg: Color) -> Color {
+        ensure_contrast(self.palette.text_muted, bg, 4.5)
+    }
+
     /// Effective background opacity, clamped to the accessible contrast floor
     /// when high contrast is enabled.
     pub fn effective_background_opacity(&self) -> f32 {
@@ -842,7 +859,7 @@ fn invert_palette(palette: &Palette) -> Palette {
     std::mem::swap(&mut inverted.bg, &mut inverted.text);
     std::mem::swap(&mut inverted.surface, &mut inverted.surface_alt);
     inverted.border = palette.text_muted;
-    inverted.text_muted = palette.border;
+    inverted.text_muted = ensure_contrast(mix(inverted.bg, inverted.text, 0.45), inverted.bg, 4.5);
     inverted.accent_text = pick_text_on(inverted.accent);
     inverted
 }

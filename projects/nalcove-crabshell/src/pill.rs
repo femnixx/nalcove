@@ -20,18 +20,18 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>) -> Stack {
                 .map_or_else(|| "Nothing playing".to_string(), |p| p.title.clone())
         })
     });
-    let art_path = cx.memo(move || {
+    let art_url = cx.memo(move || {
+        active_player.with(|p| p.as_ref().map_or_else(String::new, |p| p.art_url.clone()))
+    });
+    let art_identity = cx.memo(move || {
         active_player.with(|p| {
-            p.as_ref().and_then(|p| {
-                let url = p.art_url.trim();
-                if url.is_empty() {
-                    None
-                } else {
-                    url.strip_prefix("file://").map(std::path::PathBuf::from)
-                }
+            p.as_ref().map_or_else(String::new, |p| {
+                format!("{}\u{1f}{}", p.title, p.artists.join(", "))
             })
         })
     });
+    let art_signal = crate::art::track(cx, art_url, art_identity);
+    let art_path = cx.memo(move || art_signal.get());
     let playing = cx.memo(move || {
         active_player.with(|p| {
             p.as_ref()

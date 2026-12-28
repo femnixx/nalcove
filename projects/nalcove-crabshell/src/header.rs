@@ -214,7 +214,7 @@ fn tab_chip(
         Column::new()
             .align(Align::Center)
             .justify(Justify::Center)
-            .gap(1)
+            .gap(4)
             .child(m3_icon_fn(
                 move || icon,
                 move || active(),
@@ -228,7 +228,7 @@ fn tab_chip(
                         t.palette.text_muted
                     }
                 },
-                10.0,
+                16.0,
             ))
             .child(Text::new(label).selectable(false).style(move || {
                 let t = theme.get();

@@ -420,6 +420,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     let audio_for_sink_dropdown = audio.clone();
     let sink_open = cx.signal(false);
     let sink_dropdown = m3_dropdown(
+        cx,
         theme,
         sink_open,
         sink_label,
@@ -450,6 +451,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     let audio_for_source_dropdown = audio.clone();
     let source_open = cx.signal(false);
     let source_dropdown = m3_dropdown(
+        cx,
         theme,
         source_open,
         source_label,
@@ -754,6 +756,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                             )
                             // Output route dropdown: real sink device name.
                             .child(m3_dropdown(
+                                _row_cx,
                                 theme,
                                 sink_open,
                                 sink_desc,
@@ -808,6 +811,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                             )
                             // Input route dropdown: real source device name.
                             .child(m3_dropdown(
+                                _row_cx,
                                 theme,
                                 source_open,
                                 source_desc,
@@ -901,6 +905,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
 
                 let sink_open = row_cx.signal(false);
                 let stream_sink_btn = m3_dropdown(
+                    row_cx,
                     theme,
                     sink_open,
                     sink_desc,
@@ -921,6 +926,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
 
                 let source_open = row_cx.signal(false);
                 let stream_source_btn = m3_dropdown(
+                    row_cx,
                     theme,
                     source_open,
                     source_desc,
@@ -1246,6 +1252,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                     ),
                             )
                             .child(m3_dropdown(
+                                row_cx,
                                 theme,
                                 sink_open,
                                 move || {
@@ -1326,6 +1333,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                     ),
                             )
                             .child(m3_dropdown(
+                                row_cx,
                                 theme,
                                 source_open,
                                 move || {

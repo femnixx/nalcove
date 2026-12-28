@@ -2444,6 +2444,7 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     .width(label_width)
             }))
             .child(m3_dropdown(
+                cx,
                 theme,
                 mode_open,
                 move || {
@@ -2508,7 +2509,7 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                         .color(if transform.get() == option {
                             t.on_accent()
                         } else {
-                            t.palette.text_muted
+                            t.muted_on(t.palette.surface_alt)
                         })
                 }))
                 .style(move || {
@@ -2573,7 +2574,7 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                         if (scale.get() - value).abs() < 0.001 {
                             t.on_accent()
                         } else {
-                            t.palette.text_muted
+                            t.muted_on(t.palette.surface_alt)
                         },
                     )
                 }))
@@ -2689,6 +2690,7 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         .gap(SPACE_SM as u32)
         .style(Style::new().width(inspector_w).height(34.0))
         .child(m3_dropdown(
+            cx,
             theme,
             output_open,
             move || selected_output.get(),
