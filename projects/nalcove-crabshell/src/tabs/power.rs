@@ -451,7 +451,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                         .border(0.0, Color::rgba(0, 0, 0, 0))
                         .radius(RADIUS_MD)
                 })
-                .padding(10, 14)
+                .padding(SPACE_LG as u32, 14)
                 .child(
                     Column::new()
                         .gap(0)
