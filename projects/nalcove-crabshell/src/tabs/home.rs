@@ -1283,76 +1283,29 @@ pub fn home_tab(
                 )),
         );
 
-    let quick_grid = Grid::new()
-        .columns(3)
-        .gap(8)
-        .row_gap(6)
-        .style(Style::new().width(184.0).height(82.0))
-        .children_keyed(
-            move || (0..=5u32).collect::<Vec<_>>(),
-            |i| *i,
-            move |_cx, i| {
-                let i = i.get();
-                let glyph = move |i: u32| -> &'static str {
-                    match i {
-                        0 => "flash_on",
-                        1 => "do_not_disturb",
-                        2 => "timer",
-                        3 => "wifi",
-                        4 => "bluetooth",
-                        _ => "thermostat",
-                    }
-                };
-                Button::new(Text::new(move || glyph(i).to_string()).style(move || {
-                    Style::new().font(icon(18.0)).line_height(0.85).color(
-                        if i == 0 && caffeine.get() {
-                            theme.get().palette.accent
-                        } else if i == 1 && notifs_dnd.get() {
-                            theme.get().palette.danger
-                        } else if i == 2 && pomodoro.get() {
-                            theme.get().palette.accent
-                        } else if i == 3 && wifi_on.get() {
-                            theme.get().palette.accent
-                        } else if i == 5 && blue_light.get() {
-                            theme.get().palette.accent
-                        } else {
-                            theme.get().palette.text
-                        },
-                    )
-                }))
-                .style(move || {
-                    let bg = if i == 0 && caffeine.get() {
-                        theme.get().palette.surface_alt
-                    } else if i == 1 && notifs_dnd.get() {
-                        Color::rgba(
-                            theme.get().palette.danger.r,
-                            theme.get().palette.danger.g,
-                            theme.get().palette.danger.b,
-                            0x3B,
-                        )
-                    } else if i == 2 && pomodoro.get() {
-                        theme.get().palette.surface_alt
-                    } else if i == 3 && wifi_on.get() {
-                        theme.get().palette.surface_alt
-                    } else if i == 5 && blue_light.get() {
-                        theme.get().palette.surface_alt
-                    } else {
-                        theme.get().palette.surface_alt
-                    };
-                    let border = if i == 0 && caffeine.get() {
-                        theme.get().palette.accent
-                    } else if i == 1 && notifs_dnd.get() {
-                        theme.get().palette.danger
-                    } else if i == 2 && pomodoro.get() {
-                        theme.get().palette.accent
-                    } else if i == 3 && wifi_on.get() {
-                        theme.get().palette.accent
-                    } else if i == 5 && blue_light.get() {
-                        theme.get().palette.accent
-                    } else {
-                        theme.get().palette.border
-                    };
-                    let color = if i == 0 && caffeine.get() {
+    let quick_button = {
+        let caffeine = caffeine;
+        let notifs_dnd = notifs_dnd;
+        let pomodoro = pomodoro;
+        let pomodoro_left = pomodoro_left;
+        let wifi_on = wifi_on;
+        let blue_light = blue_light;
+        move |i: u32| -> Button {
+            let glyph = move |i: u32| -> &'static str {
+                match i {
+                    0 => "flash_on",
+                    1 => "do_not_disturb",
+                    2 => "timer",
+                    3 => "wifi",
+                    4 => "bluetooth",
+                    _ => "thermostat",
+                }
+            };
+            Button::new(Text::new(move || glyph(i).to_string()).style(move || {
+                Style::new()
+                    .font(icon(18.0))
+                    .line_height(0.85)
+                    .color(if i == 0 && caffeine.get() {
                         theme.get().palette.accent
                     } else if i == 1 && notifs_dnd.get() {
                         theme.get().palette.danger
@@ -1364,60 +1317,121 @@ pub fn home_tab(
                         theme.get().palette.accent
                     } else {
                         theme.get().palette.text
+                    })
+            }))
+            .style(move || {
+                let bg = if i == 0 && caffeine.get() {
+                    theme.get().palette.surface_alt
+                } else if i == 1 && notifs_dnd.get() {
+                    Color::rgba(
+                        theme.get().palette.danger.r,
+                        theme.get().palette.danger.g,
+                        theme.get().palette.danger.b,
+                        0x3B,
+                    )
+                } else if i == 2 && pomodoro.get() {
+                    theme.get().palette.surface_alt
+                } else if i == 3 && wifi_on.get() {
+                    theme.get().palette.surface_alt
+                } else if i == 5 && blue_light.get() {
+                    theme.get().palette.surface_alt
+                } else {
+                    theme.get().palette.surface_alt
+                };
+                let border = if i == 0 && caffeine.get() {
+                    theme.get().palette.accent
+                } else if i == 1 && notifs_dnd.get() {
+                    theme.get().palette.danger
+                } else if i == 2 && pomodoro.get() {
+                    theme.get().palette.accent
+                } else if i == 3 && wifi_on.get() {
+                    theme.get().palette.accent
+                } else if i == 5 && blue_light.get() {
+                    theme.get().palette.accent
+                } else {
+                    theme.get().palette.border
+                };
+                let color = if i == 0 && caffeine.get() {
+                    theme.get().palette.accent
+                } else if i == 1 && notifs_dnd.get() {
+                    theme.get().palette.danger
+                } else if i == 2 && pomodoro.get() {
+                    theme.get().palette.accent
+                } else if i == 3 && wifi_on.get() {
+                    theme.get().palette.accent
+                } else if i == 5 && blue_light.get() {
+                    theme.get().palette.accent
+                } else {
+                    theme.get().palette.text
+                };
+                Style::new()
+                    .grow(1.0)
+                    .radius(RADIUS_MD)
+                    .background(bg)
+                    .border(1.0, border)
+                    .color(color)
+            })
+            .cursor(CursorShape::Pointer)
+            .on_click(move |_| match i {
+                0 => caffeine.update(|v| *v = !*v),
+                1 => notifs_dnd.update(|v| *v = !*v),
+                2 => {
+                    let now = pomodoro.get();
+                    if now {
+                        pomodoro.set(false);
+                        pomodoro_left.set(25u32 * 60);
+                    } else {
+                        pomodoro.set(true);
+                    }
+                }
+                3 => {
+                    let cmd = if wifi_on.get() {
+                        "nmcli radio wifi off"
+                    } else {
+                        "nmcli radio wifi on"
                     };
-                    Style::new()
-                        .width(56.0)
-                        .height(38.0)
-                        .radius(RADIUS_MD)
-                        .background(bg)
-                        .border(1.0, border)
-                        .color(color)
-                })
-                .cursor(CursorShape::Pointer)
-                .on_click(move |_| match i {
-                    0 => caffeine.update(|v| *v = !*v),
-                    1 => notifs_dnd.update(|v| *v = !*v),
-                    2 => {
-                        let now = pomodoro.get();
-                        if now {
-                            pomodoro.set(false);
-                            pomodoro_left.set(25u32 * 60);
-                        } else {
-                            pomodoro.set(true);
-                        }
-                    }
-                    3 => {
-                        // Toggle Wi-Fi via the system; the 3s poll refreshes the
-                        // button to reflect the live state.
-                        let cmd = if wifi_on.get() {
-                            "nmcli radio wifi off"
-                        } else {
-                            "nmcli radio wifi on"
-                        };
-                        if std::process::Command::new("sh")
-                            .args(["-c", cmd])
-                            .status()
-                            .is_ok()
-                        {
-                            wifi_on.set(!wifi_on.get());
-                        } else {
-                            // nmcli not available; fall back to rfkill.
-                            let _ = std::process::Command::new("rfkill")
-                                .args(["unblock", "wifi"])
-                                .status();
-                            wifi_on.set(true);
-                        }
-                    }
-                    4 => {
-                        // Toggle Bluetooth via the system.
-                        let _ = std::process::Command::new("bluetoothctl")
-                            .args(["power", "toggle"])
+                    if std::process::Command::new("sh")
+                        .args(["-c", cmd])
+                        .status()
+                        .is_ok()
+                    {
+                        wifi_on.set(!wifi_on.get());
+                    } else {
+                        let _ = std::process::Command::new("rfkill")
+                            .args(["unblock", "wifi"])
                             .status();
+                        wifi_on.set(true);
                     }
-                    5 => blue_light.update(|v| *v = !*v),
-                    _ => {}
-                })
-            },
+                }
+                4 => {
+                    let _ = std::process::Command::new("bluetoothctl")
+                        .args(["power", "toggle"])
+                        .status();
+                }
+                5 => blue_light.update(|v| *v = !*v),
+                _ => {}
+            })
+        }
+    };
+
+    let quick_grid = Column::new()
+        .gap(6)
+        .style(Style::new().grow(1.0).min_height(0.0))
+        .child(
+            Row::new()
+                .gap(8)
+                .style(Style::new().grow(1.0).min_height(0.0))
+                .child(quick_button(0))
+                .child(quick_button(1))
+                .child(quick_button(2)),
+        )
+        .child(
+            Row::new()
+                .gap(8)
+                .style(Style::new().grow(1.0).min_height(0.0))
+                .child(quick_button(3))
+                .child(quick_button(4))
+                .child(quick_button(5)),
         );
 
     let quick_card = m3_card(theme)
