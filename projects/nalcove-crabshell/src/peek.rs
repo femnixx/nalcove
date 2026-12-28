@@ -101,20 +101,18 @@ pub fn peek(
     let active_player =
         cx.memo(move || players.with(|list| crate::tabs::media::select_display_player(list)));
     let has_media = cx.memo(move || active_player.with(|p| p.is_some()));
-    let art_path = cx.memo(move || {
+    let art_url = cx.memo(move || {
+        active_player.with(|p| p.as_ref().map_or_else(String::new, |p| p.art_url.clone()))
+    });
+    let art_identity = cx.memo(move || {
         active_player.with(|p| {
-            p.as_ref().and_then(|p| {
-                let url = p.art_url.trim();
-                if url.is_empty() {
-                    None
-                } else if let Some(path) = url.strip_prefix("file://") {
-                    Some(std::path::PathBuf::from(path))
-                } else {
-                    None
-                }
+            p.as_ref().map_or_else(String::new, |p| {
+                format!("{}\u{1f}{}", p.title, p.artists.join(", "))
             })
         })
     });
+    let art_signal = crate::art::track(cx, art_url, art_identity);
+    let art_path = cx.memo(move || art_signal.get());
     let playing = cx.memo(move || {
         active_player.with(|p| {
             p.as_ref()

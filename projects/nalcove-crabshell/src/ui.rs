@@ -505,20 +505,19 @@ pub fn m3_slider(
 
 fn dropdown_divider(theme: &Theme) -> Color {
     let border = theme.palette.border;
-    let alpha = ((border.a as f32 / 255.0) * 0.7 * 255.0)
+    let alpha = ((border.a as f32 / 255.0) * 0.45 * 255.0)
         .round()
         .clamp(0.0, 255.0) as u8;
     Color::rgba(border.r, border.g, border.b, alpha)
 }
 
 /// True toggleable M3 dropdown whose menu floats on top of the UI via
-/// `cx.open_popup`, anchored to the trigger button. Clicking the trigger
-/// toggles `is_open` and flips the chevron (`\u{f078}` down closed /
-/// `\u{f077}` up open). Clicking an option calls `on_select(id)` and closes
-/// the menu; clicking outside or re-clicking the trigger also closes it.
-/// The trigger, popup and items use the active palette; selected/hovered
-/// items use the accent background with `on_accent` text.
+/// `cx.open_popup` (a real Wayland popup surface, not clipped by parent cards).
+/// Clicking the trigger toggles `is_open` and flips the chevron. Clicking an
+/// option calls `on_select(id)` and closes the menu; clicking outside or
+/// re-clicking the trigger also closes it. The menu uses an elevated M3 surface.
 pub fn m3_dropdown(
+    cx: &Cx,
     theme: Memo<Theme>,
     is_open: Signal<bool>,
     current_label: impl Fn() -> String + 'static,
@@ -531,6 +530,9 @@ pub fn m3_dropdown(
     let on_select = Rc::new(on_select);
     let items = Rc::new(items);
     let current_label = Rc::new(current_label);
+
+    let cx = cx.child();
+    let trigger_hovered = cx.signal(false);
 
     let trigger = {
         let trigger_label = current_label.clone();
@@ -570,19 +572,22 @@ pub fn m3_dropdown(
                 .padding(0, 10)
                 .radius(RADIUS_SM)
                 .background(t.surface_container_highest())
-                .border(0.0, Color::rgba(0, 0, 0, 0))
+                .border(1.0, t.palette.border)
                 .color(t.palette.text)
         })
+        .hovered(trigger_hovered.clone())
         .cursor(CursorShape::Pointer)
         .on_click(move |cx| {
             if is_open.get() {
                 is_open.set(false);
+                cx.close_popup();
             } else {
                 is_open.set(true);
                 let on_select = on_select.clone();
                 let items = items.clone();
                 let is_open_for_close = is_open;
                 let popup_label = current_label.clone();
+                crate::notch::set_popups(true);
                 cx.open_popup(move |_| {
                     let menu_items = move || {
                         let all = items();
@@ -607,31 +612,35 @@ pub fn m3_dropdown(
                                 // Clone _cx into owned Cxs so the effect is 'static and
                                 // can close the popup when is_open is toggled off externally.
                                 let cx_effect = _cx.clone();
+                                let _cx = _cx.clone();
                                 _cx.effect(move || {
                                     if !is_open_for_close.get() {
                                         cx_effect.close_popup();
                                     }
                                 });
+
+                                let item_hovered = _cx.signal(false);
+
                                 let button = Button::new(
-                                    Text::new(desc).elide(Elide::End).style(
+                                    Text::new(desc.clone()).elide(Elide::End).style(
                                         Style::new()
                                             .text_align(TextAlign::Center)
-                                            .width(width - 16.0)
+                                            .width(width - 24.0)
                                             .font(type_body_small()),
                                     ),
                                 )
                                 .hover_style(move || {
                                     let t = theme.get();
                                     Style::new()
-                                        .background(t.palette.accent)
-                                        .color(t.on_accent())
+                                        .background(t.secondary_container())
+                                        .color(t.on_secondary_container())
                                 })
                                 .style(move || {
                                     let t = theme.get();
                                     Style::new()
                                         .width(width - 16.0)
-                                        .height(28.0)
-                                        .radius(RADIUS_SM)
+                                        .height(32.0)
+                                        .radius(RADIUS_MD)
                                         .background(if selected {
                                             t.secondary_container()
                                         } else {
@@ -644,10 +653,12 @@ pub fn m3_dropdown(
                                         })
                                         .border(0.0, Color::rgba(0, 0, 0, 0))
                                 })
+                                .hovered(item_hovered.clone())
                                 .cursor(CursorShape::Pointer)
                                 .on_click(move |cx| {
                                     on_select(name.clone());
                                     is_open_for_close.set(false);
+                                    crate::notch::set_popups(false);
                                     cx.close_popup();
                                 });
                                 let mut option = Column::new()
@@ -659,7 +670,7 @@ pub fn m3_dropdown(
                                     option = option.child(Column::new().style(move || {
                                         let t = theme.get();
                                         Style::new()
-                                            .width(width - 8.0)
+                                            .width(width - 16.0)
                                             .height(1.0)
                                             .background(dropdown_divider(&t))
                                     }));
@@ -672,17 +683,18 @@ pub fn m3_dropdown(
                             let t = theme.get();
                             Style::new()
                                 .background(t.surface_container_highest())
-                                .border(0.0, Color::rgba(0, 0, 0, 0))
-                                .radius(RADIUS_SM)
-                                .padding(4, 4)
+                                .border(1.0, t.palette.border)
+                                .radius(16.0)
+                                .padding(6, 6)
                         })
                         .adjustment(Adjust::FLIP | Adjust::SLIDE)
                         .on_close(move || {
                             is_open_for_close.set(false);
+                            crate::notch::set_popups(false);
                         })
                         .child(
                             ScrollView::new(menu)
-                                .style(Style::new().width(width).max_height(140.0).clip(true)),
+                                .style(Style::new().width(width).max_height(220.0).clip(false)),
                         )
                 });
             }

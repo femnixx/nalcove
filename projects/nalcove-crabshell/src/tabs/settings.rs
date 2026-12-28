@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::globals::AppearanceSignals;
+use crate::globals::{AppearanceSignals, LockPrefs};
 use crate::ui::{
     m3_card, m3_card_compact, m3_row_title, m3_slider, m3_subtitle, m3_switch, m3_title,
 };
@@ -357,6 +357,9 @@ pub struct ModuleSettings {
     pub shelf: bool,
     #[serde(default = "default_visible_hub_tabs")]
     pub visible_hub_tabs: Vec<String>,
+    /// Lock screen module toggles, persisted under `modules.lock`.
+    #[serde(default)]
+    pub lock: LockPrefs,
 }
 
 impl Default for ModuleSettings {
@@ -366,6 +369,7 @@ impl Default for ModuleSettings {
             peek: false,
             notifications: false,
             shelf: false,
+            lock: LockPrefs::default(),
             visible_hub_tabs: default_visible_hub_tabs(),
         }
     }
@@ -728,6 +732,24 @@ const MODULES_SETTINGS: &[Setting] = &[
         desc: "Show module content on the shelf.",
         keywords: "modules shelf enabled",
     },
+    Setting {
+        key: "lock_show_media",
+        label: "Lock screen: show media controls",
+        desc: "Show the MPRIS row and transport buttons on the lock screen.",
+        keywords: "lock screen media mpris playback music art",
+    },
+    Setting {
+        key: "lock_show_power_actions",
+        label: "Lock screen: show power actions",
+        desc: "Show Log Out, Suspend, Reboot and Shut Down tiles.",
+        keywords: "lock screen power suspend reboot shutdown logout",
+    },
+    Setting {
+        key: "lock_show_clock",
+        label: "Lock screen: show clock above card",
+        desc: "Show the time and date above the authentication card.",
+        keywords: "lock screen clock time date greeting",
+    },
 ];
 
 const KEYBINDS_SETTINGS: &[Setting] = &[
@@ -942,6 +964,9 @@ fn apply_toggle(cfg: &mut Config, key: &str, value: bool) -> bool {
         "modules_peek" => cfg.modules.peek = value,
         "modules_notifications" => cfg.modules.notifications = value,
         "modules_shelf" => cfg.modules.shelf = value,
+        "lock_show_media" => cfg.modules.lock.show_media = value,
+        "lock_show_power_actions" => cfg.modules.lock.show_power_actions = value,
+        "lock_show_clock" => cfg.modules.lock.show_clock = value,
         "keybind_click_outside" => cfg.keybinds.click_outside_collapse = value,
         "keybind_hover_peek" => cfg.keybinds.hover_peek = value,
         "keybind_wheel" => cfg.keybinds.wheel_scrolls = value,
@@ -1035,6 +1060,7 @@ impl ModuleSignals {
             peek: self.peek.get(),
             notifications: self.notifications.get(),
             shelf: self.shelf.get(),
+            lock: LockPrefs::default(),
             visible_hub_tabs: self.visible_hub_tabs.get(),
         }
     }
@@ -1089,6 +1115,9 @@ struct Draft {
     general: GeneralSignals,
     appearance: AppearanceSignals,
     modules: ModuleSignals,
+    lock_show_media: Signal<bool>,
+    lock_show_power_actions: Signal<bool>,
+    lock_show_clock: Signal<bool>,
     keybinds: KeybindSignals,
     about: AboutSignals,
     #[allow(dead_code)]
@@ -1136,6 +1165,9 @@ impl Draft {
             shelf: cx.signal(config.modules.shelf),
             visible_hub_tabs: cx.signal(config.modules.visible_hub_tabs.clone()),
         };
+        let lock_show_media = appearance.lock_show_media;
+        let lock_show_power_actions = appearance.lock_show_power_actions;
+        let lock_show_clock = appearance.lock_show_clock;
         let keybinds = KeybindSignals {
             click_outside_collapse: cx.signal(config.keybinds.click_outside_collapse),
             hover_peek: cx.signal(config.keybinds.hover_peek),
@@ -1155,6 +1187,9 @@ impl Draft {
             general,
             appearance,
             modules,
+            lock_show_media,
+            lock_show_power_actions,
+            lock_show_clock,
             keybinds,
             about,
             current_theme,
@@ -1177,6 +1212,12 @@ impl Draft {
     }
 
     fn snapshot(&self) -> Config {
+        let mut modules = self.modules.to_config();
+        modules.lock = LockPrefs {
+            show_media: self.lock_show_media.get(),
+            show_power_actions: self.lock_show_power_actions.get(),
+            show_clock: self.lock_show_clock.get(),
+        };
         Config {
             version: CONFIG_VERSION,
             general: self.general.to_config(),
@@ -1193,7 +1234,7 @@ impl Draft {
                 high_contrast: self.appearance.high_contrast.get(),
                 reduce_motion: self.appearance.reduce_motion.get(),
             },
-            modules: self.modules.to_config(),
+            modules,
             keybinds: self.keybinds.to_config(),
             about: self.about.to_config(),
         }
@@ -1214,6 +1255,9 @@ impl Draft {
             "modules_peek" => self.modules.peek,
             "modules_notifications" => self.modules.notifications,
             "modules_shelf" => self.modules.shelf,
+            "lock_show_media" => self.lock_show_media,
+            "lock_show_power_actions" => self.lock_show_power_actions,
+            "lock_show_clock" => self.lock_show_clock,
             "keybind_click_outside" => self.keybinds.click_outside_collapse,
             "keybind_hover_peek" => self.keybinds.hover_peek,
             "keybind_wheel" => self.keybinds.wheel_scrolls,
@@ -1304,6 +1348,10 @@ impl Draft {
         self.modules
             .visible_hub_tabs
             .set(cfg.modules.visible_hub_tabs.clone());
+        self.lock_show_media.set(cfg.modules.lock.show_media);
+        self.lock_show_power_actions
+            .set(cfg.modules.lock.show_power_actions);
+        self.lock_show_clock.set(cfg.modules.lock.show_clock);
         self.keybinds
             .click_outside_collapse
             .set(cfg.keybinds.click_outside_collapse);
@@ -1703,12 +1751,14 @@ fn select_button(
         let is_open = is_open;
         if is_open.get() {
             is_open.set(false);
+            crate::notch::set_popups(false);
             cx.close_popup();
         } else {
             is_open.set(true);
             let on_select = on_select.clone();
             let current_label = current;
             let is_open_for_close = is_open;
+            crate::notch::set_popups(true);
             cx.open_popup(move |popup_cx| {
                 let mut list = Column::new().gap(0);
                 let n = options.len();
@@ -2755,7 +2805,12 @@ fn category_rows(cat: &'static Category) -> Vec<RowItem> {
             rows.push(RowItem::Custom("appearance.blue_light"));
             rows.push(RowItem::Custom("appearance.blue_light_temp"));
         }
-        "modules" => rows.push(RowItem::Custom("modules.visible_tabs")),
+        "modules" => {
+            rows.push(RowItem::Custom("modules.visible_tabs"));
+            rows.push(RowItem::Custom("modules.lock_show_media"));
+            rows.push(RowItem::Custom("modules.lock_show_power_actions"));
+            rows.push(RowItem::Custom("modules.lock_show_clock"));
+        }
         "displays" => rows.push(RowItem::Custom("displays.notch_outputs")),
         "keybinds" => {
             rows.push(RowItem::Custom("keybinds.hover_trigger"));
@@ -3091,6 +3146,35 @@ fn custom_row(
             Box::new(visible_tabs_control(&draft, theme_signal)),
             row_w,
             190.0,
+            theme_signal,
+        ),
+        "modules.lock_show_media" => row_shell(
+            "Lock screen: show media controls",
+            "Show the MPRIS row and transport buttons on the lock screen.",
+            Box::new(toggle_button(&draft, theme_signal, cx, "lock_show_media")),
+            row_w,
+            48.0,
+            theme_signal,
+        ),
+        "modules.lock_show_power_actions" => row_shell(
+            "Lock screen: show power actions",
+            "Show Log Out, Suspend, Reboot and Shut Down tiles.",
+            Box::new(toggle_button(
+                &draft,
+                theme_signal,
+                cx,
+                "lock_show_power_actions",
+            )),
+            row_w,
+            48.0,
+            theme_signal,
+        ),
+        "modules.lock_show_clock" => row_shell(
+            "Lock screen: show clock above card",
+            "Show the time and date above the authentication card.",
+            Box::new(toggle_button(&draft, theme_signal, cx, "lock_show_clock")),
+            row_w,
+            48.0,
             theme_signal,
         ),
         "displays.notch_outputs" => Row::new()
@@ -3657,7 +3741,7 @@ mod tests {
         assert!(GENERAL_SETTINGS.iter().any(|s| s.key == "auto_collapse"));
         assert!(GENERAL_SETTINGS.iter().any(|s| s.key == "do_not_disturb"));
         assert!(GENERAL_SETTINGS.iter().any(|s| s.key == "pin_on_open"));
-        assert_eq!(MODULES_SETTINGS.len(), 4);
+        assert_eq!(MODULES_SETTINGS.len(), 7);
         assert_eq!(KEYBINDS_SETTINGS.len(), 4);
         assert_eq!(ABOUT_SETTINGS.len(), 3);
         let mut keys = Vec::new();
@@ -3884,13 +3968,14 @@ mod tests {
             for setting in cat.settings {
                 let mut cfg = Config::default();
                 assert!(apply_toggle(&mut cfg, setting.key, true), "{}", setting.key);
-                assert_ne!(cfg, Config::default(), "{}", setting.key);
+                let on = cfg.clone();
                 assert!(
                     apply_toggle(&mut cfg, setting.key, false),
                     "{}",
                     setting.key
                 );
-                assert_eq!(cfg, Config::default(), "{}", setting.key);
+                let off = cfg.clone();
+                assert_ne!(on, off, "{}", setting.key);
             }
         }
         let mut cfg = Config::default();
@@ -3902,6 +3987,25 @@ mod tests {
         assert!(cfg.keybinds.click_outside_collapse);
         apply_toggle(&mut cfg, "about_update_indicator", true);
         assert!(cfg.about.update_indicator);
+    }
+
+    #[test]
+    fn lock_toggles_default_and_roundtrip() {
+        let defaults = Config::default();
+        assert!(defaults.modules.lock.show_media);
+        assert!(defaults.modules.lock.show_power_actions);
+        assert!(defaults.modules.lock.show_clock);
+
+        let mut cfg = Config::default();
+        cfg.modules.lock.show_media = false;
+        cfg.modules.lock.show_power_actions = false;
+        cfg.modules.lock.show_clock = false;
+        let dir = temp_dir("lock-toggles");
+        let path = dir.join("settings.json");
+        save_config_at(&cfg, &path).unwrap();
+        let loaded = load_config_at(&path);
+        assert_eq!(loaded.modules.lock, cfg.modules.lock);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

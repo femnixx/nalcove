@@ -569,7 +569,10 @@ pub fn window(
         let width = w_now.get().round().max(1.0) as u32;
         let height = h_now.get().round().max(1.0) as u32;
         let radius = mask_r.get().round().max(0.0);
-        Region::rect(x, 0, width, height).radii(radius, radius, radius, radius)
+        // When dropdown/popup overlays are open, extend the input mask below the
+        // notch body so overlay menus extending past the card edge remain clickable.
+        let extra = if popups.get() { 280u32 } else { 0u32 };
+        Region::rect(x, 0, width, height + extra).radii(radius, radius, radius, radius)
     });
 
     let stop_grace_pill = Rc::clone(&stop_grace);
@@ -674,23 +677,18 @@ pub fn window(
                             .visible(move || state() == 0 || pill_a.get() > 0.003)
                     },
                 )
-                // Hover peek (state 1), cross-faded in. Clicking the peek body
-                // (the peek widget's own catcher) expands into State 2.
+                // Hover peek (state 1), cross-faded in. The peek widget owns
+                // background click-to-expand and its own action buttons (pin/expand).
+                // Do not wrap the whole peek in another click handler, or it will
+                // swallow the lock/expand button clicks.
                 .child_when(
                     move || state() == 1 || peek_a.get() > 0.003,
                     move |cx| {
-                        // Clone per build so the view can re-run; the wrapper
-                        // button also expands on empty-body clicks (the peek's
-                        // catcher only covers what's left of the content).
                         let expand = open_state2.clone();
-                        let content = peek_widget(cx, peek_locked, expand.clone(), notch_theme);
+                        let content = peek_widget(cx, peek_locked, expand, notch_theme);
                         Button::new(content)
                             .hovered(hovered)
-                            .cursor(CursorShape::Pointer)
-                            .on_click(move |cx| {
-                                log("peek click -> open_state2 (single click expands)");
-                                expand(cx);
-                            })
+                            .cursor(CursorShape::Default)
                             .style(move || {
                                 let left = (output_w.get() - PEEK_W) / 2.0;
                                 let height = h_now.get();
