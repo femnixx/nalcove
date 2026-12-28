@@ -36,7 +36,7 @@ fn profile_bottom(
                 Column::new()
                     .gap(6)
                     .child(
-                        Text::new("MAX CHARGE LIMIT").style(
+                        Text::new("Max charge limit").style(
                             Style::new()
                                 .color(theme.get().palette.text_muted)
                                 .font(type_label_small()),
@@ -456,7 +456,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     Column::new()
                         .gap(0)
                         .child(
-                            Text::new("RATE").style(
+                            Text::new("Rate").style(
                                 Style::new()
                                     .color(theme.get().palette.text_muted)
                                     .font(type_label_small()),
@@ -475,9 +475,9 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                         .gap(0)
                         .child(
                             Text::new(if is_charging.get() {
-                                "TO FULL"
+                                "To full"
                             } else {
-                                "REMAINING"
+                                "Remaining"
                             })
                             .style(
                                 Style::new()
@@ -509,7 +509,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     Column::new()
                         .gap(0)
                         .child(
-                            Text::new("HEALTH").style(
+                            Text::new("Health").style(
                                 Style::new()
                                     .color(theme.get().palette.text_muted)
                                     .font(type_label_small()),
@@ -547,7 +547,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         .gap(PANE_GAP as u32)
         .justify(Justify::SpaceBetween)
         .child(
-            Text::new("PERFORMANCE PROFILE").style(
+            Text::new("Performance profile").style(
                 Style::new()
                     .color(theme.get().palette.text_muted)
                     .font(type_label_small()),
@@ -718,8 +718,8 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         )
         .style(
             Style::new()
-                .width(128.0)
-                .height(128.0)
+                .grow(1.0)
+                .height(120.0)
                 .radius(RADIUS_LG)
                 .background(theme.get().surface_container_high())
                 .color(theme.get().palette.text),
@@ -734,20 +734,14 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 .background(theme.get().palette.border),
         )
     };
-    let vdiv = || {
-        Column::new().style(
-            Style::new()
-                .width(1.0)
-                .background(theme.get().palette.border),
-        )
-    };
 
     let actions_card = m3_card(theme)
         .style(Style::new().grow(1.0).height(layout.content_height))
         .gap(PANE_GAP as u32)
+        .align(Align::Stretch)
         .justify(Justify::SpaceBetween)
         .child(
-            Text::new("SESSION").style(
+            Text::new("Session").style(
                 Style::new()
                     .color(theme.get().palette.text_muted)
                     .font(type_label_small()),
@@ -789,14 +783,15 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     power_actions[3].4,
                 )))
         } else {
+            let grid_gap = 10.0;
             Column::new()
-                .gap(PANE_GAP as u32)
+                .gap(grid_gap as u32)
                 .align(Align::Stretch)
+                .justify(Justify::Center)
                 .child(
                     Row::new()
-                        .gap(PANE_GAP as u32)
+                        .gap(grid_gap as u32)
                         .align(Align::Center)
-                        .justify(Justify::Center)
                         .child(abox((
                             power_actions[0].0,
                             power_actions[0].1,
@@ -804,7 +799,6 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                             power_actions[0].3.clone(),
                             power_actions[0].4,
                         )))
-                        .child(vdiv())
                         .child(abox((
                             power_actions[1].0,
                             power_actions[1].1,
@@ -813,12 +807,10 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                             power_actions[1].4,
                         ))),
                 )
-                .child(hdiv())
                 .child(
                     Row::new()
-                        .gap(PANE_GAP as u32)
+                        .gap(grid_gap as u32)
                         .align(Align::Center)
-                        .justify(Justify::Center)
                         .child(abox((
                             power_actions[2].0,
                             power_actions[2].1,
@@ -826,7 +818,6 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                             power_actions[2].3.clone(),
                             power_actions[2].4,
                         )))
-                        .child(vdiv())
                         .child(abox((
                             power_actions[3].0,
                             power_actions[3].1,
@@ -836,7 +827,6 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                         ))),
                 )
         });
-
     Column::new()
         .gap(PANE_GAP as u32)
         .style(

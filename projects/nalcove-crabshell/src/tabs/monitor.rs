@@ -2479,12 +2479,18 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
 
     let orientation_row = {
         let label_width = ORIENTATION_LABEL_W;
-        let gap = SPACE_SM as f32;
-        let pill_w = ((inspector_w - label_width - 3.0 * gap) / 4.0).max(1.0);
+        // gap/pad in 4-6 / 8-10px ranges; pill_w subtracts 2*pad per pill
+        // because padding adds outside the content width, so the row fits on
+        // one line. The row height is auto so a wrapped pill can never
+        // overlap the next row.
+        let gap = 6.0;
+        let pill_pad_x = 10.0;
+        let pill_w =
+            ((inspector_w - label_width - 4.0 * gap - 4.0 * 2.0 * pill_pad_x) / 4.0).max(1.0);
         let mut row = Row::new()
             .gap(gap as u32)
             .align(Align::Center)
-            .style(Style::new().width(inspector_w).height(PILL_HEIGHT))
+            .style(Style::new().width(inspector_w))
             .wrap(true)
             .child(Text::new("Orientation").style(move || {
                 let t = theme.get();
@@ -2511,7 +2517,7 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     Style::new()
                         .width(pill_w)
                         .height(PILL_HEIGHT)
-                        .padding(0, 4)
+                        .padding(0, pill_pad_x as u32)
                         .radius(RADIUS_PILL)
                         .background(if selected {
                             t.palette.accent
@@ -2536,8 +2542,10 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
 
     let scale_row = {
         let label_width = MODE_LABEL_W;
-        let gap = SPACE_SM as f32;
-        let pill_w = ((inspector_w - label_width - 4.0 * gap) / 5.0).max(1.0);
+        let gap = 6.0;
+        let pill_pad_x = 10.0;
+        let pill_w =
+            ((inspector_w - label_width - 5.0 * gap - 5.0 * 2.0 * pill_pad_x) / 5.0).max(1.0);
         let options = [
             ("1×", 1.0f32),
             ("1.25×", 1.25),
@@ -2548,7 +2556,7 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         let mut row = Row::new()
             .gap(gap as u32)
             .align(Align::Center)
-            .style(Style::new().width(inspector_w).height(PILL_HEIGHT))
+            .style(Style::new().width(inspector_w))
             .wrap(true)
             .child(Text::new("Scale").style(move || {
                 let t = theme.get();
@@ -2575,7 +2583,7 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     Style::new()
                         .width(pill_w)
                         .height(PILL_HEIGHT)
-                        .padding(0, 2)
+                        .padding(0, pill_pad_x as u32)
                         .radius(RADIUS_PILL)
                         .background(if selected {
                             t.palette.accent
