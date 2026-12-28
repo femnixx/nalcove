@@ -2,7 +2,6 @@
 //! "vampire ears", multi-monitor overlay panels. Lock and session handling
 //! are out of scope: this crate is notch + peek only.
 
-mod bar;
 mod globals;
 mod header;
 mod icons;
@@ -15,7 +14,6 @@ mod shape;
 mod shelf_store;
 mod shell;
 mod tabs;
-mod taskbar;
 mod theme;
 #[allow(dead_code)]
 mod ui;
@@ -109,7 +107,6 @@ fn main() {
             appearance.blur,
             appearance.notch_opacity,
             appearance.background_opacity,
-            appearance.shell_mode,
             appearance.high_contrast,
             appearance.reduce_motion,
         );
@@ -137,31 +134,20 @@ fn main() {
         cx.per_output(move |cx, o| {
             let placement = placement;
             let globals = globals.clone();
-            let kind = notch::shell_window_kind(globals.signals.shell_mode.get_untracked());
-            match kind {
-                notch::ShellWindowKind::Bar => vec![
-                    bar::window(cx, o, placement, globals.clone()),
-                    osd_for_output.window(cx, o),
-                ],
-                notch::ShellWindowKind::Taskbar => vec![
-                    taskbar::window(cx, o, placement, globals.clone()),
-                    osd_for_output.window(cx, o),
-                ],
-                notch::ShellWindowKind::Notch => vec![
-                    notch::window(
-                        cx,
-                        o,
-                        peek,
-                        expanded,
-                        any_hovered,
-                        Rc::clone(&windows_hovereds),
-                        ocr_texts,
-                        placement,
-                        globals,
-                    ),
-                    osd_for_output.window(cx, o),
-                ],
-            }
+            vec![
+                notch::window(
+                    cx,
+                    o,
+                    peek,
+                    expanded,
+                    any_hovered,
+                    Rc::clone(&windows_hovereds),
+                    ocr_texts,
+                    placement,
+                    globals,
+                ),
+                osd_for_output.window(cx, o),
+            ]
         });
     })
 }

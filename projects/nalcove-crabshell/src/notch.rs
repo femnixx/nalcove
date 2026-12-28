@@ -719,8 +719,10 @@ pub fn window(
                         let globals = globals.clone();
                         let opacity_signal = globals.signals.opacity;
                         let tab_layout = cx.memo(move || TabLayout {
-                            mode: globals.signals.shell_mode.get(),
-                            content_width: w_now.get(),
+                            // Subtract the Notch's exact horizontal outer
+                            // padding (24px total) so no tab control touches
+                            // or clips the right edge.
+                            content_width: w_now.get() - 24.0,
                             content_height: (h_now.get() - header_h.get()).max(0.0),
                         });
                         let collapse_to_peek_header = make_collapse_to_peek();
@@ -971,4 +973,4 @@ mod tests {
     }
 }
 
-pub use crate::shell::{ShellWindowKind, WindowPlacement, shell_window_kind};
+pub use crate::shell::WindowPlacement;

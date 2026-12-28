@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::globals::{AppearanceSignals, ShellMode};
+use crate::globals::AppearanceSignals;
 use crate::ui::{
     m3_card, m3_card_compact, m3_row_title, m3_slider, m3_subtitle, m3_switch, m3_title,
 };
@@ -328,8 +328,6 @@ pub struct AppearanceSettings {
     pub notch_opacity: f32,
     #[serde(default = "default_background_opacity")]
     pub background_opacity: f32,
-    #[serde(default)]
-    pub shell_mode: ShellMode,
 }
 
 impl Default for AppearanceSettings {
@@ -346,7 +344,6 @@ impl Default for AppearanceSettings {
             blur: 0.0,
             notch_opacity: default_notch_opacity(),
             background_opacity: default_background_opacity(),
-            shell_mode: ShellMode::Notch,
         }
     }
 }
@@ -481,13 +478,6 @@ pub fn migrate_old_text(text: &str) -> Option<Config> {
                     .parse()
                     .unwrap_or(default_background_opacity())
                     .clamp(0.55, 1.0)
-            }
-            "shell_mode" => {
-                cfg.appearance.shell_mode = match value {
-                    "bar" | "full" | "fullbar" => ShellMode::Bar,
-                    "taskbar" | "win11" | "bottom" => ShellMode::Taskbar,
-                    _ => ShellMode::Notch,
-                }
             }
             "hover_trigger" => cfg.keybinds.hover_trigger = value.to_owned(),
             "hover_delay_ms" => {
@@ -868,8 +858,9 @@ fn setting_category(setting: &Setting) -> &'static str {
         | "exclusive_zone"
         | "top_margin_px" => "general",
         "theme" | "accent" | "high_contrast" | "reduce_motion" | "use_wallpaper"
-        | "wallpaper_path" | "tone" | "polarity" | "notch_opacity" | "background_opacity"
-        | "shell_mode" => "appearance",
+        | "wallpaper_path" | "tone" | "polarity" | "notch_opacity" | "background_opacity" => {
+            "appearance"
+        }
         "modules_hub"
         | "modules_peek"
         | "modules_notifications"
@@ -1202,7 +1193,6 @@ impl Draft {
                 blur: self.appearance.blur.get(),
                 notch_opacity: self.appearance.opacity.get(),
                 background_opacity: self.appearance.background_opacity.get(),
-                shell_mode: self.appearance.shell_mode.get(),
                 high_contrast: self.appearance.high_contrast.get(),
                 reduce_motion: self.appearance.reduce_motion.get(),
             },
@@ -1307,7 +1297,6 @@ impl Draft {
         self.appearance
             .background_opacity
             .set(cfg.appearance.background_opacity);
-        self.appearance.shell_mode.set(cfg.appearance.shell_mode);
         self.appearance
             .use_wallpaper
             .set(cfg.appearance.wallpaper_mode == WallpaperMode::Extract);
@@ -1668,69 +1657,6 @@ fn option_button(
         on_select(value);
         cx.close_popup();
     })
-}
-
-/// Segmented selector for the live shell layout mode (Notch / Bar / Taskbar).
-/// Reuses the option-button styling so it matches the rest of the settings UI.
-fn segmented_mode_selector(
-    current: Signal<ShellMode>,
-    on_select: impl Fn(ShellMode) + 'static + Clone,
-    theme_signal: Memo<Theme>,
-) -> Row {
-    let modes = [
-        (ShellMode::Notch, "\"Notch\""),
-        (ShellMode::Bar, "\"Bar\""),
-        (ShellMode::Taskbar, "\"Taskbar\""),
-    ];
-    let mut row = Row::new().gap(0);
-    for (mode, label) in modes {
-        let on_select = on_select.clone();
-        let current = current;
-        let selected = current.get() == mode;
-        let label = label.to_owned();
-        row = row.child(
-            Button::new(
-                Row::new()
-                    .gap(6)
-                    .align(Align::Center)
-                    .child(Text::new(label).style(move || {
-                        let t = theme_signal.get();
-                        Style::new()
-                            .color(if selected {
-                                t.on_secondary_container()
-                            } else {
-                                t.palette.text
-                            })
-                            .font(type_body_small())
-                    })),
-            )
-            .style(move || {
-                let t = theme_signal.get();
-                let selected = current.get() == mode;
-                Style::new()
-                    .height(30.0)
-                    .padding(0, 12)
-                    .radius(RADIUS_SM)
-                    .background(if selected {
-                        t.secondary_container()
-                    } else {
-                        Color::rgba(0, 0, 0, 0)
-                    })
-                    .border(0.0, Color::rgba(0, 0, 0, 0))
-                    .color(if selected {
-                        t.on_secondary_container()
-                    } else {
-                        t.palette.text
-                    })
-            })
-            .cursor(CursorShape::Pointer)
-            .on_click(move |cx| {
-                on_select(mode);
-                cx.close_popup();
-            }),
-        );
-    }
-    row
 }
 
 fn select_button(
@@ -2797,7 +2723,6 @@ fn category_rows(cat: &'static Category) -> Vec<RowItem> {
             rows.push(RowItem::Custom("appearance.polarity"));
             rows.push(RowItem::Custom("appearance.background_opacity"));
             rows.push(RowItem::Custom("appearance.notch_opacity"));
-            rows.push(RowItem::Custom("appearance.shell_mode"));
             rows.push(RowItem::Custom("appearance.blue_light"));
         }
         "modules" => rows.push(RowItem::Custom("modules.visible_tabs")),
@@ -3106,32 +3031,6 @@ fn custom_row(
             Box::new(opacity_control(&draft, theme_signal)),
             row_w,
             72.0,
-            theme_signal,
-        ),
-        "appearance.shell_mode" => row_shell(
-            "Shell layout mode",
-            "Switch the live shell architecture without restarting the daemon: Notch popup, full-width top Bar, or Windows 11-style bottom Taskbar.",
-            Box::new({
-                let draft = draft.clone();
-                let apply = {
-                    let draft = draft.clone();
-                    move |mode: ShellMode| draft.appearance.shell_mode.set(mode)
-                };
-                let selector =
-                    segmented_mode_selector(draft.appearance.shell_mode, apply, theme_signal);
-                Column::new()
-            .gap(4u32)
-            .child(selector)
-            .child(
-              Text::new("Changes take effect on shell restart; Crabshell registers layer-shell surfaces once per output at startup.")
-                .style(move || {
-                  let t = theme_signal.get();
-                  Style::new().color(t.palette.text_muted).font(type_body_small())
-                }),
-            )
-            }),
-            row_w,
-            56.0,
             theme_signal,
         ),
         "appearance.blue_light" => row_shell(
@@ -3996,7 +3895,6 @@ mod tests {
                 blur: 3.0,
                 notch_opacity: default_notch_opacity(),
                 background_opacity: 0.86,
-                shell_mode: ShellMode::Notch,
             },
             modules: ModuleSettings {
                 hub: true,
@@ -4102,23 +4000,6 @@ mod tests {
             let adjusted = ensure_contrast(palette.text_muted, palette.bg, 4.5);
             assert!(contrast_ratio(adjusted, palette.bg) >= 4.5);
             let _ = pick_text_on(palette.bg);
-        }
-    }
-
-    #[test]
-    fn shell_mode_serializes_and_defaults_to_notch() {
-        use crate::globals::ShellMode;
-        assert_eq!(ShellMode::default(), ShellMode::Notch);
-        let cases = [
-            (ShellMode::Notch, "\"Notch\""),
-            (ShellMode::Bar, "\"Bar\""),
-            (ShellMode::Taskbar, "\"Taskbar\""),
-        ];
-        for (mode, expected) in cases {
-            let json = serde_json::to_string(&mode).unwrap();
-            assert_eq!(json, expected);
-            let parsed: ShellMode = serde_json::from_str(&json).unwrap();
-            assert_eq!(mode, parsed);
         }
     }
 

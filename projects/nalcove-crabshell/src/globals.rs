@@ -41,17 +41,10 @@ pub(crate) fn persist_wallpaper_path(path: &str) {
     let _ = std::fs::write(wallpaper_state_path(), path);
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
-pub enum ShellMode {
-    #[default]
-    Notch,
-    Bar,
-    Taskbar,
-}
-
 /// All appearance signals, one per control. Created at root and never
 /// recreated, so effects on them never accumulate.
 #[derive(Clone)]
+#[allow(dead_code)]
 pub struct AppearanceSignals {
     pub theme: Signal<String>,
     pub wallpaper_path: Signal<String>,
@@ -64,8 +57,6 @@ pub struct AppearanceSignals {
     pub opacity: Signal<f32>,
     /// Native background opacity for notch/bar/taskbar/flyout fills (0.55-1.00).
     pub background_opacity: Signal<f32>,
-    /// Active shell layout mode.
-    pub shell_mode: Signal<ShellMode>,
     pub high_contrast: Signal<bool>,
     pub reduce_motion: Signal<bool>,
     pub use_wallpaper: Signal<bool>,
@@ -120,7 +111,6 @@ impl AppearanceGlobals {
         blur: f32,
         notch_opacity: f32,
         background_opacity: f32,
-        shell_mode: ShellMode,
         high_contrast: bool,
         reduce_motion: bool,
     ) -> Self {
@@ -215,7 +205,6 @@ impl AppearanceGlobals {
             blur: cx.signal(blur),
             opacity: cx.signal(notch_opacity),
             background_opacity: cx.signal(background_opacity),
-            shell_mode: cx.signal(shell_mode),
             high_contrast: cx.signal(high_contrast),
             reduce_motion: cx.signal(reduce_motion),
             use_wallpaper: cx.signal(wallpaper_mode == WallpaperMode::Extract),
