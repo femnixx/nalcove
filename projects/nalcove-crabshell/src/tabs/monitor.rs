@@ -44,7 +44,7 @@ const CANVAS_OVERLAY_PAD: u32 = 6;
 const INPUT_W: f32 = 64.0;
 const INPUT_H: f32 = 24.0;
 const PRESET_GAP: f32 = 6.0;
-const INSPECTOR_GAP: f32 = 12.0;
+const INSPECTOR_GAP: f32 = 10.0;
 
 fn dim_label(palette: &Palette) -> Color {
     tint(palette.text_muted, palette.bg, 0.35)
@@ -1443,7 +1443,7 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     let canvas_width = left_w;
     let right_w = (layout.content_width - canvas_width - PANE_GAP).max(1.0);
     let left_content_w = left_w - 2.0 * CARD_PADDING;
-    let inspector_w = right_w - 2.0 * 20.0;
+    let inspector_w = right_w - 2.0 * 16.0;
     const CANVAS_GAP: f32 = 8.0;
     let canvas_w = left_content_w;
     let canvas_h =
@@ -2867,11 +2867,26 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     }
     .visible(move || pending.get().is_none());
 
-    let right_card = surface_card(theme, TonalElevation::High, 20, RADIUS_LG, None, None)
+    let inspector_scroll = ScrollView::new(
+        Column::new()
+            .style(Style::new().width(inspector_w))
+            .gap(INSPECTOR_GAP as u32)
+            .child(inspector_content)
+            .child(presets_row),
+    )
+    .style(
+        Style::new()
+            .width(inspector_w)
+            .grow(1.0)
+            .min_height(0.0)
+            .clip(true),
+    );
+
+    let right_card = surface_card(theme, TonalElevation::High, 16, RADIUS_LG, None, None)
         .style(Style::new().width(right_w).height(layout.content_height))
-        .gap(12)
+        .gap(10)
         .child(inspector_header)
-        .child(inspector_content)
+        .child(inspector_scroll)
         .child(
             Row::new()
                 .gap(SPACE_SM as u32)
@@ -2944,7 +2959,6 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     .on_click(revert_confirmation),
                 ),
         )
-        .child(presets_row)
         .child(
             Row::new()
                 .gap(SPACE_SM as u32)

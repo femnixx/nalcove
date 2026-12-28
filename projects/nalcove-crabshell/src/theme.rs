@@ -38,11 +38,11 @@ pub const RADIUS_COLLAPSED: f32 = 16.0;
 pub const RADIUS_BODY: f32 = 18.0;
 pub const FLARE: f32 = 12.0;
 
-// State 2 (expanded hub) geometry. The hub is 1040 wide; the body is tall
-// enough for the five-card System & Network monitor (94 + 98 + 110 row
-// heights, gaps, and padding) without clipping the bottom split.
+// State 2 (expanded hub) geometry. The hub is 1040 wide; the body is the
+// shared tab budget. The monitor inspector scrolls internally, so the body
+// stays compact instead of growing to fit its content.
 pub const HUB_W: f32 = 1040.0;
-pub const HUB_BODY_H: f32 = 336.0;
+pub const HUB_BODY_H: f32 = 304.0;
 pub const HEADER_H: f32 = 90.0;
 pub const HEADER_H_COLLAPSED: f32 = 44.0;
 pub const HUB_H: f32 = HEADER_H + HUB_BODY_H;
