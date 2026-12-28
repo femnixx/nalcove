@@ -42,7 +42,7 @@ pub const FLARE: f32 = 12.0;
 // enough for the five-card System & Network monitor (94 + 98 + 110 row
 // heights, gaps, and padding) without clipping the bottom split.
 pub const HUB_W: f32 = 1040.0;
-pub const HUB_BODY_H: f32 = 304.0;
+pub const HUB_BODY_H: f32 = 336.0;
 pub const HEADER_H: f32 = 90.0;
 pub const HEADER_H_COLLAPSED: f32 = 44.0;
 pub const HUB_H: f32 = HEADER_H + HUB_BODY_H;

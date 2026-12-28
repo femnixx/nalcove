@@ -716,14 +716,16 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     ),
                 ),
         )
-        .style(
+        .style(move || {
+            let t = theme.get();
             Style::new()
                 .grow(1.0)
                 .height(120.0)
                 .radius(RADIUS_LG)
-                .background(theme.get().surface_container_high())
-                .color(theme.get().palette.text),
-        )
+                .background(t.surface_container_highest())
+                .border(1.0, t.palette.border.with_alpha(0.35))
+                .color(t.palette.text)
+        })
         .cursor(CursorShape::Pointer)
         .on_click(move |_| run(&cmd, &args))
     };
@@ -783,7 +785,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     power_actions[3].4,
                 )))
         } else {
-            let grid_gap = 10.0;
+            let grid_gap = 12.0;
             Column::new()
                 .gap(grid_gap as u32)
                 .align(Align::Stretch)
