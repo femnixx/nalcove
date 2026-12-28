@@ -124,7 +124,7 @@ pub fn collapse_on_launch() {
 #[allow(clippy::too_many_arguments)]
 pub fn suppress_auto_close(
     smart: bool,
-    pinned: bool,
+    peek_locked: bool,
     keep_typing: bool,
     typing: bool,
     keep_drag: bool,
@@ -132,7 +132,7 @@ pub fn suppress_auto_close(
     popups: bool,
     inline_editor: bool,
 ) -> bool {
-    pinned
+    peek_locked
         || (smart
             && ((keep_typing && (typing || popups || inline_editor)) || (keep_drag && dragging)))
 }
@@ -161,7 +161,7 @@ pub fn window(
             any_hovered.set(any);
         }
     });
-    let pinned = cx.signal(load_config().general.pin_on_open);
+    let peek_locked = cx.signal(load_config().general.pin_on_open);
     let current_tab = cx.signal(crate::tabs::default_hub_tab());
     let cfg0 = load_config();
     // Follows the configured palette reactively via `placement.globals.current_theme`;
@@ -263,7 +263,7 @@ pub fn window(
             }
             let busy = suppress_auto_close(
                 smart_auto_close.get_untracked(),
-                pinned.get_untracked(),
+                peek_locked.get_untracked(),
                 keep_open_while_typing.get_untracked(),
                 typing.get_untracked(),
                 keep_open_during_drag.get_untracked(),
@@ -279,7 +279,7 @@ pub fn window(
                 move || {
                     let still_busy = suppress_auto_close(
                         smart_auto_close.get_untracked(),
-                        pinned.get_untracked(),
+                        peek_locked.get_untracked(),
                         keep_open_while_typing.get_untracked(),
                         typing.get_untracked(),
                         keep_open_during_drag.get_untracked(),
@@ -289,7 +289,7 @@ pub fn window(
                     );
                     if !just_expanded.get_untracked()
                         && !any_hovered.get_untracked()
-                        && !pinned.get_untracked()
+                        && !peek_locked.get_untracked()
                         && !expanded.get_untracked()
                         && !still_busy
                     {
@@ -329,7 +329,7 @@ pub fn window(
 		let _delay_ms = auto_close_delay_ms.get();
 		let busy = suppress_auto_close(
 			smart_auto_close.get(),
-			pinned.get(),
+			peek_locked.get(),
 			keep_open_while_typing.get(),
 			typing.get(),
 			keep_open_during_drag.get(),
@@ -344,7 +344,7 @@ pub fn window(
 		let expanded = expanded_signal.get();
 		let peeked = peek_signal.get();
 		let just = just_expanded.get();
-		let pinned_now = pinned.get();
+		let peek_locked_now = peek_locked.get();
 		let hover_trig = hover_trigger.get();
 		let hover_dly = hover_delay_ms.get();
 		let hover_on = hover_peek.get();
@@ -385,11 +385,11 @@ pub fn window(
 		// Don't collapse while *this* output is hovered even if the shared
 		// any_hovered signal hasn't caught up in the same flush; otherwise the
 		// peek would collapse and reopen in a loop (the IN/OUT flicker + lag).
-		let collapsing = !any && !hovering && peeked && !expanded && !pinned_now && !just && !busy;
+		let collapsing = !any && !hovering && peeked && !expanded && !peek_locked_now && !just && !busy;
 		let prev = was_collapsing.get_untracked();
 		if collapsing {
 			if !prev {
-				log("leave peek -> grace restart (will collapse to pill if still not hovered/pinned)");
+				log("leave peek -> grace restart (will collapse to pill if still not hovered/peek_locked)");
 				start_grace();
 			}
 			was_collapsing.set(true);
@@ -413,12 +413,12 @@ pub fn window(
     };
 
     // Collapse everything back to the pill (state 0), unless the peek is
-    // locked open: then just shrink the hub to the peek and keep it pinned.
+    // locked open: then just shrink the hub to the peek and keep it peek_locked.
     let stop_grace_close = Rc::clone(&stop_grace);
     let close = move |_cx: &Cx| {
         stop_grace_close();
-        if pinned.get_untracked() {
-            log("close -> state 1 (peek), stays pinned");
+        if peek_locked.get_untracked() {
+            log("close -> state 1 (peek), stays peek_locked");
             expanded.set(false);
             peek.set(true);
             just_expanded.set(true);
@@ -426,7 +426,7 @@ pub fn window(
             _cx.after(Duration::from_millis(300), move || guard.set(false));
         } else {
             log("close -> state 0 (pill), unpins");
-            pinned.set(false);
+            peek_locked.set(false);
             expanded.set(false);
             peek.set(false);
         }
@@ -436,7 +436,7 @@ pub fn window(
     let launch_collapse = Rc::new(move || {
         if close_on_app_launch.get_untracked() {
             stop_grace_launch();
-            pinned.set(false);
+            peek_locked.set(false);
             expanded.set(false);
             peek.set(false);
             just_expanded.set(true);
@@ -452,7 +452,7 @@ pub fn window(
             let stop = Rc::clone(&stop_grace);
             move |cx: &Cx| {
                 log(
-                    "collapse_to_peek -> state 1 (preview); auto-collapses to pill if not pinned/hovered",
+                    "collapse_to_peek -> state 1 (preview); auto-collapses to pill if not peek_locked/hovered",
                 );
                 stop();
                 expanded.set(false);
@@ -464,9 +464,9 @@ pub fn window(
         }
     };
     let toggle_pin = move || {
-        let new_val = !pinned.get_untracked();
+        let new_val = !peek_locked.get_untracked();
 
-        pinned.update(|v| *v = new_val);
+        peek_locked.update(|v| *v = new_val);
         let mut cfg = load_config();
         cfg.general.pin_on_open = new_val;
         let _ = crate::tabs::settings::save_config(&cfg);
@@ -621,7 +621,7 @@ pub fn window(
         .visible(move || show_notch.get())
         .on_key(move |_cx, e| {
             if e.key == Key::Escape {
-                // Collapse to the pill when unlocked, or keep the pinned peek
+                // Collapse to the pill when unlocked, or keep the peek_locked peek
                 // open when locked.
                 (*close_escape)(_cx);
                 true
@@ -683,7 +683,7 @@ pub fn window(
                         // button also expands on empty-body clicks (the peek's
                         // catcher only covers what's left of the content).
                         let expand = open_state2.clone();
-                        let content = peek_widget(cx, pinned, expand.clone(), notch_theme);
+                        let content = peek_widget(cx, peek_locked, expand.clone(), notch_theme);
                         Button::new(content)
                             .hovered(hovered)
                             .cursor(CursorShape::Pointer)
@@ -707,7 +707,7 @@ pub fn window(
                 // Expanded hub (state 2): header + tab body below. The
                 // background Canvas (notch_shape) and this content share the
                 // exact same centered box (left, top, width, height springs)
-                // so the hub is never transparent, never pinned to (0, 0),
+                // so the hub is never transparent, never peek_locked to (0, 0),
                 // and never misaligned. Content is clipped to the body.
                 .child_when(
                     move || state() == 2 || hub_a.get() > 0.003,
@@ -742,7 +742,7 @@ pub fn window(
                             cx,
                             current_tab,
                             on_select,
-                            pinned,
+                            peek_locked,
                             toggle_pin,
                             collapse_to_peek_header,
                             close.clone(),
@@ -875,6 +875,7 @@ pub fn window(
                                         )),
                                         "Power" => Column::new().child(power_tab(
                                             cx,
+                                            globals.signals.locked,
                                             theme,
                                             tab_layout.get(),
                                         )),
@@ -913,7 +914,7 @@ pub fn window(
                                 .on_click(move |cx| {
                                     // Click on the hub background (not a tab/control)
                                     // collapses to the pill when unlocked, or keeps
-                                    // the pinned peek open when locked.
+                                    // the peek_locked peek open when locked.
                                     if !click_outside_collapse.get() {
                                         return;
                                     }

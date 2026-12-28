@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use crate::globals::RwSignal;
 use crate::icons::Icon;
 use crate::shelf_store::*;
 use crate::theme::*;
@@ -72,7 +73,7 @@ fn read_today_reminders(date_key: &str) -> Vec<(String, String, String)> {
 
 pub fn peek(
     cx: &Cx,
-    pinned: Signal<bool>,
+    peek_locked: RwSignal<bool>,
     expand: impl Fn(&Cx) + 'static + Clone,
     theme: Memo<Theme>,
 ) -> Stack {
@@ -84,8 +85,8 @@ pub fn peek(
 
     let _nook_on = move || peek_mode.get() == "Nook";
     let toggle_pin = move || {
-        let new_val = !pinned.get_untracked();
-        pinned.update(|v| *v = new_val);
+        let new_val = !peek_locked.get_untracked();
+        peek_locked.update(|v| *v = new_val);
         let mut cfg = crate::tabs::load_config();
         cfg.general.pin_on_open = new_val;
         let _ = crate::tabs::settings::save_config(&cfg);
@@ -251,7 +252,7 @@ pub fn peek(
                             Some(tray_refresh.clone()),
                         ))
                         .child(Spacer::new().style(Style::new().grow(1.0)))
-                        .child(pin_button(cx, theme, pinned, toggle_pin))
+                        .child(pin_button(cx, theme, peek_locked, toggle_pin))
                         .child(expand_button(cx, theme, expand)),
                 )
                 .child(
@@ -363,16 +364,25 @@ fn text_style(theme: &Theme, active: bool) -> Style {
 fn pin_button(
     _cx: &Cx,
     theme: Memo<Theme>,
-    pinned: Signal<bool>,
+    peek_locked: RwSignal<bool>,
     toggle_pin: impl Fn() + 'static,
 ) -> Button {
+    let locked_icon = peek_locked.clone();
+    let active_locked = peek_locked.clone();
+    let style_locked = peek_locked.clone();
     Button::new(m3_icon_fn(
-        move || Icon::Lock,
-        move || pinned.get(),
+        move || {
+            if locked_icon.get() {
+                Icon::Lock
+            } else {
+                Icon::Unlock
+            }
+        },
+        move || active_locked.get(),
         move || {
             let t = theme.get();
-            if pinned.get() {
-                t.on_accent()
+            if active_locked.get() {
+                t.on_secondary_container()
             } else {
                 t.palette.text_muted
             }
@@ -381,26 +391,26 @@ fn pin_button(
     ))
     .style(move || {
         let t = theme.get();
-        let on = pinned.get();
+        let on = style_locked.get();
         Style::new()
             .width(28.0)
             .height(28.0)
             .radius(RADIUS_LG)
             .background(if on {
-                t.palette.accent
+                t.secondary_container()
             } else {
                 t.palette.surface_alt
             })
             .border(
                 1.0,
                 if on {
-                    t.palette.accent
+                    t.secondary_container()
                 } else {
                     t.palette.border
                 },
             )
             .color(if on {
-                t.on_accent()
+                t.on_secondary_container()
             } else {
                 t.palette.text_muted
             })

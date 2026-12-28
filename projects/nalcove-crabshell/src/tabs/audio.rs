@@ -125,7 +125,7 @@ fn mute_btn(
                 unmuted_glyph.to_string()
             }
         })
-        .style(Style::new().font(icon(10.0)).color(if is_muted {
+        .style(Style::new().font(icon(16.0)).color(if is_muted {
             muted_color
         } else {
             unmuted_color
@@ -245,6 +245,50 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             .with(|s| s.as_ref().map(|s| s.description.clone()))
             .unwrap_or_else(|| "Default Input".to_string())
     };
+
+    /// Moves an app's capture stream (PulseAudio source output) to `source`
+    /// without touching the default input. The audio service only tracks sink
+    /// inputs, so the source-output id is resolved from `pactl` by app name.
+    fn move_app_source(app: &str, source: &str) -> bool {
+        let Ok(output) = std::process::Command::new("pactl")
+            .arg("list")
+            .arg("source-outputs")
+            .output()
+        else {
+            return false;
+        };
+        let text = String::from_utf8_lossy(&output.stdout);
+        for block in text.split("Source Output #").skip(1) {
+            let mut lines = block.lines();
+            let Some(id_line) = lines.next() else {
+                continue;
+            };
+            let id = id_line.trim();
+            if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+                continue;
+            }
+            let mut matches = false;
+            for line in lines {
+                let line = line.trim();
+                if line.contains("application.name")
+                    && let Some((_, value)) = line.split_once('=')
+                {
+                    if value.trim().trim_matches('"') == app {
+                        matches = true;
+                        break;
+                    }
+                }
+            }
+            if matches {
+                return std::process::Command::new("pactl")
+                    .args(["move-source-output", id, source])
+                    .output()
+                    .map(|output| output.status.success())
+                    .unwrap_or(false);
+            }
+        }
+        false
+    }
 
     let groups = cx.memo(move || {
         let exp = expanded_groups.get();
@@ -462,6 +506,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         move |row_cx, group| {
             let group = group.get();
             let name = group.name.clone();
+            let app_name = name.clone();
             let streams = group.streams.clone();
             let streams_collapsed_src = streams.clone();
             let out_vol = row_cx.signal(group.out_vol as f32);
@@ -514,7 +559,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     })
                     .style(
                         Style::new()
-                            .font(icon(10.0))
+                            .font(icon(16.0))
                             .color(theme.get().palette.text_muted),
                     ),
                 )
@@ -595,23 +640,34 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                         let sink_open = _row_cx.signal(false);
                         let source_open = _row_cx.signal(false);
 
-                        let sink_name = s.sink.clone();
+                        let current_sink = _row_cx.signal(s.sink.clone());
+                        let current_source = _row_cx.signal(
+                            default_source
+                                .with(|d| d.as_ref().map(|d| d.name.clone()))
+                                .unwrap_or_default(),
+                        );
                         let sink_desc = move || {
+                            let name = current_sink.get();
                             sinks
                                 .with(|list| {
                                     list.iter()
-                                        .find(|d| &d.name == &sink_name)
+                                        .find(|d| &d.name == &name)
                                         .map(|d| d.description.clone())
                                 })
-                                .unwrap_or_else(|| sink_name.clone())
+                                .unwrap_or_else(|| name)
                         };
+                        let source_items_for_desc = source_items_inner.clone();
                         let source_desc = move || {
-                            default_source.with(|d| {
-                                d.as_ref().map_or_else(
-                                    || "Default Input".to_string(),
-                                    |d| d.description.clone(),
-                                )
-                            })
+                            let name = current_source.get();
+                            if name.is_empty() {
+                                "Default Input".to_string()
+                            } else {
+                                source_items_for_desc
+                                    .iter()
+                                    .find(|(n, _)| n.as_str() == name.as_str())
+                                    .map(|(_, d)| d.clone())
+                                    .unwrap_or(name)
+                            }
                         };
 
                         let inner_width = layout.content_width - 2.0 * CARD_PADDING_COMPACT;
@@ -707,9 +763,11 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                 move || text_bold(11.0),
                                 {
                                     let audio_for_sink = audio_for_streams.clone();
+                                    let current_sink = current_sink.clone();
                                     move |n| {
                                         let audio = audio_for_sink.clone();
                                         audio.move_stream(index, &n);
+                                        current_sink.set(n);
                                     }
                                 },
                             ))
@@ -758,10 +816,11 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                 28.0,
                                 move || text_bold(11.0),
                                 {
-                                    let audio_for_source = audio_for_streams.clone();
+                                    let app = app_name.clone();
+                                    let current_source = current_source.clone();
                                     move |n| {
-                                        let audio = audio_for_source.clone();
-                                        audio.set_default_source(&n);
+                                        move_app_source(&app, &n);
+                                        current_source.set(n);
                                     }
                                 },
                             ))
@@ -810,21 +869,34 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     }
                 });
 
-                let sink_name = s.sink.clone();
+                let current_sink = row_cx.signal(s.sink.clone());
+                let current_source = row_cx.signal(
+                    default_source
+                        .with(|d| d.as_ref().map(|d| d.name.clone()))
+                        .unwrap_or_default(),
+                );
                 let sink_desc = move || {
+                    let name = current_sink.get();
                     sinks
                         .with(|list| {
                             list.iter()
-                                .find(|d| &d.name == &sink_name)
+                                .find(|d| &d.name == &name)
                                 .map(|d| d.description.clone())
                         })
-                        .unwrap_or_else(|| sink_name.clone())
+                        .unwrap_or_else(|| name)
                 };
+                let source_items_single_for_desc = source_items_single.clone();
                 let source_desc = move || {
-                    default_source.with(|d| {
-                        d.as_ref()
-                            .map_or_else(|| "Default Input".to_string(), |d| d.description.clone())
-                    })
+                    let name = current_source.get();
+                    if name.is_empty() {
+                        "Default Input".to_string()
+                    } else {
+                        source_items_single_for_desc
+                            .iter()
+                            .find(|(n, _)| n.as_str() == name.as_str())
+                            .map(|(_, d)| d.clone())
+                            .unwrap_or(name)
+                    }
                 };
 
                 let sink_open = row_cx.signal(false);
@@ -838,9 +910,11 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     move || text_bold(11.0),
                     {
                         let audio_for_sink = audio_single.clone();
+                        let current_sink = current_sink.clone();
                         move |n| {
                             let audio = audio_for_sink.clone();
                             audio.move_stream(index, &n);
+                            current_sink.set(n);
                         }
                     },
                 );
@@ -855,10 +929,11 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     28.0,
                     move || text_bold(11.0),
                     {
-                        let audio_for_source = audio_single.clone();
+                        let app = name.clone();
+                        let current_source = current_source.clone();
                         move |n| {
-                            let audio = audio_for_source.clone();
-                            audio.set_default_source(&n);
+                            move_app_source(&app, &n);
+                            current_source.set(n);
                         }
                     },
                 );
@@ -1038,6 +1113,13 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 // Multi-instance app: group header + expandable per-stream rows.
                 let sink_open = row_cx.signal(false);
                 let source_open = row_cx.signal(false);
+                let header_sink = row_cx.signal(sink.clone());
+                let header_source = row_cx.signal(
+                    default_source
+                        .with(|d| d.as_ref().map(|d| d.name.clone()))
+                        .unwrap_or_default(),
+                );
+                let source_items_vec_items = source_items_vec.clone();
                 let header_inner_w = layout.content_width - 2.0 * CARD_PADDING_COMPACT;
                 let header_app_info_w = 150.0;
                 let header_dropdown_w = 110.0;
@@ -1167,13 +1249,14 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                 theme,
                                 sink_open,
                                 move || {
+                                    let name = header_sink.get();
                                     sinks
                                         .with(|list| {
                                             list.iter()
-                                                .find(|s| s.name == sink)
+                                                .find(|s| s.name == name)
                                                 .map(|s| s.description.clone())
                                         })
-                                        .unwrap_or_else(|| sink.clone())
+                                        .unwrap_or_else(|| name)
                                 },
                                 move || _sink_items.clone(),
                                 header_dropdown_w,
@@ -1181,11 +1264,13 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                 type_label_small,
                                 {
                                     let audio_for_sink = audio.clone();
+                                    let header_sink = header_sink.clone();
                                     move |n| {
                                         let streams_inner = streams_vol_button.clone();
                                         for stream in &streams_inner {
                                             audio_for_sink.move_stream(stream.index, &n);
                                         }
+                                        header_sink.set(n);
                                     }
                                 },
                             ))
@@ -1244,21 +1329,27 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                 theme,
                                 source_open,
                                 move || {
-                                    default_source.with(|d| {
-                                        d.as_ref().map_or_else(
-                                            || "Default Input".to_string(),
-                                            |d| d.description.clone(),
-                                        )
-                                    })
+                                    let name = header_source.get();
+                                    if name.is_empty() {
+                                        "Default Input".to_string()
+                                    } else {
+                                        source_items_vec
+                                            .iter()
+                                            .find(|(n, _)| n.as_str() == name.as_str())
+                                            .map(|(_, d)| d.clone())
+                                            .unwrap_or(name)
+                                    }
                                 },
-                                move || source_items_vec.clone(),
+                                move || source_items_vec_items.clone(),
                                 header_dropdown_w,
                                 PILL_BTN_H,
                                 type_label_small,
                                 {
-                                    let audio_for_source = audio.clone();
+                                    let app = name.clone();
+                                    let header_source = header_source.clone();
                                     move |n| {
-                                        audio_for_source.set_default_source(&n);
+                                        move_app_source(&app, &n);
+                                        header_source.set(n);
                                     }
                                 },
                             ))

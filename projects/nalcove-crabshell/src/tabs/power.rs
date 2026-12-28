@@ -1,13 +1,13 @@
 //! Tab 15 — Power. Battery telemetry (UPower), performance profile
-//! (power-profiles-daemon), charge limit, and system power actions
-//! (systemctl poweroff / reboot / suspend, niri msg action quit).
-//! NO ext-session-lock or screen-lock APIs anywhere.
+//! (power-profiles-daemon), charge limit, system power actions
+//! (systemctl poweroff / reboot / suspend, niri msg action quit), and a
+//! one-tap Lock screen entry point that drives the global lock signal.
 
-use crate::icons::icon_font;
+use crate::icons::{Icon, icon_font};
 use crate::shell::TabLayout;
 use crate::tabs::run;
 use crate::theme::*;
-use crate::ui::m3_card;
+use crate::ui::{icon_text_fn, m3_card};
 use crabshell::prelude::*;
 use std::rc::Rc;
 
@@ -15,6 +15,46 @@ fn fmt_duration(secs: u64) -> String {
     let h = secs / 3600;
     let m = (secs % 3600) / 60;
     format!("{h}h {m}m")
+}
+
+/// One-tap lock entry point for the notch. The lock surface itself is owned
+/// by `lockscreen::mount`; this only flips the shared `locked` signal.
+fn lock_tile(theme: Memo<Theme>, locked: Signal<bool>) -> Button {
+    let color_theme = theme.clone();
+    let style_theme = theme.clone();
+    let hover_theme = theme.clone();
+    Button::new(
+        Row::new()
+            .gap(8)
+            .align(Align::Center)
+            .child(icon_text_fn(
+                move || Icon::Lock,
+                move || false,
+                move || color_theme.get().on_primary_container(),
+                18.0,
+            ))
+            .child(Text::new("Lock screen").style(move || {
+                let t = style_theme.get();
+                Style::new()
+                    .color(t.on_primary_container())
+                    .font(type_label_large())
+            })),
+    )
+    .style(move || {
+        let t = style_theme.get();
+        Style::new()
+            .height(40.0)
+            .padding(0, 12)
+            .radius(RADIUS_MD)
+            .background(t.primary_container())
+            .color(t.on_primary_container())
+    })
+    .hover_style(move || {
+        let t = hover_theme.get();
+        Style::new().background(t.primary()).color(t.on_primary())
+    })
+    .cursor(CursorShape::Pointer)
+    .on_click(move |_| locked.set(true))
 }
 
 /// Bottom section of the performance profile card: the MAX CHARGE LIMIT
@@ -153,7 +193,7 @@ fn charge_btn(
     .on_click(move |_| on_set(select_80))
 }
 
-pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
+pub fn power_tab(cx: &Cx, locked: Signal<bool>, theme: Memo<Theme>, layout: TabLayout) -> Column {
     let upower = cx.upower();
     let display = upower.display_device();
     let profiles = cx.power_profiles();
@@ -329,11 +369,15 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                         .child(
                             Text::new(move || state_text.get()).style(
                                 Style::new()
-                                    .color(if is_charging.get() {
-                                        theme.get().palette.accent
-                                    } else {
-                                        theme.get().palette.success
-                                    })
+                                    .color(ensure_contrast(
+                                        if is_charging.get() {
+                                            theme.get().palette.accent
+                                        } else {
+                                            theme.get().palette.success
+                                        },
+                                        theme.get().surface_container_highest(),
+                                        4.5,
+                                    ))
                                     .font(type_label_small()),
                             ),
                         ),
@@ -532,7 +576,13 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                 } else {
                                     theme.get().palette.danger
                                 };
-                                Style::new().color(color).font(type_title_small())
+                                Style::new()
+                                    .color(ensure_contrast(
+                                        color,
+                                        theme.get().surface_container_highest(),
+                                        4.5,
+                                    ))
+                                    .font(type_title_small())
                             }),
                         ),
                 ),
@@ -577,13 +627,13 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                 .child(Text::new(glyph).style(move || {
                                     let t = theme.get();
                                     Style::new()
-                                        .width(28.0)
-                                        .height(28.0)
-                                        .font(icon_font(28.0, profile.get() == label))
+                                        .width(20.0)
+                                        .height(20.0)
+                                        .font(icon_font(20.0, profile.get() == label))
                                         .color(if profile.get() == label {
                                             t.on_secondary_container()
                                         } else {
-                                            t.palette.text_muted
+                                            t.muted_on(t.surface_container_highest())
                                         })
                                 }))
                                 .child(Text::new(label).style(move || {
@@ -592,7 +642,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                         .color(if profile.get() == label {
                                             t.on_secondary_container()
                                         } else {
-                                            t.palette.text_muted
+                                            t.palette.text
                                         })
                                         .font(text_bold(13.0))
                                 })),
@@ -629,7 +679,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             "bedtime",
             "systemctl",
             vec!["suspend"],
-            theme.get().palette.text,
+            theme.get().primary(),
         ),
         (
             "Reboot",
@@ -650,7 +700,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             "logout",
             "niri",
             vec!["msg", "action", "quit"],
-            theme.get().palette.text,
+            theme.get().primary(),
         ),
     ];
 
@@ -673,7 +723,9 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             Row::new()
                 .gap(12)
                 .align(Align::Center)
-                .child(Text::new(glyph).style(Style::new().font(icon(20.0)).color(color)))
+                .child(Text::new(glyph).style(Style::new().font(icon(20.0)).color(
+                    ensure_contrast(color, theme.get().surface_container_high(), 4.5),
+                )))
                 .child(
                     Text::new(label).style(
                         Style::new()
@@ -693,6 +745,15 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         .cursor(CursorShape::Pointer)
         .on_click(move |_| run(&cmd, &args))
     };
+    const GRID_GAP: f32 = 12.0;
+    const CARD_PAD: f32 = 16.0;
+    const TITLE_H: f32 = 20.0;
+    const LOCK_H: f32 = 40.0;
+    const HDIV_H: f32 = 1.0;
+    let content_h = (layout.content_height - 2.0 * CARD_PAD).max(0.0);
+    let chrome = TITLE_H + LOCK_H + HDIV_H + 3.0 * PANE_GAP;
+    let grid_h = (content_h - chrome).max(0.0);
+    let tile_h = ((grid_h - GRID_GAP) / 2.0).max(0.0);
     let abox = |t: (
         &'static str,
         &'static str,
@@ -707,7 +768,9 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 .align(Align::Center)
                 .justify(Justify::Center)
                 .gap(8)
-                .child(Text::new(glyph).style(Style::new().font(icon(24.0)).color(color)))
+                .child(Text::new(glyph).style(Style::new().font(icon(24.0)).color(
+                    ensure_contrast(color, theme.get().surface_container_highest(), 4.5),
+                )))
                 .child(
                     Text::new(label).style(
                         Style::new()
@@ -720,7 +783,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             let t = theme.get();
             Style::new()
                 .grow(1.0)
-                .height(120.0)
+                .height(tile_h)
                 .radius(RADIUS_LG)
                 .background(t.surface_container_highest())
                 .border(1.0, t.palette.border.with_alpha(0.35))
@@ -739,6 +802,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
 
     let actions_card = m3_card(theme)
         .style(Style::new().grow(1.0).height(layout.content_height))
+        .padding(16, 16)
         .gap(PANE_GAP as u32)
         .align(Align::Stretch)
         .justify(Justify::SpaceBetween)
@@ -749,6 +813,8 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     .font(type_label_small()),
             ),
         )
+        .child(lock_tile(theme.clone(), locked))
+        .child(hdiv())
         .child(if stack_actions {
             Column::new()
                 .gap(PANE_GAP as u32)
