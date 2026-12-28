@@ -2485,6 +2485,38 @@ fn opacity_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
         )
 }
 
+fn night_light_temp_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
+    let draft = draft.clone();
+    let persist = draft.clone();
+    Row::new()
+        .gap(8)
+        .align(Align::Center)
+        .child(m3_slider(
+            theme_signal,
+            draft.appearance.blue_light_temp,
+            3500.0,
+            6500.0,
+            240.0,
+            move |value| {
+                // Quantize to 100K steps so the gamma daemon restarts at
+                // discrete intervals instead of on every drag event.
+                let kelvin = (value / 100.0).round() * 100.0;
+                persist.appearance.blue_light_temp.set(kelvin);
+            },
+        ))
+        .child(
+            Text::new(move || format!("{:.0}K", draft.appearance.blue_light_temp.get())).style(
+                move || {
+                    let palette = theme_signal.get().palette;
+                    Style::new()
+                        .width(64.0)
+                        .color(palette.text_muted)
+                        .font(type_body_small())
+                },
+            ),
+        )
+}
+
 fn reset_confirm(draft: &Draft, status: Signal<String>, theme_signal: Memo<Theme>) -> PopupWindow {
     let draft = draft.clone();
     PopupWindow::new()
@@ -2721,6 +2753,7 @@ fn category_rows(cat: &'static Category) -> Vec<RowItem> {
             rows.push(RowItem::Custom("appearance.background_opacity"));
             rows.push(RowItem::Custom("appearance.notch_opacity"));
             rows.push(RowItem::Custom("appearance.blue_light"));
+            rows.push(RowItem::Custom("appearance.blue_light_temp"));
         }
         "modules" => rows.push(RowItem::Custom("modules.visible_tabs")),
         "displays" => rows.push(RowItem::Custom("displays.notch_outputs")),
@@ -3031,8 +3064,8 @@ fn custom_row(
             theme_signal,
         ),
         "appearance.blue_light" => row_shell(
-            "Blue light filter",
-            "Warms the notch colors at night to reduce blue light.",
+            "Night Light",
+            "Applies a warm color temperature to the whole screen at night via system gamma (wlsunset/hyprsunset/gammastep). The notch keeps the clean MD3 theme.",
             Box::new({
                 let blue_light = draft.appearance.blue_light;
                 let draft = draft.clone();
@@ -3042,6 +3075,14 @@ fn custom_row(
             }),
             row_w,
             48.0,
+            theme_signal,
+        ),
+        "appearance.blue_light_temp" => row_shell(
+            "Night Light temperature",
+            "Color temperature in Kelvin for the whole-screen gamma shift. Lower is warmer; 6500K is neutral.",
+            Box::new(night_light_temp_control(&draft, theme_signal)),
+            row_w,
+            72.0,
             theme_signal,
         ),
         "modules.visible_tabs" => row_shell(

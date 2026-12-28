@@ -105,7 +105,6 @@ pub fn home_tab(
     let bluetooth = cx.bluetooth();
 
     let blue_light = globals.signals.blue_light;
-    let _blue_light_temp = globals.signals.blue_light_temp;
 
     let out_vol = cx.signal(50.0);
     let in_vol = cx.signal(100.0);

@@ -4,11 +4,14 @@
 //! window and the settings tab so every appearance control updates the notch
 //! on the next frame with zero `cx.effect` loops.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::rc::Rc;
 
 use crabshell::prelude::{BatteryState, Precision, ServicesExt};
 use crabshell_reactive::{Memo, Signal};
-use crabshell_ui::{Color, Cx, Spring, Transition};
+use crabshell_ui::{Cx, Spring, Transition};
 
 use crate::theme::{
     Palette, Polarity, Theme, Tone, WallpaperMode, build_theme, spring as base_spring,
@@ -41,6 +44,135 @@ pub(crate) fn persist_wallpaper_path(path: &str) {
     let _ = std::fs::write(wallpaper_state_path(), path);
 }
 
+/// Night Light color temperature in Kelvin. Lower is warmer; 6500 is neutral.
+const NIGHT_LIGHT_MIN_KELVIN: f32 = 3500.0;
+const NIGHT_LIGHT_MAX_KELVIN: f32 = 6500.0;
+const NIGHT_LIGHT_DEFAULT_KELVIN: f32 = 4000.0;
+
+/// A gamma daemon we spawned, so we stop exactly that process on OFF and never
+/// pile up daemons when the toggle is flipped quickly.
+enum NightLightDaemon {
+    /// Long-running resident daemon; killing it restores 6500K gamma.
+    Child(Child),
+    /// gammastep one-shot: it applies the temperature and exits, so we clear
+    /// the gamma ramps with `gammastep -x` instead of killing a process.
+    OneShot,
+}
+
+/// State owned by the night-light effect so re-runs can restart or stop the
+/// daemon without leaking processes.
+struct NightLightState {
+    daemon: Option<NightLightDaemon>,
+    kelvin: Option<f32>,
+}
+
+impl Default for NightLightState {
+    fn default() -> Self {
+        Self {
+            daemon: None,
+            kelvin: None,
+        }
+    }
+}
+
+/// Returns the full path of `bin` when it exists and is executable on `PATH`.
+fn find_on_path(bin: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        let candidate = dir.join(bin);
+        let Ok(metadata) = std::fs::metadata(&candidate) else {
+            continue;
+        };
+        if metadata.is_file() && is_executable(&metadata) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+#[cfg(unix)]
+fn is_executable(metadata: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    metadata.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn is_executable(_metadata: &std::fs::Metadata) -> bool {
+    true
+}
+
+/// Spawns (or one-shots) a gamma daemon for `kelvin`, or returns `None` when
+/// no daemon is installed. Never panics: a missing or failing binary is
+/// reported by returning `None`.
+fn spawn_gamma(kelvin: f32) -> Option<NightLightDaemon> {
+    let kelvin = kelvin
+        .round()
+        .clamp(NIGHT_LIGHT_MIN_KELVIN, NIGHT_LIGHT_MAX_KELVIN);
+    let temp = kelvin.to_string();
+
+    // hyprsunset is the Niri/Hyprland companion and runs as a resident daemon.
+    if let Some(binary) = find_on_path("hyprsunset") {
+        if let Ok(child) = Command::new(binary)
+            .args(["-t", &temp])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            return Some(NightLightDaemon::Child(child));
+        }
+    }
+
+    // gammastep one-shot manual mode: apply and exit, clearing old ramps first.
+    if let Some(binary) = find_on_path("gammastep") {
+        let applied = Command::new(binary)
+            .args(["-P", "-O", &temp])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false);
+        if applied {
+            return Some(NightLightDaemon::OneShot);
+        }
+    }
+
+    // wlsunset sets day/night temperatures; passing both keeps a fixed value.
+    if let Some(binary) = find_on_path("wlsunset") {
+        if let Ok(child) = Command::new(binary)
+            .args(["-T", &temp, "-t", &temp])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            return Some(NightLightDaemon::Child(child));
+        }
+    }
+
+    None
+}
+
+/// Stops the managed daemon (or clears gammastep's ramps) so the display
+/// returns to 6500K neutral. Never panics.
+fn stop_gamma(state: &mut NightLightState) {
+    match state.daemon.take() {
+        Some(NightLightDaemon::Child(mut child)) => {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        Some(NightLightDaemon::OneShot) => {
+            if let Some(binary) = find_on_path("gammastep") {
+                let _ = Command::new(binary)
+                    .arg("-x")
+                    .stdin(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+        }
+        None => {}
+    }
+    state.kelvin = None;
+}
+
 /// All appearance signals, one per control. Created at root and never
 /// recreated, so effects on them never accumulate.
 #[derive(Clone)]
@@ -60,8 +192,12 @@ pub struct AppearanceSignals {
     pub high_contrast: Signal<bool>,
     pub reduce_motion: Signal<bool>,
     pub use_wallpaper: Signal<bool>,
-    /// Blue light protection: reduces blue channel to shift the notch toward
-    /// a warmer amber tone at night. `blue_light_temp` is the intensity (0-1).
+    /// Night Light: applies a system-wide color temperature via a gamma daemon
+    /// (hyprsunset/gammastep/wlsunset) instead of tinting the notch palette.
+    /// `blue_light_temp` is the color temperature in Kelvin (3500 warmest ..
+    /// 6500 neutral); the daemon is spawned when enabled and stopped when the
+    /// toggle turns off. The notch always keeps the clean MD3 theme/wallpaper
+    /// colors, so only the display output shifts.
     pub blue_light: Signal<bool>,
     pub blue_light_temp: Signal<f32>,
     /// Live clock text (`%H:%M`) shared by the notch header and floating bars.
@@ -209,7 +345,7 @@ impl AppearanceGlobals {
             reduce_motion: cx.signal(reduce_motion),
             use_wallpaper: cx.signal(wallpaper_mode == WallpaperMode::Extract),
             blue_light: cx.signal(false),
-            blue_light_temp: cx.signal(0.5),
+            blue_light_temp: cx.signal(NIGHT_LIGHT_DEFAULT_KELVIN),
             clock_date,
             battery,
             volume,
@@ -245,24 +381,52 @@ impl AppearanceGlobals {
             // inside the theme so the fill can never drop below 0.95.
             theme.background_opacity = signals.background_opacity.get();
             theme.notch_opacity = signals.opacity.get();
-            // Blue light protection: when enabled, shift the palette toward a
-            // warmer amber tone by reducing blue and lifting red/green based
-            // on intensity (0 = off, 1 = strong amber).
-            if signals.blue_light.get() {
-                let intensity = signals.blue_light_temp.get().clamp(0.0, 1.0);
-                let p = &mut theme.palette;
-                let shift = |c: Color, i: f32| {
-                    let r = (c.r as f32 * (1.0 + i * 0.3)).min(255.0) as u8;
-                    let g = (c.g as f32 * (1.0 - i * 0.15)).max(0.0) as u8;
-                    let b = (c.b as f32 * (1.0 - i * 0.6)).max(0.0) as u8;
-                    Color::rgb(r, g, b)
-                };
-                p.bg = shift(p.bg, intensity);
-                p.surface = shift(p.surface, intensity);
-                p.surface_alt = shift(p.surface_alt, intensity);
-                p.border = shift(p.border, intensity * 0.5);
-            }
+            // Night Light no longer tints the notch palette: it drives the
+            // display gamma through an external daemon (see the effect below),
+            // so the notch keeps the clean MD3 theme/wallpaper colors.
             theme
+        });
+
+        // Night Light drives the display gamma through an external daemon. The
+        // effect restarts the daemon when the toggle/temperature changes and
+        // stops it when disabled, so no orphan daemons accumulate.
+        let night_light = Rc::new(RefCell::new(NightLightState::default()));
+        let night_light_effect = Rc::clone(&night_light);
+        let blue_light = signals.blue_light.clone();
+        let blue_light_temp = signals.blue_light_temp.clone();
+        cx.effect(move || {
+            let on = blue_light.get();
+            let kelvin = blue_light_temp
+                .get()
+                .clamp(NIGHT_LIGHT_MIN_KELVIN, NIGHT_LIGHT_MAX_KELVIN);
+            let mut state = night_light_effect.borrow_mut();
+            let changed = state
+                .kelvin
+                .map(|current| (current - kelvin).abs() >= 100.0)
+                .unwrap_or(true);
+            let live = match state.daemon.as_mut() {
+                Some(NightLightDaemon::Child(child)) => child.try_wait().ok().flatten().is_none(),
+                Some(NightLightDaemon::OneShot) => true,
+                None => false,
+            };
+            if !on {
+                stop_gamma(&mut state);
+                return;
+            }
+            if live && !changed {
+                return;
+            }
+            stop_gamma(&mut state);
+            match spawn_gamma(kelvin) {
+                Some(daemon) => {
+                    state.daemon = Some(daemon);
+                    state.kelvin = Some(kelvin);
+                }
+                None => eprintln!(
+                    "crabshell: Night Light on but no gamma daemon found \
+                     (wanted hyprsunset, gammastep or wlsunset)"
+                ),
+            }
         });
 
         AppearanceGlobals {
