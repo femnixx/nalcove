@@ -673,7 +673,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             Row::new()
                 .gap(12)
                 .align(Align::Center)
-                .child(Text::new(glyph).style(Style::new().font(icon(18.0)).color(color)))
+                .child(Text::new(glyph).style(Style::new().font(icon(20.0)).color(color)))
                 .child(
                     Text::new(label).style(
                         Style::new()
@@ -685,7 +685,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         )
         .style(
             Style::new()
-                .height(56.0)
+                .height(74.0)
                 .radius(RADIUS_MD)
                 .background(theme.get().surface_container_high())
                 .color(theme.get().palette.text),
@@ -707,19 +707,20 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 .align(Align::Center)
                 .justify(Justify::Center)
                 .gap(8)
-                .child(Text::new(glyph).style(Style::new().font(icon(16.0)).color(color)))
+                .child(Text::new(glyph).style(Style::new().font(icon(24.0)).color(color)))
                 .child(
                     Text::new(label).style(
                         Style::new()
                             .color(theme.get().palette.text)
-                            .font(type_title_small()),
+                            .font(type_title_medium()),
                     ),
                 ),
         )
         .style(
             Style::new()
-                .height(92.0)
-                .radius(RADIUS_MD)
+                .width(128.0)
+                .height(128.0)
+                .radius(RADIUS_LG)
                 .background(theme.get().surface_container_high())
                 .color(theme.get().palette.text),
         )
@@ -794,7 +795,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 .child(
                     Row::new()
                         .gap(PANE_GAP as u32)
-                        .align(Align::Stretch)
+                        .align(Align::Center)
                         .child(abox((
                             power_actions[0].0,
                             power_actions[0].1,
@@ -815,7 +816,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 .child(
                     Row::new()
                         .gap(PANE_GAP as u32)
-                        .align(Align::Stretch)
+                        .align(Align::Center)
                         .child(abox((
                             power_actions[2].0,
                             power_actions[2].1,
