@@ -14,306 +14,317 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use crabshell::prelude::*;
 use crate::globals::AppearanceGlobals;
 use crate::header::header as header_widget;
 use crate::peek::peek as peek_widget;
 use crate::pill::pill;
 use crate::shape::notch_shape;
-use crate::tabs::{
-	apps_tab, audio_tab, bluetooth_tab, calendar_tab, clipboard_tab, home_tab, media_tab,
-			network_tab, notifs_tab, notes_tab, power_tab, shelf_tab, settings_tab,
-	system_tab, timer_tab, wallpaper_tab, weather_tab,
-};
-use crate::tabs::monitor_tab;
+use crate::shell::TabLayout;
 use crate::tabs::load_config;
+use crate::tabs::monitor_tab;
+use crate::tabs::{
+    apps_tab, audio_tab, bluetooth_tab, calendar_tab, clipboard_tab, home_tab, media_tab,
+    network_tab, notes_tab, notifs_tab, power_tab, settings_tab, shelf_tab, system_tab, timer_tab,
+    wallpaper_tab, weather_tab,
+};
 use crate::theme::*;
+use crabshell::prelude::*;
 
 fn log(m: &str) {
-	eprintln!("[notch] {m}");
-}
-
-#[derive(Clone, Copy)]
-pub struct WindowPlacement {
-	pub window_layer: Signal<crate::tabs::settings::WindowLayer>,
-	pub hide_on_fullscreen: Signal<bool>,
-	pub exclusive_zone: Signal<bool>,
-	pub top_margin_px: Signal<i32>,
-	pub fullscreen: Signal<bool>,
+    eprintln!("[notch] {m}");
 }
 
 #[derive(Clone)]
 pub struct BusySignals {
-	pub typing: Signal<bool>,
-	pub dragging: Signal<bool>,
-	pub popups: Signal<bool>,
-	pub inline_editor: Signal<bool>,
+    pub typing: Signal<bool>,
+    pub dragging: Signal<bool>,
+    pub popups: Signal<bool>,
+    pub inline_editor: Signal<bool>,
 }
 
 thread_local! {
-	static BUSY: RefCell<Option<BusySignals>> = const { RefCell::new(None) };
-	static LAUNCH_COLLAPSE: RefCell<Option<Rc<dyn Fn()>>> =
-		const { RefCell::new(None) };
+    static BUSY: RefCell<Option<BusySignals>> = const { RefCell::new(None) };
+    static LAUNCH_COLLAPSE: RefCell<Option<Rc<dyn Fn()>>> =
+        const { RefCell::new(None) };
 }
 
 pub fn set_busy(signals: BusySignals) {
-	BUSY.with(|busy| *busy.borrow_mut() = Some(signals));
+    BUSY.with(|busy| *busy.borrow_mut() = Some(signals));
 }
 
 pub fn busy() -> Option<BusySignals> {
-	BUSY.with(|busy| busy.borrow().clone())
+    BUSY.with(|busy| busy.borrow().clone())
 }
 
 pub fn set_dragging(active: bool) {
-	if let Some(busy) = busy() {
-		busy.dragging.set(active);
-	}
+    if let Some(busy) = busy() {
+        busy.dragging.set(active);
+    }
 }
 
 pub fn set_typing(active: bool) {
-	if let Some(busy) = busy() {
-		busy.typing.set(active);
-	}
+    if let Some(busy) = busy() {
+        busy.typing.set(active);
+    }
 }
 
 pub fn set_popups(active: bool) {
-	if let Some(busy) = busy() {
-		busy.popups.set(active);
-	}
+    if let Some(busy) = busy() {
+        busy.popups.set(active);
+    }
 }
-
 
 /// Keeps the hub open while a known text field is being edited. The UI has
 /// no global focus signal, so text changes are the practical hook; a short
 /// idle timer lets the shell collapse again after editing stops.
 pub fn track_text(cx: &Cx, signal: Signal<String>) {
-	if busy().is_none() {
-		return;
-	}
-	let cx = cx.clone();
-	let initial = signal.get_untracked();
-	let last = Rc::new(RefCell::new(Some(initial)));
-	let generation = cx.signal(0u32);
-	cx.effect({
-		let cx = cx.clone();
-		let last = Rc::clone(&last);
-		move || {
-			let value = signal.get();
-			let previous = last.borrow().clone();
-			match previous {
-				Some(previous) if previous == value => {}
-				Some(_) => {
-					*last.borrow_mut() = Some(value.clone());
-					let generation_value = generation.get() + 1;
-					generation.set(generation_value);
-					set_typing(true);
-					let cx = cx.clone();
-					cx.after(Duration::from_millis(1500), move || {
-						if generation.get() == generation_value {
-							set_typing(false);
-						}
-					});
-				}
-				None => *last.borrow_mut() = Some(value),
-			}
-		}
-	});
+    if busy().is_none() {
+        return;
+    }
+    let cx = cx.clone();
+    let initial = signal.get_untracked();
+    let last = Rc::new(RefCell::new(Some(initial)));
+    let generation = cx.signal(0u32);
+    cx.effect({
+        let cx = cx.clone();
+        let last = Rc::clone(&last);
+        move || {
+            let value = signal.get();
+            let previous = last.borrow().clone();
+            match previous {
+                Some(previous) if previous == value => {}
+                Some(_) => {
+                    *last.borrow_mut() = Some(value.clone());
+                    let generation_value = generation.get() + 1;
+                    generation.set(generation_value);
+                    set_typing(true);
+                    let cx = cx.clone();
+                    cx.after(Duration::from_millis(1500), move || {
+                        if generation.get() == generation_value {
+                            set_typing(false);
+                        }
+                    });
+                }
+                None => *last.borrow_mut() = Some(value),
+            }
+        }
+    });
 }
 
 pub fn set_launch_collapse(callback: Rc<dyn Fn()>) {
-	LAUNCH_COLLAPSE.with(|slot| *slot.borrow_mut() = Some(callback));
+    LAUNCH_COLLAPSE.with(|slot| *slot.borrow_mut() = Some(callback));
 }
 
 pub fn collapse_on_launch() {
-	if let Some(callback) = LAUNCH_COLLAPSE.with(|slot| slot.borrow().clone()) {
-		callback();
-	}
+    if let Some(callback) = LAUNCH_COLLAPSE.with(|slot| slot.borrow().clone()) {
+        callback();
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn suppress_auto_close(
-	smart: bool,
-	pinned: bool,
-	keep_typing: bool,
-	typing: bool,
-	keep_drag: bool,
-	dragging: bool,
-	popups: bool,
-	inline_editor: bool,
+    smart: bool,
+    pinned: bool,
+    keep_typing: bool,
+    typing: bool,
+    keep_drag: bool,
+    dragging: bool,
+    popups: bool,
+    inline_editor: bool,
 ) -> bool {
-	pinned
-		|| (smart
-			&& ((keep_typing && (typing || popups || inline_editor))
-				|| (keep_drag && dragging)))
+    pinned
+        || (smart
+            && ((keep_typing && (typing || popups || inline_editor)) || (keep_drag && dragging)))
 }
 
 pub fn window(
-	cx: &Cx,
-	o: &Output,
-	peek: Signal<bool>,
-	expanded: Signal<bool>,
-	any_hovered: Signal<bool>,
-	hovereds: Rc<RefCell<Vec<Signal<bool>>>>,
-	ocr_texts: Signal<HashMap<u64, String>>,
-	placement: WindowPlacement,
-	globals: AppearanceGlobals,
+    cx: &Cx,
+    o: &Output,
+    peek: Signal<bool>,
+    expanded: Signal<bool>,
+    any_hovered: Signal<bool>,
+    hovereds: Rc<RefCell<Vec<Signal<bool>>>>,
+    ocr_texts: Signal<HashMap<u64, String>>,
+    placement: WindowPlacement,
+    globals: AppearanceGlobals,
 ) -> PanelWindow {
-	let cx_owned = cx.clone();
-	let hovered = cx.signal(false);
-	// Track whether *any* output's notch is hovered. The peek/expanded state
-	// is shared across outputs (one panel per output, one hover state), so
-	// each output must not restart the grace collapse while a different
-	// output is being hovered: that closed the shared peek in a loop.
-	hovereds.borrow_mut().push(hovered);
-	cx.effect(move || {
-		let any = hovereds.borrow().iter().any(|s| s.get());
-		if any != any_hovered.get_untracked() {
-			any_hovered.set(any);
-		}
-	});
-	let pinned = cx.signal(load_config().general.pin_on_open);
-	let current_tab = cx.signal(crate::tabs::default_hub_tab());
-	let cfg0 = load_config();
-	// Follows the configured palette reactively via `placement.globals.current_theme`;
-	// no local signal or polling needed — any appearance control updates it on the next frame.
-	let notch_theme = globals.current_theme;
-	let smart_auto_close = cx.signal(cfg0.general.smart_auto_close);
-	let auto_close_delay_ms = cx.signal(cfg0.general.auto_close_delay_ms);
-	let keep_open_while_typing = cx.signal(cfg0.general.keep_open_while_typing);
-	let keep_open_during_drag = cx.signal(cfg0.general.keep_open_during_drag);
-	let close_on_app_launch = cx.signal(cfg0.general.close_on_app_launch);
-	let hover_trigger = cx.signal(cfg0.keybinds.hover_trigger.clone());
-	let hover_delay_ms = cx.signal(cfg0.keybinds.hover_delay_ms);
-	let hover_peek = cx.signal(cfg0.keybinds.hover_peek);
-	let click_outside_collapse = cx.signal(cfg0.keybinds.click_outside_collapse);
-	cx.interval(Duration::from_millis(5000), move || {
-		let cfg = load_config();
-		if cfg.general.smart_auto_close != smart_auto_close.get_untracked() { smart_auto_close.set(cfg.general.smart_auto_close); }
-		if cfg.general.auto_close_delay_ms != auto_close_delay_ms.get_untracked() { auto_close_delay_ms.set(cfg.general.auto_close_delay_ms); }
-		if cfg.general.keep_open_while_typing != keep_open_while_typing.get_untracked() { keep_open_while_typing.set(cfg.general.keep_open_while_typing); }
-		if cfg.general.keep_open_during_drag != keep_open_during_drag.get_untracked() { keep_open_during_drag.set(cfg.general.keep_open_during_drag); }
-		if cfg.general.close_on_app_launch != close_on_app_launch.get_untracked() { close_on_app_launch.set(cfg.general.close_on_app_launch); }
-		if cfg.keybinds.hover_trigger != hover_trigger.get_untracked() { hover_trigger.set(cfg.keybinds.hover_trigger.clone()); }
-		if cfg.keybinds.hover_delay_ms != hover_delay_ms.get_untracked() { hover_delay_ms.set(cfg.keybinds.hover_delay_ms); }
-		if cfg.keybinds.hover_peek != hover_peek.get_untracked() { hover_peek.set(cfg.keybinds.hover_peek); }
-		if cfg.keybinds.click_outside_collapse != click_outside_collapse.get_untracked() { click_outside_collapse.set(cfg.keybinds.click_outside_collapse); }
-	});
-	let typing = cx.signal(false);
-	let dragging = cx.signal(false);
-	let popups = cx.signal(false);
-	let inline_editor = cx.signal(false);
-	set_busy(BusySignals {
-		typing,
-		dragging,
-		popups,
-		inline_editor,
-	});
-	let more_expanded = cx.signal(true);
-	let header_h = cx.signal(if more_expanded.get() { 90.0 } else { 44.0 });
-	cx.effect(move || {
-		let h = if more_expanded.get() { 90.0 } else { 44.0 };
-		header_h.set(h);
-	});
-	// Log hover transitions so a peek that "opens slightly and closes"
-	// can be traced to whether it is a pointer leave vs a grace collapse.
-	cx.effect(move || {
-		if hovered.get() {
-			log("hover IN");
-		} else {
-			log("hover OUT");
-		}
-	});
-	// Guard that suppresses any auto-collapse triggered by the click that just
-	// opened State 2 (prevents a click/focus/pointer-leave race from closing
-	// the hub immediately after opening it). Manual actions (Escape, the
-	// close button) always collapse.
-	let just_expanded = cx.signal(false);
-	let was_collapsing = cx.signal(false);
-	// Suppresses the grace collapse briefly when peek opens (hover or pill
-	// click), so the pill→peek size transition can't flicker `hovered` off and
-	// immediately restart grace, which made the peek open-then-close and
-	// forced a double-click/hover.
-	let peek_guard = cx
-		.after(Duration::from_millis(300), move || {
-			just_expanded.set(false);
-		})
-		.stopped();
-	let hover_open_slot: Rc<RefCell<Option<Timer>>> = Rc::new(RefCell::new(None));
-	let slot_for_stop = Rc::clone(&hover_open_slot);
-	let stop_hover_open = Rc::new(move || {
-		if let Some(timer) = *slot_for_stop.borrow() {
-			timer.stop();
-		}
-	});
-	let grace_slot: Rc<RefCell<Option<Timer>>> = Rc::new(RefCell::new(None));
-	let cx_for_hover = cx_owned.clone();
-	let start_grace = {
-		let slot = Rc::clone(&grace_slot);
-		move || {
-			if let Some(timer) = *slot.borrow() {
-				timer.stop();
-			}
-			let busy = suppress_auto_close(
-				smart_auto_close.get_untracked(),
-				pinned.get_untracked(),
-				keep_open_while_typing.get_untracked(),
-				typing.get_untracked(),
-				keep_open_during_drag.get_untracked(),
-				dragging.get_untracked(),
-				popups.get_untracked(),
-				inline_editor.get_untracked(),
-			);
-			if busy {
-				return;
-			}
-			let timer = cx_owned.after(Duration::from_millis(auto_close_delay_ms.get_untracked()), move || {
-				let still_busy = suppress_auto_close(
-					smart_auto_close.get_untracked(),
-					pinned.get_untracked(),
-					keep_open_while_typing.get_untracked(),
-					typing.get_untracked(),
-					keep_open_during_drag.get_untracked(),
-					dragging.get_untracked(),
-					popups.get_untracked(),
-					inline_editor.get_untracked(),
-				);
-				if !just_expanded.get_untracked()
-					&& !any_hovered.get_untracked()
-					&& !pinned.get_untracked()
-					&& !expanded.get_untracked()
-					&& !still_busy
-				{
-					log("grace fired -> peek=false (state 0 pill)");
-					peek.set(false);
-				}
-			});
-			*slot.borrow_mut() = Some(timer);
-		}
-	};
-	let stop_grace = Rc::new(move || {
-		if let Some(timer) = *grace_slot.borrow() {
-			timer.stop();
-		}
-	});
-	let stop_grace_effect = Rc::clone(&stop_grace);
+    let cx_owned = cx.clone();
+    let hovered = cx.signal(false);
+    // Track whether *any* output's notch is hovered. The peek/expanded state
+    // is shared across outputs (one panel per output, one hover state), so
+    // each output must not restart the grace collapse while a different
+    // output is being hovered: that closed the shared peek in a loop.
+    hovereds.borrow_mut().push(hovered);
+    cx.effect(move || {
+        let any = hovereds.borrow().iter().any(|s| s.get());
+        if any != any_hovered.get_untracked() {
+            any_hovered.set(any);
+        }
+    });
+    let pinned = cx.signal(load_config().general.pin_on_open);
+    let current_tab = cx.signal(crate::tabs::default_hub_tab());
+    let cfg0 = load_config();
+    // Follows the configured palette reactively via `placement.globals.current_theme`;
+    // no local signal or polling needed — any appearance control updates it on the next frame.
+    let notch_theme = globals.current_theme;
+    let smart_auto_close = cx.signal(cfg0.general.smart_auto_close);
+    let auto_close_delay_ms = cx.signal(cfg0.general.auto_close_delay_ms);
+    let keep_open_while_typing = cx.signal(cfg0.general.keep_open_while_typing);
+    let keep_open_during_drag = cx.signal(cfg0.general.keep_open_during_drag);
+    let close_on_app_launch = cx.signal(cfg0.general.close_on_app_launch);
+    let hover_trigger = cx.signal(cfg0.keybinds.hover_trigger.clone());
+    let hover_delay_ms = cx.signal(cfg0.keybinds.hover_delay_ms);
+    let hover_peek = cx.signal(cfg0.keybinds.hover_peek);
+    let click_outside_collapse = cx.signal(cfg0.keybinds.click_outside_collapse);
+    cx.interval(Duration::from_millis(5000), move || {
+        let cfg = load_config();
+        if cfg.general.smart_auto_close != smart_auto_close.get_untracked() {
+            smart_auto_close.set(cfg.general.smart_auto_close);
+        }
+        if cfg.general.auto_close_delay_ms != auto_close_delay_ms.get_untracked() {
+            auto_close_delay_ms.set(cfg.general.auto_close_delay_ms);
+        }
+        if cfg.general.keep_open_while_typing != keep_open_while_typing.get_untracked() {
+            keep_open_while_typing.set(cfg.general.keep_open_while_typing);
+        }
+        if cfg.general.keep_open_during_drag != keep_open_during_drag.get_untracked() {
+            keep_open_during_drag.set(cfg.general.keep_open_during_drag);
+        }
+        if cfg.general.close_on_app_launch != close_on_app_launch.get_untracked() {
+            close_on_app_launch.set(cfg.general.close_on_app_launch);
+        }
+        if cfg.keybinds.hover_trigger != hover_trigger.get_untracked() {
+            hover_trigger.set(cfg.keybinds.hover_trigger.clone());
+        }
+        if cfg.keybinds.hover_delay_ms != hover_delay_ms.get_untracked() {
+            hover_delay_ms.set(cfg.keybinds.hover_delay_ms);
+        }
+        if cfg.keybinds.hover_peek != hover_peek.get_untracked() {
+            hover_peek.set(cfg.keybinds.hover_peek);
+        }
+        if cfg.keybinds.click_outside_collapse != click_outside_collapse.get_untracked() {
+            click_outside_collapse.set(cfg.keybinds.click_outside_collapse);
+        }
+    });
+    let typing = cx.signal(false);
+    let dragging = cx.signal(false);
+    let popups = cx.signal(false);
+    let inline_editor = cx.signal(false);
+    set_busy(BusySignals {
+        typing,
+        dragging,
+        popups,
+        inline_editor,
+    });
+    let more_expanded = cx.signal(false);
+    let header_h = cx.signal(if more_expanded.get() { 90.0 } else { 44.0 });
+    cx.effect(move || {
+        let h = if more_expanded.get() { 90.0 } else { 44.0 };
+        header_h.set(h);
+    });
+    // Log hover transitions so a peek that "opens slightly and closes"
+    // can be traced to whether it is a pointer leave vs a grace collapse.
+    cx.effect(move || {
+        if hovered.get() {
+            log("hover IN");
+        } else {
+            log("hover OUT");
+        }
+    });
+    // Guard that suppresses any auto-collapse triggered by the click that just
+    // opened State 2 (prevents a click/focus/pointer-leave race from closing
+    // the hub immediately after opening it). Manual actions (Escape, the
+    // close button) always collapse.
+    let just_expanded = cx.signal(false);
+    let was_collapsing = cx.signal(false);
+    // Suppresses the grace collapse briefly when peek opens (hover or pill
+    // click), so the pill→peek size transition can't flicker `hovered` off and
+    // immediately restart grace, which made the peek open-then-close and
+    // forced a double-click/hover.
+    let peek_guard = cx
+        .after(Duration::from_millis(300), move || {
+            just_expanded.set(false);
+        })
+        .stopped();
+    let hover_open_slot: Rc<RefCell<Option<Timer>>> = Rc::new(RefCell::new(None));
+    let slot_for_stop = Rc::clone(&hover_open_slot);
+    let stop_hover_open = Rc::new(move || {
+        if let Some(timer) = *slot_for_stop.borrow() {
+            timer.stop();
+        }
+    });
+    let grace_slot: Rc<RefCell<Option<Timer>>> = Rc::new(RefCell::new(None));
+    let cx_for_hover = cx_owned.clone();
+    let start_grace = {
+        let slot = Rc::clone(&grace_slot);
+        move || {
+            if let Some(timer) = *slot.borrow() {
+                timer.stop();
+            }
+            let busy = suppress_auto_close(
+                smart_auto_close.get_untracked(),
+                pinned.get_untracked(),
+                keep_open_while_typing.get_untracked(),
+                typing.get_untracked(),
+                keep_open_during_drag.get_untracked(),
+                dragging.get_untracked(),
+                popups.get_untracked(),
+                inline_editor.get_untracked(),
+            );
+            if busy {
+                return;
+            }
+            let timer = cx_owned.after(
+                Duration::from_millis(auto_close_delay_ms.get_untracked()),
+                move || {
+                    let still_busy = suppress_auto_close(
+                        smart_auto_close.get_untracked(),
+                        pinned.get_untracked(),
+                        keep_open_while_typing.get_untracked(),
+                        typing.get_untracked(),
+                        keep_open_during_drag.get_untracked(),
+                        dragging.get_untracked(),
+                        popups.get_untracked(),
+                        inline_editor.get_untracked(),
+                    );
+                    if !just_expanded.get_untracked()
+                        && !any_hovered.get_untracked()
+                        && !pinned.get_untracked()
+                        && !expanded.get_untracked()
+                        && !still_busy
+                    {
+                        log("grace fired -> peek=false (state 0 pill)");
+                        peek.set(false);
+                    }
+                },
+            );
+            *slot.borrow_mut() = Some(timer);
+        }
+    };
+    let stop_grace = Rc::new(move || {
+        if let Some(timer) = *grace_slot.borrow() {
+            timer.stop();
+        }
+    });
+    let stop_grace_effect = Rc::clone(&stop_grace);
 
-	let peek_on = move || peek.get();
-	let expanded_on = move || expanded.get();
-	let state = move || {
-		if expanded_on() {
-			2
-		} else if peek_on() {
-			1
-		} else {
-			0
-		}
-	};
+    let peek_on = move || peek.get();
+    let expanded_on = move || expanded.get();
+    let state = move || {
+        if expanded_on() {
+            2
+        } else if peek_on() {
+            1
+        } else {
+            0
+        }
+    };
 
-// Single effect for open + collapse. Keeping it in one effect (instead of
-	// an "open on hover" effect and a "collapse on leave" effect) removes the
-	// cross-effect dependency cycle that made the runtime run it 100x per flush
-	// and disable it (the hover IN/OUT flicker loop).
-	cx.effect(move || {
+    // Single effect for open + collapse. Keeping it in one effect (instead of
+    // an "open on hover" effect and a "collapse on leave" effect) removes the
+    // cross-effect dependency cycle that made the runtime run it 100x per flush
+    // and disable it (the hover IN/OUT flicker loop).
+    cx.effect(move || {
 		let inline_now = busy().map(|busy| busy.inline_editor.get()).unwrap_or(false);
 		let _delay_ms = auto_close_delay_ms.get();
 		let busy = suppress_auto_close(
@@ -388,491 +399,576 @@ pub fn window(
 		}
 	});
 
-	let stop_grace_open = Rc::clone(&stop_grace);
-	let open_state2 = move |_cx: &Cx| {
-		log("open_state2 -> state 2 (expanded hub)");
-		stop_grace_open();
-		expanded.set(true);
-		peek.set(false);
-		just_expanded.set(true);
-		let guard = just_expanded;
-		_cx.after(Duration::from_millis(300), move || {
+    let stop_grace_open = Rc::clone(&stop_grace);
+    let open_state2 = move |_cx: &Cx| {
+        log("open_state2 -> state 2 (expanded hub)");
+        stop_grace_open();
+        expanded.set(true);
+        peek.set(false);
+        just_expanded.set(true);
+        let guard = just_expanded;
+        _cx.after(Duration::from_millis(300), move || {
+            guard.set(false);
+        });
+    };
 
-			guard.set(false);
-		});
-	};
+    // Collapse everything back to the pill (state 0), unless the peek is
+    // locked open: then just shrink the hub to the peek and keep it pinned.
+    let stop_grace_close = Rc::clone(&stop_grace);
+    let close = move |_cx: &Cx| {
+        stop_grace_close();
+        if pinned.get_untracked() {
+            log("close -> state 1 (peek), stays pinned");
+            expanded.set(false);
+            peek.set(true);
+            just_expanded.set(true);
+            let guard = just_expanded;
+            _cx.after(Duration::from_millis(300), move || guard.set(false));
+        } else {
+            log("close -> state 0 (pill), unpins");
+            pinned.set(false);
+            expanded.set(false);
+            peek.set(false);
+        }
+    };
 
-	// Collapse everything back to the pill (state 0), unless the peek is
-	// locked open: then just shrink the hub to the peek and keep it pinned.
-	let stop_grace_close = Rc::clone(&stop_grace);
-	let close = move |_cx: &Cx| {
-		stop_grace_close();
-		if pinned.get_untracked() {
-			log("close -> state 1 (peek), stays pinned");
-			expanded.set(false);
-			peek.set(true);
-			just_expanded.set(true);
-			let guard = just_expanded;
-			_cx.after(Duration::from_millis(300), move || guard.set(false));
-		} else {
-			log("close -> state 0 (pill), unpins");
-			pinned.set(false);
-			expanded.set(false);
-			peek.set(false);
-		}
-	};
+    let stop_grace_launch = Rc::clone(&stop_grace);
+    let launch_collapse = Rc::new(move || {
+        if close_on_app_launch.get_untracked() {
+            stop_grace_launch();
+            pinned.set(false);
+            expanded.set(false);
+            peek.set(false);
+            just_expanded.set(true);
+        }
+    });
+    set_launch_collapse(launch_collapse);
 
-	let stop_grace_launch = Rc::clone(&stop_grace);
-	let launch_collapse = Rc::new(move || {
-		if close_on_app_launch.get_untracked() {
-			stop_grace_launch();
-			pinned.set(false);
-			expanded.set(false);
-			peek.set(false);
-			just_expanded.set(true);
-		}
-	});
-	set_launch_collapse(launch_collapse);
+    // Collapse the hub to the hover peek (state 1) without closing the
+    // notifier entirely.
+    let make_collapse_to_peek = {
+        let stop_grace = Rc::clone(&stop_grace);
+        move || {
+            let stop = Rc::clone(&stop_grace);
+            move |cx: &Cx| {
+                log(
+                    "collapse_to_peek -> state 1 (preview); auto-collapses to pill if not pinned/hovered",
+                );
+                stop();
+                expanded.set(false);
+                peek.set(true);
+                just_expanded.set(true);
+                let guard = just_expanded;
+                cx.after(Duration::from_millis(300), move || guard.set(false));
+            }
+        }
+    };
+    let toggle_pin = move || {
+        let new_val = !pinned.get_untracked();
 
-	// Collapse the hub to the hover peek (state 1) without closing the
-	// notifier entirely.
-	let make_collapse_to_peek = {
-		let stop_grace = Rc::clone(&stop_grace);
-		move || {
-			let stop = Rc::clone(&stop_grace);
-			move |cx: &Cx| {
-				log("collapse_to_peek -> state 1 (preview); auto-collapses to pill if not pinned/hovered");
-				stop();
-				expanded.set(false);
-				peek.set(true);
-				just_expanded.set(true);
-				let guard = just_expanded;
-				cx.after(Duration::from_millis(300), move || guard.set(false));
-			}
-		}
-	};
-	let toggle_pin = move || {
-		let new_val = !pinned.get_untracked();
+        pinned.update(|v| *v = new_val);
+        let mut cfg = load_config();
+        cfg.general.pin_on_open = new_val;
+        let _ = crate::tabs::settings::save_config(&cfg);
+    };
 
-		pinned.update(|v| *v = new_val);
-		let mut cfg = load_config();
-		cfg.general.pin_on_open = new_val;
-		let _ = crate::tabs::settings::save_config(&cfg);
-	};
+    // Register the IPC handlers once with this window's live signals.
+    crate::ipc::register(cx, peek, expanded, current_tab, toggle_pin);
 
-	// Register the IPC handlers once with this window's live signals.
-	crate::ipc::register(cx, peek, expanded, current_tab, toggle_pin);
+    // Animated shape goals for the active state.
+    let w = cx.spring(
+        move || match state() {
+            2 => HUB_W,
+            1 => PEEK_W,
+            _ => PILL_W,
+        },
+        globals.spring(),
+    );
+    let h = cx.spring(
+        move || {
+            match state() {
+                // The hub background follows the header height, so the body
+                // keeps its own height and the bottom padding stays put when
+                // the More row collapses (90 vs 44).
+                2 => header_h.get() + HUB_BODY_H,
+                1 => PEEK_H,
+                _ => PILL_H,
+            }
+        },
+        globals.spring(),
+    );
+    let r = cx.spring(
+        move || {
+            if state() == 0 {
+                RADIUS_COLLAPSED
+            } else {
+                RADIUS_EXPANDED
+            }
+        },
+        globals.spring(),
+    );
+    // Memoized live spring values: the style closures must track these the
+    // same way `canvas_w` does, otherwise the peek height can stay stale at
+    // the collapsed value while the content is already expanded.
+    let h_now = cx.memo(move || h.value().get());
+    let w_now = cx.memo(move || w.value().get());
 
-	// Animated shape goals for the active state.
-	let w = cx.spring(
-		move || {
-			match state() {
-				2 => HUB_W,
-				1 => PEEK_W,
-				_ => PILL_W,
-			}
-		},
-		globals.spring(),
-	);
-	let h = cx.spring(
-		move || {
-			match state() {
-				// The hub background follows the header height, so the body
-				// keeps its own height and the bottom padding stays put when
-				// the More row collapses (90 vs 44).
-				2 => header_h.get() + HUB_BODY_H,
-				1 => PEEK_H,
-				_ => PILL_H,
-			}
-		},
-		globals.spring(),
-	);
-	let r = cx.spring(
-		move || {
-			if state() == 0 {
-				RADIUS_COLLAPSED
-			} else {
-				RADIUS_EXPANDED
-			}
-		},
-		globals.spring(),
-	);
-	// Memoized live spring values: the style closures must track these the
-	// same way `canvas_w` does, otherwise the peek height can stay stale at
-	// the collapsed value while the content is already expanded.
-	let h_now = cx.memo(move || h.value().get());
-	let w_now = cx.memo(move || w.value().get());
+    // Cross-fade the pill, peek, and expanded hub.
+    let pill_a = fade(cx, move || state() == 0);
+    let peek_a = fade(cx, move || state() == 1);
+    let hub_a = fade(cx, move || state() == 2);
 
-	// Cross-fade the pill, peek, and expanded hub.
-	let pill_a = fade(cx, move || state() == 0);
-	let peek_a = fade(cx, move || state() == 1);
-	let hub_a = fade(cx, move || state() == 2);
+    // Output width, to center the notch within the full-width panel.
+    let output_name = o.name();
+    let output_name_string = o.name().to_owned();
+    let show_notch = cx.signal(
+        load_config()
+            .general
+            .notch_outputs
+            .get(&output_name_string)
+            .copied()
+            .unwrap_or(true),
+    );
+    let show_notch_poll = show_notch;
+    cx.interval(Duration::from_millis(5000), move || {
+        let cfg = load_config();
+        let show = cfg
+            .general
+            .notch_outputs
+            .get(&output_name_string)
+            .copied()
+            .unwrap_or(true);
+        if show_notch_poll.get_untracked() != show {
+            show_notch_poll.set(show);
+        }
+    });
+    let outputs = cx.outputs();
+    let output_w = cx.memo(move || {
+        outputs.with(|all| {
+            all.iter()
+                .find(|info| info.name == output_name)
+                .map(|info| info.width as f32)
+                .unwrap_or(WIN_W as f32)
+        })
+    });
+    let canvas_w = cx.memo(move || w_now.get() + 2.0 * FLARE);
+    let notch_left = cx.memo(move || (output_w.get() - canvas_w.get()) / 2.0);
+    // Input restricted tightly to the notch *body* (pill/peek/hub box), not
+    // the full-width canvas box whose ears flare to both screen edges.
+    // `mask_content(true)` would claim the whole canvas as its input region
+    // and swallow every click in the top strip; this tight mask lets clicks
+    // outside the drawn notch pass through to windows underneath.
+    let mask_r = cx.memo(move || r.value().get());
+    let mask_region = cx.memo(move || {
+        // The content box (pill/peek/hub) is inset by FLARE from the canvas
+        // left edge: left = notch_left + FLARE, width = w_now. Using the
+        // canvas left (notch_left) would shift the mask FLARE left and fall
+        // FLARE short on the right, dropping the close button / right edge
+        // outside the input region so the hub can't be closed.
+        let x = (notch_left.get() + FLARE).round().max(0.0) as i32;
+        let width = w_now.get().round().max(1.0) as u32;
+        let height = h_now.get().round().max(1.0) as u32;
+        let radius = mask_r.get().round().max(0.0);
+        Region::rect(x, 0, width, height).radii(radius, radius, radius, radius)
+    });
 
-	// Output width, to center the notch within the full-width panel.
-	let output_name = o.name();
-	let output_name_string = o.name().to_owned();
-	let show_notch = cx.signal(
-		load_config()
-			.general
-			.notch_outputs
-			.get(&output_name_string)
-			.copied()
-			.unwrap_or(true),
-	);
-	let show_notch_poll = show_notch;
-	cx.interval(Duration::from_millis(5000), move || {
-		let cfg = load_config();
-		let show = cfg
-			.general
-			.notch_outputs
-			.get(&output_name_string)
-			.copied()
-			.unwrap_or(true);
-		if show_notch_poll.get_untracked() != show {
-			show_notch_poll.set(show);
-		}
-	});
-	let outputs = cx.outputs();
-	let output_w = cx.memo(move || {
-		outputs.with(|all| {
-			all.iter()
-				.find(|info| info.name == output_name)
-				.map(|info| info.width as f32)
-				.unwrap_or(WIN_W as f32)
-		})
-	});
-	let canvas_w = cx.memo(move || w_now.get() + 2.0 * FLARE);
-	let notch_left = cx.memo(move || (output_w.get() - canvas_w.get()) / 2.0);
-
-
-	let stop_grace_pill = Rc::clone(&stop_grace);
-	let stop_grace_background = Rc::clone(&stop_grace);
-	let window_layer = placement.window_layer;
-	let hide_on_fullscreen = placement.hide_on_fullscreen;
-	let exclusive_zone = placement.exclusive_zone;
-	let top_margin_px = placement.top_margin_px;
-	let fullscreen = placement.fullscreen;
-	let close_escape = Rc::new(close.clone());
-	PanelWindow::new(o)
-		.anchors(Edge::Top | Edge::Left | Edge::Right)
-		.height(move || (h_now.get() + MARGIN) as u32)
-		.layer(move || {
-			let base = match window_layer.get() {
-				crate::tabs::settings::WindowLayer::Overlay => Layer::Overlay,
-				crate::tabs::settings::WindowLayer::Top => Layer::Top,
-				crate::tabs::settings::WindowLayer::Bottom => Layer::Bottom,
-			};
-			if hide_on_fullscreen.get() && fullscreen.get() && base == Layer::Overlay {
-				Layer::Top
-			} else {
-				base
-			}
-		})
-		.exclusive_zone(move || {
-			if exclusive_zone.get() {
-				PILL_H as i32
-			} else {
-				0
-			}
-		})
-		.margins(move || Margins {
-			top: top_margin_px.get(),
-			..Default::default()
-		})
-		.namespace("nalcove-notch")
-		.blur(move || {
-			let blur = globals.signals.blur.get();
-			if blur <= 0.0 {
-				return None;
-			}
-			// Match the blur region to the notch BODY (excluding the vampire
-			// ears) so the rounded-rect blur region never overflows the drawn
-			// silhouette at the ear curves or concave top corners.
-			let x = notch_left.get().round().max(0.0) as i32 + FLARE as i32;
-			let width = w_now.get().round().max(1.0) as u32;
-			let height = h_now.get().round().max(1.0) as u32;
-			let radius = r.value().get().round().max(0.0);
-			Some(Region::rect(x, 0, width, height).radius(radius))
-		})
-		.keyboard_focus(move || {
-			if state() == 2 {
-				KeyboardFocus::OnDemand
-			} else {
-				KeyboardFocus::None
-			}
-		})
-		.mask_content(true)
-		.visible(move || show_notch.get())
-		.on_key(move |_cx, e| {
-			if e.key == Key::Escape {
-				// Collapse to the pill when unlocked, or keep the pinned peek
-				// open when locked.
-				(*close_escape)(_cx);
-				true
-			} else {
-				false
-			}
-		})
-		.style(TRANSPARENT)
-		.child(
-			Stack::new()
-				.style(move || {
-					Style::new()
-						.width(output_w.get())
-						.height(h_now.get() + MARGIN as f32)
-				})
-				.child(
-					// The animated notch shape; nothing paints outside it.
-					notch_shape(w.value(), h.value(), r.value(), notch_theme).style(move || {
-						let left = notch_left.get();
-						let width = canvas_w.get();
-						let height = h_now.get();
-						Style::new()
-							.left(left)
-							.top(0.0)
-							.width(width)
-							.height(height)
-					}),
-				)
-				// Collapsed pill (state 0), cross-faded in.
-				.child_when(
-					move || state() == 0 || pill_a.get() > 0.003,
-					move |cx| {
-						let content = pill(cx, notch_theme);
-						let stop_grace_pill_click = Rc::clone(&stop_grace_pill);
-						Button::new(content)
-							.hovered(hovered)
-							.cursor(CursorShape::Pointer)
-							.on_click(move |_cx| {
-								stop_grace_pill_click();
-								just_expanded.set(true);
-								peek_guard.restart();
-								peek.set(true);
-							})
-							.style(move || {
-								let left = (output_w.get() - PILL_W) / 2.0;
-								let height = h_now.get();
-								Style::new()
-									.left(left)
-									.top(0.0)
-									.width(PILL_W)
-									.height(height)
-									.opacity(pill_a.get() * globals.signals.opacity.get())
-							})
-							.visible(move || state() == 0 || pill_a.get() > 0.003)
-					},
-				)
-				// Hover peek (state 1), cross-faded in. Clicking the peek body
-				// (the peek widget's own catcher) expands into State 2.
-				.child_when(
-					move || state() == 1 || peek_a.get() > 0.003,
-					move |cx| {
-						// Clone per build so the view can re-run; the wrapper
-						// button also expands on empty-body clicks (the peek's
-						// catcher only covers what's left of the content).
-						let expand = open_state2.clone();
-						let content = peek_widget(cx, pinned, expand.clone(), notch_theme);
-						Button::new(content)
-							.hovered(hovered)
-							.cursor(CursorShape::Pointer)
-							.on_click(move |cx| {
-								log("peek click -> open_state2 (single click expands)");
-								expand(cx);
-							})
-							.style(move || {
-								let left = (output_w.get() - PEEK_W) / 2.0;
-								let height = h_now.get();
-								Style::new()
-									.left(left)
-									.top(0.0)
-									.width(PEEK_W)
-									.height(height)
-									.opacity(peek_a.get() * globals.signals.opacity.get())
-							})
-							.visible(move || state() == 1 || peek_a.get() > 0.003)
-					},
-				)
-				// Expanded hub (state 2): header + tab body below. The
-				// background Canvas (notch_shape) and this content share the
-				// exact same centered box (left, top, width, height springs)
-				// so the hub is never transparent, never pinned to (0, 0),
-				// and never misaligned. Content is clipped to the body.
-				.child_when(
-					move || state() == 2 || hub_a.get() > 0.003,
-					move |cx| {
-						let on_select = move |label: &str| {
-							current_tab.set(label.to_string());
-						};
-						let theme = globals.current_theme;
-						let globals = globals.clone();
-						let opacity_signal = globals.signals.opacity;
-						let collapse_to_peek_header = make_collapse_to_peek();
-					let header = header_widget(
-							cx,
-							current_tab,
-							on_select,
-							pinned,
-							toggle_pin,
-							collapse_to_peek_header,
-							close.clone(),
-							more_expanded,
-							move || header_h.get(),
-						theme,
-						);
-						let placeholder = move |_cx: &Cx, label: &str| {
-							Stack::new()
-								.style(Style::new().width(HUB_W).height(HUB_BODY_H))
-								.child(
-									Column::new()
-										.align(Align::Center)
-										.justify(Justify::Center)
-										.gap(8)
-										.style(Style::new().grow(1.0))
-										.child(Text::glyph("cpu").style(move || {
-											let t = notch_theme.get();
-											Style::new()
-												.font(icon(30.0))
-												.line_height(0.85)
-												.color(t.palette.text_muted)
-										}))
-										.child(Text::new(label).style(move || {
-											let t = notch_theme.get();
-											Style::new()
-												.color(t.palette.text_muted)
-												.font(type_title_medium())
-										}))
-										.child(Text::new("Placeholder — coming in Phase 2 & 3").style(move || {
-											let t = notch_theme.get();
-											Style::new()
-												.color(t.palette.text_muted)
-												.font(type_body_small())
-												.line_height(0.85)
-										})),
-								)
-						};
-						let body = Column::new()
-							.style(move || {
-								Style::new()
-									.width(w_now.get())
-									.height((h_now.get() - header_h.get()).max(0.0))
-							})
-							.children_keyed(
-								move || vec![current_tab.get()],
-								|tab| tab.clone(),
-								move |cx, tab| {
-									let tab = tab.get();
-									match tab.as_str() {
-										"Home" => home_tab(cx, globals.clone(), theme, on_select.clone()),
-										"Media" => Column::new().child(media_tab(cx, theme)),
-										"Shelf" => Column::new().child(shelf_tab(cx, theme)),
-					"Monitor" => Column::new().child(monitor_tab(cx, theme)),
-										"Notes" => Column::new().child(notes_tab(cx, theme)),
-										"Calendar" => Column::new().child(calendar_tab(cx, theme)),
-										"Audio" => Column::new().child(audio_tab(cx, theme)),
-										"Timer" => Column::new().child(timer_tab(cx, theme)),
-										"Apps" => Column::new().child(apps_tab(cx, theme)),
-										"Wallpaper" => Column::new().child(wallpaper_tab(cx, theme)),
-										"System" => Column::new().child(system_tab(cx, theme)),
-										"Clipboard" => Column::new().child(clipboard_tab(cx, ocr_texts, theme)),
-										"Bluetooth" => Column::new().child(bluetooth_tab(cx, theme)),
-										"Network" => Column::new().child(network_tab(cx, theme)),
-										"Power" => Column::new().child(power_tab(cx, theme)),
-										"Notifs" => Column::new().child(notifs_tab(cx, theme)),
-										"Weather" => Column::new().child(weather_tab(cx, theme)),
-										"Settings" => Column::new().child(settings_tab(cx, globals.clone())),
-										_ => Column::new().child(placeholder(cx, &tab)),
-									}
-								},
-							);
-						let content = Column::new()
-							.child(header)
-							.child(body)
-							.style(move || {
-								Style::new()
-									.width(w_now.get())
-									.height(h_now.get())
-									.clip(true)
-									.opacity(hub_a.get() * opacity_signal.get())
-							});
-						let stop_grace_background_click = Rc::clone(&stop_grace_background);
-						let close_bg = Rc::new(close.clone());
-						let background = Button::new(Spacer::new().style(Style::new().width(1.0).height(1.0)))
-							.hovered(hovered)
-							.cursor(CursorShape::Default)
-							.on_click(move |cx| {
-								// Click on the hub background (not a tab/control)
-								// collapses to the pill when unlocked, or keeps
-								// the pinned peek open when locked.
-								if !click_outside_collapse.get() {
-									return;
-								}
-								log("hub background/outside click -> close");
-								stop_grace_background_click();
-								(*close_bg)(cx);
-							})
-							.style(move || {
-								Style::new()
-									.width(w_now.get())
-									.height(h_now.get())
-									.opacity(hub_a.get() * opacity_signal.get())
-									.background(Color::rgba(0, 0, 0, 0))
-									.border(0.0, Color::rgba(0, 0, 0, 0))
-							});
-						let hub = Stack::new()
-							.style(move || {
-								let left = notch_left.get() + FLARE;
-								let width = w_now.get();
-								let height = h_now.get();
-								Style::new()
-									.left(left)
-									.top(0.0)
-									.width(width)
-									.height(height)
-									.opacity(hub_a.get() * opacity_signal.get())
-							})
-							.child(background)
-							.child(content);
-						hub.visible(move || state() == 2 || hub_a.get() > 0.003)
-					},
-				),
-		)
+    let stop_grace_pill = Rc::clone(&stop_grace);
+    let stop_grace_background = Rc::clone(&stop_grace);
+    let window_layer = placement.window_layer;
+    let hide_on_fullscreen = placement.hide_on_fullscreen;
+    let exclusive_zone = placement.exclusive_zone;
+    let top_margin_px = placement.top_margin_px;
+    let fullscreen = placement.fullscreen;
+    let close_escape = Rc::new(close.clone());
+    PanelWindow::new(o)
+        .anchors(Edge::Top | Edge::Left | Edge::Right)
+        .height(move || (h_now.get() + MARGIN) as u32)
+        .layer(move || {
+            let base = match window_layer.get() {
+                crate::tabs::settings::WindowLayer::Overlay => Layer::Overlay,
+                crate::tabs::settings::WindowLayer::Top => Layer::Top,
+                crate::tabs::settings::WindowLayer::Bottom => Layer::Bottom,
+            };
+            if hide_on_fullscreen.get() && fullscreen.get() && base == Layer::Overlay {
+                Layer::Top
+            } else {
+                base
+            }
+        })
+        .exclusive_zone(move || {
+            if exclusive_zone.get() {
+                PILL_H as i32
+            } else {
+                0
+            }
+        })
+        .margins(move || Margins {
+            top: top_margin_px.get(),
+            ..Default::default()
+        })
+        .namespace("nalcove-notch")
+        // No layer-shell blur hint / offscreen buffer: the surface is fully
+        // transparent outside the drawn notch (rgba(0,0,0,0)) and all translucency
+        // is native per-pixel alpha (see theme::notch_fill).
+        .keyboard_focus(move || {
+            if state() == 2 {
+                KeyboardFocus::OnDemand
+            } else {
+                KeyboardFocus::None
+            }
+        })
+        .mask(move || Some(mask_region.get()))
+        .visible(move || show_notch.get())
+        .on_key(move |_cx, e| {
+            if e.key == Key::Escape {
+                // Collapse to the pill when unlocked, or keep the pinned peek
+                // open when locked.
+                (*close_escape)(_cx);
+                true
+            } else {
+                false
+            }
+        })
+        .style(TRANSPARENT)
+        .child(
+            Stack::new()
+                .style(move || {
+                    Style::new()
+                        .width(output_w.get())
+                        .height(h_now.get() + MARGIN as f32)
+                })
+                .child(
+                    // The animated notch shape; nothing paints outside it.
+                    notch_shape(w.value(), h.value(), r.value(), notch_theme).style(move || {
+                        let left = notch_left.get();
+                        let width = canvas_w.get();
+                        let height = h_now.get();
+                        Style::new().left(left).top(0.0).width(width).height(height)
+                    }),
+                )
+                // Collapsed pill (state 0), cross-faded in.
+                .child_when(
+                    move || state() == 0 || pill_a.get() > 0.003,
+                    move |cx| {
+                        let content = pill(cx, notch_theme);
+                        let stop_grace_pill_click = Rc::clone(&stop_grace_pill);
+                        Button::new(content)
+                            .hovered(hovered)
+                            .cursor(CursorShape::Pointer)
+                            .on_click(move |_cx| {
+                                stop_grace_pill_click();
+                                just_expanded.set(true);
+                                peek_guard.restart();
+                                peek.set(true);
+                            })
+                            .style(move || {
+                                let left = (output_w.get() - PILL_W) / 2.0;
+                                let height = h_now.get();
+                                Style::new()
+                                    .left(left)
+                                    .top(0.0)
+                                    .width(PILL_W)
+                                    .height(height)
+                                    .opacity(pill_a.get() * globals.signals.opacity.get())
+                            })
+                            .visible(move || state() == 0 || pill_a.get() > 0.003)
+                    },
+                )
+                // Hover peek (state 1), cross-faded in. Clicking the peek body
+                // (the peek widget's own catcher) expands into State 2.
+                .child_when(
+                    move || state() == 1 || peek_a.get() > 0.003,
+                    move |cx| {
+                        // Clone per build so the view can re-run; the wrapper
+                        // button also expands on empty-body clicks (the peek's
+                        // catcher only covers what's left of the content).
+                        let expand = open_state2.clone();
+                        let content = peek_widget(cx, pinned, expand.clone(), notch_theme);
+                        Button::new(content)
+                            .hovered(hovered)
+                            .cursor(CursorShape::Pointer)
+                            .on_click(move |cx| {
+                                log("peek click -> open_state2 (single click expands)");
+                                expand(cx);
+                            })
+                            .style(move || {
+                                let left = (output_w.get() - PEEK_W) / 2.0;
+                                let height = h_now.get();
+                                Style::new()
+                                    .left(left)
+                                    .top(0.0)
+                                    .width(PEEK_W)
+                                    .height(height)
+                                    .opacity(peek_a.get() * globals.signals.opacity.get())
+                            })
+                            .visible(move || state() == 1 || peek_a.get() > 0.003)
+                    },
+                )
+                // Expanded hub (state 2): header + tab body below. The
+                // background Canvas (notch_shape) and this content share the
+                // exact same centered box (left, top, width, height springs)
+                // so the hub is never transparent, never pinned to (0, 0),
+                // and never misaligned. Content is clipped to the body.
+                .child_when(
+                    move || state() == 2 || hub_a.get() > 0.003,
+                    move |cx| {
+                        let on_select = move |label: &str| {
+                            current_tab.set(label.to_string());
+                        };
+                        let theme = globals.current_theme;
+                        let globals = globals.clone();
+                        let opacity_signal = globals.signals.opacity;
+                        let tab_layout = cx.memo(move || TabLayout {
+                            mode: globals.signals.shell_mode.get(),
+                            content_width: w_now.get(),
+                            content_height: (h_now.get() - header_h.get()).max(0.0),
+                        });
+                        let collapse_to_peek_header = make_collapse_to_peek();
+                        let header = header_widget(
+                            cx,
+                            current_tab,
+                            on_select,
+                            pinned,
+                            toggle_pin,
+                            collapse_to_peek_header,
+                            close.clone(),
+                            more_expanded,
+                            move || header_h.get(),
+                            theme,
+                        );
+                        let placeholder = move |_cx: &Cx, label: &str| {
+                            Stack::new()
+                                .style(Style::new().width(HUB_W).height(HUB_BODY_H))
+                                .child(
+                                    Column::new()
+                                        .align(Align::Center)
+                                        .justify(Justify::Center)
+                                        .gap(8)
+                                        .style(Style::new().grow(1.0))
+                                        .child(Text::glyph("cpu").style(move || {
+                                            let t = notch_theme.get();
+                                            Style::new()
+                                                .font(icon(30.0))
+                                                .line_height(0.85)
+                                                .color(t.palette.text_muted)
+                                        }))
+                                        .child(Text::new(label).style(move || {
+                                            let t = notch_theme.get();
+                                            Style::new()
+                                                .color(t.palette.text_muted)
+                                                .font(type_title_medium())
+                                        }))
+                                        .child(
+                                            Text::new("Placeholder — coming in Phase 2 & 3").style(
+                                                move || {
+                                                    let t = notch_theme.get();
+                                                    Style::new()
+                                                        .color(t.palette.text_muted)
+                                                        .font(type_body_small())
+                                                        .line_height(0.85)
+                                                },
+                                            ),
+                                        ),
+                                )
+                        };
+                        let body = Column::new()
+                            .style(move || {
+                                Style::new()
+                                    .width(w_now.get())
+                                    .height((h_now.get() - header_h.get()).max(0.0))
+                            })
+                            .children_keyed(
+                                move || vec![current_tab.get()],
+                                |tab| tab.clone(),
+                                move |cx, tab| {
+                                    let tab = tab.get();
+                                    match tab.as_str() {
+                                        "Home" => home_tab(
+                                            cx,
+                                            globals.clone(),
+                                            theme,
+                                            tab_layout.get(),
+                                            on_select.clone(),
+                                        ),
+                                        "Media" => Column::new().child(media_tab(
+                                            cx,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "Shelf" => Column::new().child(shelf_tab(
+                                            cx,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "Monitor" => Column::new().child(monitor_tab(
+                                            cx,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "Notes" => Column::new().child(notes_tab(
+                                            cx,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "Calendar" => Column::new().child(calendar_tab(
+                                            cx,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "Audio" => Column::new().child(audio_tab(
+                                            cx,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "Timer" => Column::new().child(timer_tab(
+                                            cx,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "Apps" => Column::new().child(apps_tab(
+                                            cx,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "Wallpaper" => Column::new().child(wallpaper_tab(
+                                            cx,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "System" => Column::new().child(system_tab(
+                                            cx,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "Clipboard" => Column::new().child(clipboard_tab(
+                                            cx,
+                                            ocr_texts,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "Bluetooth" => Column::new().child(bluetooth_tab(
+                                            cx,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "Network" => Column::new().child(network_tab(
+                                            cx,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "Power" => Column::new().child(power_tab(
+                                            cx,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "Notifs" => Column::new().child(notifs_tab(
+                                            cx,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "Weather" => Column::new().child(weather_tab(
+                                            cx,
+                                            theme,
+                                            tab_layout.get(),
+                                        )),
+                                        "Settings" => Column::new().child(settings_tab(
+                                            cx,
+                                            globals.clone(),
+                                            tab_layout.get(),
+                                        )),
+                                        _ => Column::new().child(placeholder(cx, &tab)),
+                                    }
+                                },
+                            );
+                        let content = Column::new().child(header).child(body).style(move || {
+                            Style::new()
+                                .width(w_now.get())
+                                .height(h_now.get())
+                                .clip(true)
+                                .opacity(hub_a.get() * opacity_signal.get())
+                        });
+                        let stop_grace_background_click = Rc::clone(&stop_grace_background);
+                        let close_bg = Rc::new(close.clone());
+                        let background =
+                            Button::new(Spacer::new().style(Style::new().width(1.0).height(1.0)))
+                                .hovered(hovered)
+                                .cursor(CursorShape::Default)
+                                .on_click(move |cx| {
+                                    // Click on the hub background (not a tab/control)
+                                    // collapses to the pill when unlocked, or keeps
+                                    // the pinned peek open when locked.
+                                    if !click_outside_collapse.get() {
+                                        return;
+                                    }
+                                    log("hub background/outside click -> close");
+                                    stop_grace_background_click();
+                                    (*close_bg)(cx);
+                                })
+                                .style(move || {
+                                    Style::new()
+                                        .width(w_now.get())
+                                        .height(h_now.get())
+                                        .opacity(hub_a.get() * opacity_signal.get())
+                                        .background(Color::rgba(0, 0, 0, 0))
+                                        .border(0.0, Color::rgba(0, 0, 0, 0))
+                                });
+                        let hub = Stack::new()
+                            .style(move || {
+                                let left = notch_left.get() + FLARE;
+                                let width = w_now.get();
+                                let height = h_now.get();
+                                Style::new()
+                                    .left(left)
+                                    .top(0.0)
+                                    .width(width)
+                                    .height(height)
+                                    .opacity(hub_a.get() * opacity_signal.get())
+                            })
+                            .child(background)
+                            .child(content);
+                        hub.visible(move || state() == 2 || hub_a.get() > 0.003)
+                    },
+                ),
+        )
 }
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+    use super::*;
 
-	#[test]
-	fn smart_auto_close_suppression_rules() {
-		assert!(suppress_auto_close(
-			true, true, false, false, false, false, false, false
-		));
-		assert!(!suppress_auto_close(
-			false, false, true, true, true, true, true, true
-		));
-		assert!(suppress_auto_close(
-			true, false, true, true, false, false, false, false
-		));
-		assert!(!suppress_auto_close(
-			true, false, false, true, false, false, false, false
-		));
-		assert!(suppress_auto_close(
-			true, false, false, false, true, true, false, false
-		));
-		assert!(!suppress_auto_close(
-			true, false, false, false, false, true, false, false
-		));
-		assert!(!suppress_auto_close(
-			true, false, false, false, false, false, true, false
-		));
-		assert!(!suppress_auto_close(
-			true, false, false, false, false, false, false, true
-		));
-		assert!(suppress_auto_close(
-			true, false, true, false, false, false, true, false
-		));
-		assert!(suppress_auto_close(
-			true, false, true, false, false, false, false, true
-		));
-	}
+    #[test]
+    fn smart_auto_close_suppression_rules() {
+        assert!(suppress_auto_close(
+            true, true, false, false, false, false, false, false
+        ));
+        assert!(!suppress_auto_close(
+            false, false, true, true, true, true, true, true
+        ));
+        assert!(suppress_auto_close(
+            true, false, true, true, false, false, false, false
+        ));
+        assert!(!suppress_auto_close(
+            true, false, false, true, false, false, false, false
+        ));
+        assert!(suppress_auto_close(
+            true, false, false, false, true, true, false, false
+        ));
+        assert!(!suppress_auto_close(
+            true, false, false, false, false, true, false, false
+        ));
+        assert!(!suppress_auto_close(
+            true, false, false, false, false, false, true, false
+        ));
+        assert!(!suppress_auto_close(
+            true, false, false, false, false, false, false, true
+        ));
+        assert!(suppress_auto_close(
+            true, false, true, false, false, false, true, false
+        ));
+        assert!(suppress_auto_close(
+            true, false, true, false, false, false, false, true
+        ));
+    }
 }
+
+pub use crate::shell::{ShellWindowKind, WindowPlacement, shell_window_kind};

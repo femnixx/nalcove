@@ -4,11 +4,12 @@
 //! Multiple instances of the same app are grouped together; expanding a
 //! group shows per-stream volume sliders and output/input-device selectors.
 
-use crabshell::prelude::*;
-use crate::tabs::watch_change;
-use crate::ui::*;
-use crate::theme::*;
 use crate::icons::Icon;
+use crate::shell::TabLayout;
+use crate::tabs::watch_change;
+use crate::theme::*;
+use crate::ui::*;
+use crabshell::prelude::*;
 use std::collections::HashMap;
 
 /// Resolve a context-aware Material Symbols icon for an audio application.
@@ -17,1030 +18,1348 @@ use std::collections::HashMap;
 /// mapped to the closest Material Symbols Rounded ligature so every app card
 /// shows a meaningful glyph instead of a generic gear.
 fn app_icon_for(app_name: &str, _icon_name: &str) -> Icon {
-	let name = app_name.to_lowercase();
-	// Browsers / web apps.
-	if name.contains("waterfox") || name.contains("firefox") || name.contains("chromium")
-		|| name.contains("chrome") || name.contains("edge") || name.contains("opera")
-	{
-		return Icon::Web;
-	}
-	// Media players.
-	if name.contains("spotify") || name.contains("mpv") || name.contains("vlc")
-		|| name.contains("audacious") || name.contains("amarok") || name.contains("rhythmbox")
-		|| name.contains("music") || name.contains("player")
-	{
-		return Icon::Media;
-	}
-	// Generic audio / mixer / system streams.
-	if name.contains("audio") || name.contains("sound") || name.contains("pulse")
-		|| name.contains("pipewire") || name.contains("pavucontrol")
-	{
-		return Icon::GraphicEq;
-	}
-	Icon::Web
+    let name = app_name.to_lowercase();
+    // Browsers / web apps.
+    if name.contains("waterfox")
+        || name.contains("firefox")
+        || name.contains("chromium")
+        || name.contains("chrome")
+        || name.contains("edge")
+        || name.contains("opera")
+    {
+        return Icon::Web;
+    }
+    // Media players.
+    if name.contains("spotify")
+        || name.contains("mpv")
+        || name.contains("vlc")
+        || name.contains("audacious")
+        || name.contains("amarok")
+        || name.contains("rhythmbox")
+        || name.contains("music")
+        || name.contains("player")
+    {
+        return Icon::Media;
+    }
+    // Generic audio / mixer / system streams.
+    if name.contains("audio")
+        || name.contains("sound")
+        || name.contains("pulse")
+        || name.contains("pipewire")
+        || name.contains("pavucontrol")
+    {
+        return Icon::GraphicEq;
+    }
+    Icon::Web
 }
 
 /// Render an application icon inside a tonal M3 squircle container.
 fn app_icon_column(icon: Icon, theme: Memo<Theme>, size: f32) -> Column {
-	let t_bg = theme;
-	let t_fg = theme;
-	Column::new()
-		.align(Align::Center)
-		.justify(Justify::Center)
-		.style(move || {
-			let t = t_bg.get();
-			Style::new()
-				.width(size)
-				.height(size)
-				.radius(RADIUS_SM)
-				.background(t.secondary_container())
-				.border(0.0, Color::rgba(0, 0, 0, 0))
-		})
-		.child(
-			m3_icon_fn(
-				move || icon,
-				move || true,
-				move || t_fg.get().on_secondary_container(),
-				size * 0.55,
-			),
-		)
+    let t_bg = theme;
+    let t_fg = theme;
+    Column::new()
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .style(move || {
+            let t = t_bg.get();
+            Style::new()
+                .width(size)
+                .height(size)
+                .radius(RADIUS_SM)
+                .background(t.secondary_container())
+                .border(0.0, Color::rgba(0, 0, 0, 0))
+        })
+        .child(m3_icon_fn(
+            move || icon,
+            move || true,
+            move || t_fg.get().on_secondary_container(),
+            size * 0.55,
+        ))
 }
 
 #[derive(Clone, PartialEq)]
 struct StreamInfo {
-	index: u32,
-	title: String,
-	volume: u32,
-	muted: bool,
-	sink: String,
+    index: u32,
+    title: String,
+    volume: u32,
+    muted: bool,
+    sink: String,
 }
 
 static EXPANDED_GROUPS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
-	std::sync::OnceLock::new();
+    std::sync::OnceLock::new();
 
 fn expanded_store() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
-	EXPANDED_GROUPS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
+    EXPANDED_GROUPS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
 }
 
 #[derive(Clone, PartialEq)]
 struct AppGroup {
-	name: String,
-	icon: String,
-	streams: Vec<StreamInfo>,
-	out_vol: u32,
-	has_out: bool,
-	expanded: bool,
+    name: String,
+    icon: String,
+    streams: Vec<StreamInfo>,
+    out_vol: u32,
+    has_out: bool,
+    expanded: bool,
 }
 
 fn mute_btn(
-	muted: impl Fn() -> bool + Clone + 'static,
-	on_toggle: impl Fn(bool) + Clone + 'static,
-	unmuted_glyph: &'static str,
-	muted_glyph: &'static str,
-	unmuted_color: Color,
-	muted_color: Color,
-	size: f32,
+    muted: impl Fn() -> bool + Clone + 'static,
+    on_toggle: impl Fn(bool) + Clone + 'static,
+    unmuted_glyph: &'static str,
+    muted_glyph: &'static str,
+    unmuted_color: Color,
+    muted_color: Color,
+    size: f32,
 ) -> Button {
-	let muted = muted.clone();
-	let on_toggle = on_toggle.clone();
-	let muted_text = muted.clone();
-	let muted_click = muted.clone();
-	let is_muted = muted_text();
-	Button::new(
-		Text::new(move || if muted_text() { muted_glyph.to_string() } else { unmuted_glyph.to_string() })
-			.style(Style::new().font(icon(10.0)).color(if is_muted { muted_color } else { unmuted_color })),
-	)
-	.style(Style::new().width(size).height(size).radius(RADIUS_XS).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
-	.cursor(CursorShape::Pointer)
-	.on_click(move |_| {
-		let m = muted_click();
-		on_toggle(!m);
-	})
+    let muted = muted.clone();
+    let on_toggle = on_toggle.clone();
+    let muted_text = muted.clone();
+    let muted_click = muted.clone();
+    let is_muted = muted_text();
+    Button::new(
+        Text::new(move || {
+            if muted_text() {
+                muted_glyph.to_string()
+            } else {
+                unmuted_glyph.to_string()
+            }
+        })
+        .style(Style::new().font(icon(10.0)).color(if is_muted {
+            muted_color
+        } else {
+            unmuted_color
+        })),
+    )
+    .style(
+        Style::new()
+            .width(size)
+            .height(size)
+            .radius(RADIUS_XS)
+            .background(Color::rgba(0, 0, 0, 0))
+            .border(0.0, Color::rgba(0, 0, 0, 0)),
+    )
+    .cursor(CursorShape::Pointer)
+    .on_click(move |_| {
+        let m = muted_click();
+        on_toggle(!m);
+    })
 }
 
-pub fn audio_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
-	let audio = cx.audio();
-	let sinks = audio.sinks();
-	let sources = audio.sources();
-	let streams = audio.streams();
-	let default_sink = audio.default_sink();
-	let default_source = audio.default_source();
+pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
+    let audio = cx.audio();
+    let sinks = audio.sinks();
+    let sources = audio.sources();
+    let streams = audio.streams();
+    let default_sink = audio.default_sink();
+    let default_source = audio.default_source();
 
-	let initial_expanded: std::collections::HashMap<String, bool> = match expanded_store().lock() {
-		Ok(s) => s.iter().map(|n| (n.clone(), true)).collect(),
-		Err(_) => std::collections::HashMap::new(),
-	};
-	let expanded_groups = cx.signal(initial_expanded);
+    let initial_expanded: std::collections::HashMap<String, bool> = match expanded_store().lock() {
+        Ok(s) => s.iter().map(|n| (n.clone(), true)).collect(),
+        Err(_) => std::collections::HashMap::new(),
+    };
+    let expanded_groups = cx.signal(initial_expanded);
 
-	let out_vol = cx.signal(50.0);
-	let in_vol = cx.signal(100.0);
+    let out_vol = cx.signal(50.0);
+    let in_vol = cx.signal(100.0);
 
-	cx.effect(move || {
-		let v = default_sink.with(|s| s.as_ref().map_or(50.0, |s| s.volume_percent as f32));
-		out_vol.set(v);
-	});
-	cx.effect(move || {
-		let v = default_source.with(|s| s.as_ref().map_or(100.0, |s| s.volume_percent as f32));
-		in_vol.set(v);
-	});
+    cx.effect(move || {
+        let v = default_sink.with(|s| s.as_ref().map_or(50.0, |s| s.volume_percent as f32));
+        out_vol.set(v);
+    });
+    cx.effect(move || {
+        let v = default_source.with(|s| s.as_ref().map_or(100.0, |s| s.volume_percent as f32));
+        in_vol.set(v);
+    });
 
-	let audio_out = audio.clone();
-	let out_name = audio.default_sink();
-	watch_change(cx, out_vol, move |v| {
-		if let Some(sink) = out_name.with(|s| s.clone()) {
-			audio_out.set_sink_volume(&sink.name, v as u32);
-		}
-	});
-	let audio_in = audio.clone();
-	let in_name = audio.default_source();
-	watch_change(cx, in_vol, move |v| {
-		if let Some(source) = in_name.with(|s| s.clone()) {
-			audio_in.set_source_volume(&source.name, v as u32);
-		}
-	});
+    let audio_out = audio.clone();
+    let out_name = audio.default_sink();
+    watch_change(cx, out_vol, move |v| {
+        if let Some(sink) = out_name.with(|s| s.clone()) {
+            audio_out.set_sink_volume(&sink.name, v as u32);
+        }
+    });
+    let audio_in = audio.clone();
+    let in_name = audio.default_source();
+    watch_change(cx, in_vol, move |v| {
+        if let Some(source) = in_name.with(|s| s.clone()) {
+            audio_in.set_source_volume(&source.name, v as u32);
+        }
+    });
 
-	let out_muted = cx.signal(false);
-	let in_muted = cx.signal(false);
+    let out_muted = cx.signal(false);
+    let in_muted = cx.signal(false);
 
-	cx.effect(move || {
-		out_muted.set(default_sink.with(|s| s.as_ref().map_or(false, |s| s.muted)));
-	});
-	cx.effect(move || {
-		in_muted.set(default_source.with(|s| s.as_ref().map_or(false, |s| s.muted)));
-	});
+    cx.effect(move || {
+        out_muted.set(default_sink.with(|s| s.as_ref().map_or(false, |s| s.muted)));
+    });
+    cx.effect(move || {
+        in_muted.set(default_source.with(|s| s.as_ref().map_or(false, |s| s.muted)));
+    });
 
-	let audio_out_m = audio.clone();
-	let out_name_m = audio.default_sink();
-	cx.effect(move || {
-		let muted = out_muted.get();
-		if let Some(sink) = out_name_m.with(|s| s.clone()) {
-			audio_out_m.set_sink_mute(&sink.name, muted);
-		}
-	});
-	let audio_in_m = audio.clone();
-	let in_name_m = audio.default_source();
-	cx.effect(move || {
-		let muted = in_muted.get();
-		if let Some(source) = in_name_m.with(|s| s.clone()) {
-			audio_in_m.set_source_mute(&source.name, muted);
-		}
-	});
+    let audio_out_m = audio.clone();
+    let out_name_m = audio.default_sink();
+    cx.effect(move || {
+        let muted = out_muted.get();
+        if let Some(sink) = out_name_m.with(|s| s.clone()) {
+            audio_out_m.set_sink_mute(&sink.name, muted);
+        }
+    });
+    let audio_in_m = audio.clone();
+    let in_name_m = audio.default_source();
+    cx.effect(move || {
+        let muted = in_muted.get();
+        if let Some(source) = in_name_m.with(|s| s.clone()) {
+            audio_in_m.set_source_mute(&source.name, muted);
+        }
+    });
 
-	let sink_items_fn = move || sinks.with(|list| list.iter().map(|s| (s.name.clone(), s.description.clone())).collect::<Vec<_>>());
-	let source_items_fn = move || sources.with(|list| list.iter().map(|s| (s.name.clone(), s.description.clone())).collect::<Vec<_>>());
-	let sink_label = move || {
-		let name = default_sink.with(|s| s.as_ref().map(|s| s.name.clone()));
-		sinks.with(|list| name.as_ref().and_then(|n| list.iter().find(|s| &s.name == n).map(|s| s.description.clone())))
-			.unwrap_or_else(|| name.unwrap_or_else(|| "Default Output".to_string()))
-	};
-	let source_label = move || default_source.with(|s| s.as_ref().map(|s| s.description.clone())).unwrap_or_else(|| "Default Input".to_string());
+    let sink_items_fn = move || {
+        sinks.with(|list| {
+            list.iter()
+                .map(|s| (s.name.clone(), s.description.clone()))
+                .collect::<Vec<_>>()
+        })
+    };
+    let source_items_fn = move || {
+        sources.with(|list| {
+            list.iter()
+                .map(|s| (s.name.clone(), s.description.clone()))
+                .collect::<Vec<_>>()
+        })
+    };
+    let sink_label = move || {
+        let name = default_sink.with(|s| s.as_ref().map(|s| s.name.clone()));
+        sinks
+            .with(|list| {
+                name.as_ref().and_then(|n| {
+                    list.iter()
+                        .find(|s| &s.name == n)
+                        .map(|s| s.description.clone())
+                })
+            })
+            .unwrap_or_else(|| name.unwrap_or_else(|| "Default Output".to_string()))
+    };
+    let source_label = move || {
+        default_source
+            .with(|s| s.as_ref().map(|s| s.description.clone()))
+            .unwrap_or_else(|| "Default Input".to_string())
+    };
 
-	let groups = cx.memo(move || {
-		let exp = expanded_groups.get();
-		let mut map: HashMap<String, AppGroup> = HashMap::new();
-		for stream in streams.with(|s| s.clone()) {
-			let entry = map.entry(stream.app_name.clone()).or_insert_with(|| AppGroup {
-				name: stream.app_name.clone(),
-				icon: stream.icon_name.clone(),
-				streams: Vec::new(),
-				out_vol: stream.volume_percent,
-				has_out: true,
-				expanded: exp.get(&stream.app_name).copied().unwrap_or(false),
-			});
-			if entry.icon.is_empty() {
-				entry.icon = stream.icon_name.clone();
-			}
-			entry.streams.push(StreamInfo {
-				index: stream.index,
-				title: if stream.title.is_empty() { stream.app_name.clone() } else { stream.title.clone() },
-				volume: stream.volume_percent,
-				muted: stream.muted,
-				sink: stream.sink.clone(),
-			});
-			entry.out_vol = stream.volume_percent;
-		}
-		let mut out: Vec<AppGroup> = map.into_values().collect();
-		out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-		out
-	});
+    let groups = cx.memo(move || {
+        let exp = expanded_groups.get();
+        let mut map: HashMap<String, AppGroup> = HashMap::new();
+        for stream in streams.with(|s| s.clone()) {
+            let entry = map
+                .entry(stream.app_name.clone())
+                .or_insert_with(|| AppGroup {
+                    name: stream.app_name.clone(),
+                    icon: stream.icon_name.clone(),
+                    streams: Vec::new(),
+                    out_vol: stream.volume_percent,
+                    has_out: true,
+                    expanded: exp.get(&stream.app_name).copied().unwrap_or(false),
+                });
+            if entry.icon.is_empty() {
+                entry.icon = stream.icon_name.clone();
+            }
+            entry.streams.push(StreamInfo {
+                index: stream.index,
+                title: if stream.title.is_empty() {
+                    stream.app_name.clone()
+                } else {
+                    stream.title.clone()
+                },
+                volume: stream.volume_percent,
+                muted: stream.muted,
+                sink: stream.sink.clone(),
+            });
+            entry.out_vol = stream.volume_percent;
+        }
+        let mut out: Vec<AppGroup> = map.into_values().collect();
+        out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        out
+    });
 
-	let audio_for_out_slider = audio.clone();
-	let master_slider_w = (TAB_CONTENT_W
+    let audio_for_out_slider = audio.clone();
+    let master_slider_w = (
+        layout.content_width
 		- 210.0   // sink_dropdown
 		- 190.0   // source_dropdown
 		- 28.0 * 2.0  // two icon buttons
 		- PANE_GAP * 4.0  // gaps between 5 row children
-		- 24.0 - 8.0 - 8.0 - 30.0  // mute + 2 gaps + pct label per row
-	).max(140.0);
-	let master_out = {
-		Row::new()
-			.gap(8)
-			.align(Align::Center)
-			.style(Style::new().height(32.0))
-			.child(mute_btn(
-				move || out_muted.get(),
-				move |m| {
-					out_muted.set(m);
-				},
-				ICON_SPEAKER,
-				ICON_SPEAKER_MUTED,
-				theme.get().palette.accent,
-				muted_track(&theme.get().palette),
-				24.0,
-			))
-			.child(m3_slider(theme, out_vol, 0.0, 100.0, master_slider_w, move |v| {
-				let audio = audio_for_out_slider.clone();
-				if let Some(sink) = out_name.with(|s| s.clone()) {
-					audio.set_sink_volume(&sink.name, v as u32);
-				}
-			}))
-			.child(
-				Text::new(move || format!("{}%", out_vol.get().round() as u32))
-					.style(move || {
-						let t = theme.get();
-						Style::new().color(t.palette.text_muted).font(type_label_small()).width(30.0)
-					}),
-			)
-	};
-	let audio_for_in_slider = audio.clone();
-	let master_in = {
-		Row::new()
-			.gap(8)
-			.align(Align::Center)
-			.style(Style::new().height(32.0))
-			.child(mute_btn(
-				move || in_muted.get(),
-				move |m| {
-					in_muted.set(m);
-				},
-				ICON_MICROPHONE,
-				ICON_MICROPHONE_MUTED,
-				theme.get().palette.accent,
-				muted_track(&theme.get().palette),
-				24.0,
-			))
-			.child(m3_slider_colored(theme, in_vol, 0.0, 100.0, master_slider_w, move || theme.get().palette.success, move |v| {
-				let audio = audio_for_in_slider.clone();
-				if let Some(source) = in_name.with(|s| s.clone()) {
-					audio.set_source_volume(&source.name, v as u32);
-				}
-			}))
-			.child(
-				Text::new(move || format!("{}%", in_vol.get().round() as u32))
-					.style(move || {
-						let t = theme.get();
-						Style::new().color(t.palette.text_muted).font(type_label_small()).width(30.0)
-					}),
-			)
-	};
+		- 24.0 - 8.0 - 8.0 - 30.0
+        // mute + 2 gaps + pct label per row
+    )
+    .max(140.0);
+    let master_out = {
+        Row::new()
+            .gap(8)
+            .align(Align::Center)
+            .style(Style::new().height(32.0))
+            .child(mute_btn(
+                move || out_muted.get(),
+                move |m| {
+                    out_muted.set(m);
+                },
+                ICON_SPEAKER,
+                ICON_SPEAKER_MUTED,
+                theme.get().palette.accent,
+                muted_track(&theme.get().palette),
+                24.0,
+            ))
+            .child(m3_slider(
+                theme,
+                out_vol,
+                0.0,
+                100.0,
+                master_slider_w,
+                move |v| {
+                    let audio = audio_for_out_slider.clone();
+                    if let Some(sink) = out_name.with(|s| s.clone()) {
+                        audio.set_sink_volume(&sink.name, v as u32);
+                    }
+                },
+            ))
+            .child(
+                Text::new(move || format!("{}%", out_vol.get().round() as u32)).style(move || {
+                    let t = theme.get();
+                    Style::new()
+                        .color(t.palette.text_muted)
+                        .font(type_label_small())
+                        .width(30.0)
+                }),
+            )
+    };
+    let audio_for_in_slider = audio.clone();
+    let master_in = {
+        Row::new()
+            .gap(8)
+            .align(Align::Center)
+            .style(Style::new().height(32.0))
+            .child(mute_btn(
+                move || in_muted.get(),
+                move |m| {
+                    in_muted.set(m);
+                },
+                ICON_MICROPHONE,
+                ICON_MICROPHONE_MUTED,
+                theme.get().palette.accent,
+                muted_track(&theme.get().palette),
+                24.0,
+            ))
+            .child(m3_slider_colored(
+                theme,
+                in_vol,
+                0.0,
+                100.0,
+                master_slider_w,
+                move || theme.get().palette.success,
+                move |v| {
+                    let audio = audio_for_in_slider.clone();
+                    if let Some(source) = in_name.with(|s| s.clone()) {
+                        audio.set_source_volume(&source.name, v as u32);
+                    }
+                },
+            ))
+            .child(
+                Text::new(move || format!("{}%", in_vol.get().round() as u32)).style(move || {
+                    let t = theme.get();
+                    Style::new()
+                        .color(t.palette.text_muted)
+                        .font(type_label_small())
+                        .width(30.0)
+                }),
+            )
+    };
 
-	let audio_for_sink_dropdown = audio.clone();
-	let sink_open = cx.signal(false);
-	let sink_dropdown = m3_dropdown(
-		theme,
-		sink_open,
-		sink_label,
-		{
-			let sinks = sinks.clone();
-			move || sinks.with(|list| list.iter().map(|s| (s.name.clone(), s.description.clone())).collect::<Vec<_>>())
-		},
-		210.0,
-		PILL_BTN_H,
-		type_label_small,
-		move |n| {
-			let audio = audio_for_sink_dropdown.clone();
-			let streams = audio.streams();
-			audio.set_default_sink(&n);
-			for stream in streams.with(|s| s.clone()) {
-				audio.move_stream(stream.index, &n);
-			}
-			sink_open.set(false);
-		},
-	);
+    let audio_for_sink_dropdown = audio.clone();
+    let sink_open = cx.signal(false);
+    let sink_dropdown = m3_dropdown(
+        theme,
+        sink_open,
+        sink_label,
+        {
+            let sinks = sinks.clone();
+            move || {
+                sinks.with(|list| {
+                    list.iter()
+                        .map(|s| (s.name.clone(), s.description.clone()))
+                        .collect::<Vec<_>>()
+                })
+            }
+        },
+        210.0,
+        PILL_BTN_H,
+        type_label_small,
+        move |n| {
+            let audio = audio_for_sink_dropdown.clone();
+            let streams = audio.streams();
+            audio.set_default_sink(&n);
+            for stream in streams.with(|s| s.clone()) {
+                audio.move_stream(stream.index, &n);
+            }
+            sink_open.set(false);
+        },
+    );
 
-	let audio_for_source_dropdown = audio.clone();
-	let source_open = cx.signal(false);
-	let source_dropdown = m3_dropdown(
-		theme,
-		source_open,
-		source_label,
-		{
-			let sources = sources.clone();
-			move || sources.with(|list| list.iter().map(|s| (s.name.clone(), s.description.clone())).collect::<Vec<_>>())
-		},
-		190.0,
-		PILL_BTN_H,
-		type_label_small,
-		move |n| {
-			let audio = audio_for_source_dropdown.clone();
-			audio.set_default_source(&n);
-			source_open.set(false);
-		},
-	);
+    let audio_for_source_dropdown = audio.clone();
+    let source_open = cx.signal(false);
+    let source_dropdown = m3_dropdown(
+        theme,
+        source_open,
+        source_label,
+        {
+            let sources = sources.clone();
+            move || {
+                sources.with(|list| {
+                    list.iter()
+                        .map(|s| (s.name.clone(), s.description.clone()))
+                        .collect::<Vec<_>>()
+                })
+            }
+        },
+        190.0,
+        PILL_BTN_H,
+        type_label_small,
+        move |n| {
+            let audio = audio_for_source_dropdown.clone();
+            audio.set_default_source(&n);
+            source_open.set(false);
+        },
+    );
 
-	let empty_col = Column::new()
-		.child(
-			Column::new()
-				.align(Align::Center)
-				.justify(Justify::Center)
-				.gap(8)
-				.style(Style::new().grow(1.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_LG))
-				.child(m3_icon(Icon::VolumeHigh, 20.0, true, theme.get().palette.accent))
-				.child(Text::new("No applications currently using audio").style(Style::new().color(theme.get().palette.text_muted).font(type_body_medium()))),
-		);
+    let empty_col = Column::new().child(
+        Column::new()
+            .align(Align::Center)
+            .justify(Justify::Center)
+            .gap(8)
+            .style(
+                Style::new()
+                    .grow(1.0)
+                    .background(theme.get().palette.surface_alt)
+                    .border(1.0, theme.get().palette.border)
+                    .radius(RADIUS_LG),
+            )
+            .child(m3_icon(
+                Icon::VolumeHigh,
+                20.0,
+                true,
+                theme.get().palette.accent,
+            ))
+            .child(
+                Text::new("No applications currently using audio").style(
+                    Style::new()
+                        .color(theme.get().palette.text_muted)
+                        .font(type_body_medium()),
+                ),
+            ),
+    );
 
-	let list_col = Column::new()
-		.gap(8)
-		.children_keyed(
-			move || groups.get(),
-			|g| g.name.clone(),
-			move |row_cx, group| {
-				let group = group.get();
-				let name = group.name.clone();
-				let streams = group.streams.clone();
-				let streams_collapsed_src = streams.clone();
-				let out_vol = row_cx.signal(group.out_vol as f32);
-				let group_in_vol = row_cx.signal(group.out_vol as f32);
-				let sink = group.streams.first().map(|s| s.sink.clone()).unwrap_or_default();
-				let count = streams.len();
-				let group_icon = app_icon_for(&name, &group.icon);
+    let list_col = Column::new().gap(8).children_keyed(
+        move || groups.get(),
+        |g| g.name.clone(),
+        move |row_cx, group| {
+            let group = group.get();
+            let name = group.name.clone();
+            let streams = group.streams.clone();
+            let streams_collapsed_src = streams.clone();
+            let out_vol = row_cx.signal(group.out_vol as f32);
+            let group_in_vol = row_cx.signal(group.out_vol as f32);
+            let sink = group
+                .streams
+                .first()
+                .map(|s| s.sink.clone())
+                .unwrap_or_default();
+            let count = streams.len();
+            let group_icon = app_icon_for(&name, &group.icon);
 
-				let audio_for_streams = audio.clone();
-				let audio_group = audio.clone();
-				let streams_group = streams.clone();
-				let streams_vol = streams.clone();
-				let streams_vol_button = streams_vol.clone();
+            let audio_for_streams = audio.clone();
+            let audio_group = audio.clone();
+            let streams_group = streams.clone();
+            let streams_vol = streams.clone();
+            let streams_vol_button = streams_vol.clone();
 
-				let sink_items_vec = sink_items_fn();
-				let _sink_items = sink_items_vec.clone();
-				let source_items_vec = source_items_fn();
+            let sink_items_vec = sink_items_fn();
+            let _sink_items = sink_items_vec.clone();
+            let source_items_vec = source_items_fn();
 
-				// Clone for single-instance branch (moved into stream_list closure below).
-				let streams_single = streams.clone();
-				let audio_single = audio_for_streams.clone();
-				let sink_items_single = sink_items_vec.clone();
-				let source_items_single = source_items_vec.clone();
+            // Clone for single-instance branch (moved into stream_list closure below).
+            let streams_single = streams.clone();
+            let audio_single = audio_for_streams.clone();
+            let sink_items_single = sink_items_vec.clone();
+            let source_items_single = source_items_vec.clone();
 
-				let is_expanded_btn = {
-					let groups = expanded_groups.clone();
-					let name = name.clone();
-					move || groups.get().get(&name).copied().unwrap_or(false)
-				};
-				let is_expanded_visible = {
-					let groups = expanded_groups.clone();
-					let name = name.clone();
-					move || groups.get().get(&name).copied().unwrap_or(false)
-				};
+            let is_expanded_btn = {
+                let groups = expanded_groups.clone();
+                let name = name.clone();
+                move || groups.get().get(&name).copied().unwrap_or(false)
+            };
+            let is_expanded_visible = {
+                let groups = expanded_groups.clone();
+                let name = name.clone();
+                move || groups.get().get(&name).copied().unwrap_or(false)
+            };
 
-				let toggle_btn = {
-					let name = name.clone();
-					let groups = expanded_groups.clone();
-					Button::new(Text::new(move || if is_expanded_btn() { "expand_more".to_string() } else { "chevron_right".to_string() }).style(Style::new().font(icon(10.0)).color(theme.get().palette.text_muted)))
-						.style(Style::new().width(22.0).height(22.0).radius(RADIUS_XS).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
-						.cursor(CursorShape::Pointer)
-						.on_click(move |_| {
-							groups.update(|m| {
-								if m.remove(&name).is_some() {
-									// was expanded, now collapsed
-								} else {
-									m.insert(name.clone(), true);
-								}
-							});
-							if let Ok(mut store) = expanded_store().lock() {
-								if store.contains(&name) {
-									store.remove(&name);
-								} else {
-									store.insert(name.clone());
-								}
-							}
-						})
-				};
+            let toggle_btn = {
+                let name = name.clone();
+                let groups = expanded_groups.clone();
+                Button::new(
+                    Text::new(move || {
+                        if is_expanded_btn() {
+                            "expand_more".to_string()
+                        } else {
+                            "chevron_right".to_string()
+                        }
+                    })
+                    .style(
+                        Style::new()
+                            .font(icon(10.0))
+                            .color(theme.get().palette.text_muted),
+                    ),
+                )
+                .style(
+                    Style::new()
+                        .width(22.0)
+                        .height(22.0)
+                        .radius(RADIUS_XS)
+                        .background(Color::rgba(0, 0, 0, 0))
+                        .border(0.0, Color::rgba(0, 0, 0, 0)),
+                )
+                .cursor(CursorShape::Pointer)
+                .on_click(move |_| {
+                    groups.update(|m| {
+                        if m.remove(&name).is_some() {
+                            // was expanded, now collapsed
+                        } else {
+                            m.insert(name.clone(), true);
+                        }
+                    });
+                    if let Ok(mut store) = expanded_store().lock() {
+                        if store.contains(&name) {
+                            store.remove(&name);
+                        } else {
+                            store.insert(name.clone());
+                        }
+                    }
+                })
+            };
 
-				// Per-stream rows, shown when the group is expanded (or directly for single-instance apps).
-				let source_items_list = source_items_vec.clone();
-				let stream_list = Column::new()
-					.gap(8)
-					.visible(move || count > 1 && is_expanded_visible())
-					.children_keyed(
-						move || streams.clone(),
-						|s| s.index.to_string(),
-						move |_row_cx, stream| {
-							let s = stream.get();
-							let index = s.index;
-							let title = s.title.clone();
-							let _stream_sink = s.sink.clone();
-							let stream_vol = _row_cx.signal(s.volume as f32);
-							let stream_vol_in = _row_cx.signal(s.volume as f32);
-							let stream_muted = _row_cx.signal(s.muted as u32 as f32);
-							let audio_m = audio_for_streams.clone();
-							let sink_items_inner = sink_items_vec.clone();
-							let source_items_inner = source_items_list.clone();
+            // Per-stream rows, shown when the group is expanded (or directly for single-instance apps).
+            let source_items_list = source_items_vec.clone();
+            let stream_list = Column::new()
+                .gap(8)
+                .visible(move || count > 1 && is_expanded_visible())
+                .children_keyed(
+                    move || streams.clone(),
+                    |s| s.index.to_string(),
+                    move |_row_cx, stream| {
+                        let s = stream.get();
+                        let index = s.index;
+                        let title = s.title.clone();
+                        let _stream_sink = s.sink.clone();
+                        let stream_vol = _row_cx.signal(s.volume as f32);
+                        let stream_vol_in = _row_cx.signal(s.volume as f32);
+                        let stream_muted = _row_cx.signal(s.muted as u32 as f32);
+                        let audio_m = audio_for_streams.clone();
+                        let sink_items_inner = sink_items_vec.clone();
+                        let source_items_inner = source_items_list.clone();
 
-							let audio_s_vol = audio_for_streams.clone();
-							let audio_s_slider = audio_for_streams.clone();
-							watch_change(_row_cx, stream_vol, move |v| {
-								audio_s_vol.set_stream_volume(index, v as u32);
-							});
+                        let audio_s_vol = audio_for_streams.clone();
+                        let audio_s_slider = audio_for_streams.clone();
+                        watch_change(_row_cx, stream_vol, move |v| {
+                            audio_s_vol.set_stream_volume(index, v as u32);
+                        });
 
-							let audio_si_vol = audio_for_streams.clone();
-							let audio_si_slider = audio_for_streams.clone();
-							watch_change(_row_cx, stream_vol_in, move |v| {
-								audio_si_vol.set_stream_volume(index, v as u32);
-							});
+                        let audio_si_vol = audio_for_streams.clone();
+                        let audio_si_slider = audio_for_streams.clone();
+                        watch_change(_row_cx, stream_vol_in, move |v| {
+                            audio_si_vol.set_stream_volume(index, v as u32);
+                        });
 
-							_row_cx.effect(move || {
-								let muted = stream_muted.get() > 0.5;
-								audio_m.set_stream_mute(index, muted);
-							});
+                        _row_cx.effect(move || {
+                            let muted = stream_muted.get() > 0.5;
+                            audio_m.set_stream_mute(index, muted);
+                        });
 
-							let stream_in_muted = _row_cx.signal(false);
-							let audio_im = audio_for_streams.clone();
-							let in_name_im = audio_for_streams.default_source();
-							_row_cx.effect(move || {
-								let muted = stream_in_muted.get();
-								if let Some(source) = in_name_im.with(|s| s.clone()) {
-									audio_im.set_source_mute(&source.name, muted);
-								}
-							});
+                        let stream_in_muted = _row_cx.signal(false);
+                        let audio_im = audio_for_streams.clone();
+                        let in_name_im = audio_for_streams.default_source();
+                        _row_cx.effect(move || {
+                            let muted = stream_in_muted.get();
+                            if let Some(source) = in_name_im.with(|s| s.clone()) {
+                                audio_im.set_source_mute(&source.name, muted);
+                            }
+                        });
 
-							let sink_open = _row_cx.signal(false);
-							let source_open = _row_cx.signal(false);
+                        let sink_open = _row_cx.signal(false);
+                        let source_open = _row_cx.signal(false);
 
-							let sink_name = s.sink.clone();
-							let sink_desc = move || {
-								sinks.with(|list| {
-									list.iter().find(|d| &d.name == &sink_name).map(|d| d.description.clone())
-								})
-								.unwrap_or_else(|| sink_name.clone())
-							};
-							let source_desc = move || {
-								default_source.with(|d| {
-									d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())
-								})
-							};
+                        let sink_name = s.sink.clone();
+                        let sink_desc = move || {
+                            sinks
+                                .with(|list| {
+                                    list.iter()
+                                        .find(|d| &d.name == &sink_name)
+                                        .map(|d| d.description.clone())
+                                })
+                                .unwrap_or_else(|| sink_name.clone())
+                        };
+                        let source_desc = move || {
+                            default_source.with(|d| {
+                                d.as_ref().map_or_else(
+                                    || "Default Input".to_string(),
+                                    |d| d.description.clone(),
+                                )
+                            })
+                        };
 
-							let inner_width = TAB_CONTENT_W - 2.0 * CARD_PADDING_COMPACT;
-							let app_info_w = 155.0;
-							let dropdown_w = 122.0;
-							let mute_w = 18.0;
-							let pct_w = 36.0;
-							let gap = SPACE_SM;
-							// App column + 2 mutes + 2 pct labels + 2 dropdowns + 8 gaps of 8px.
-							let fixed_w = app_info_w
-								+ mute_w + pct_w + dropdown_w
-								+ mute_w + pct_w + dropdown_w
-								+ gap * 8.0;
-							let slider_w = ((inner_width - fixed_w) / 2.0).max(90.0);
+                        let inner_width = layout.content_width - 2.0 * CARD_PADDING_COMPACT;
+                        let app_info_w = 155.0;
+                        let dropdown_w = 122.0;
+                        let mute_w = 18.0;
+                        let pct_w = 36.0;
+                        let gap = SPACE_SM;
+                        // App column + 2 mutes + 2 pct labels + 2 dropdowns + 8 gaps of 8px.
+                        let fixed_w = app_info_w
+                            + mute_w
+                            + pct_w
+                            + dropdown_w
+                            + mute_w
+                            + pct_w
+                            + dropdown_w
+                            + gap * 8.0;
+                        let slider_w = ((inner_width - fixed_w) / 2.0).max(90.0);
 
-							Row::new()
-								.gap(gap as u32)
-								.align(Align::Center)
-								.style(Style::new().grow(1.0).basis(0.0).height(34.0).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).radius(RADIUS_SM))
-								// App icon + name column: 28px icon + 8px gap + 119px ellipsis text = 155px.
-								.child(
-									Row::new()
-										.gap(gap as u32)
-										.align(Align::Center)
-										.style(Style::new().width(app_info_w))
-										.child(app_icon_column(group_icon, theme, 28.0))
-										.child(
-											Column::new()
-												.align(Align::Start)
-												.gap(1)
-												.style(Style::new().width(app_info_w - 28.0 - gap))
-												.child(Text::new(title).elide(Elide::End).style(
-													Style::new().color(theme.get().palette.text).font(text_bold(10.0)),
-												)),
-										),
-								)
-								// Output: mute icon + slider + percentage label.
-								.child(mute_btn(
-									move || stream_muted.get() > 0.5,
-									move |m| {
-										stream_muted.set(if m { 1.0 } else { 0.0 });
-									},
-									ICON_SPEAKER,
-									ICON_SPEAKER_MUTED,
-									theme.get().palette.accent,
-									muted_track(&theme.get().palette),
-									18.0,
-								))
-								.child(m3_slider(theme, stream_vol, 0.0, 100.0, slider_w, move |v| { audio_s_slider.set_stream_volume(index, v as u32); }))
-								.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(move || {
-									let t = theme.get();
-									Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
-								}))
-								// Output route dropdown: real sink device name.
-								.child(m3_dropdown(
-									theme,
-									sink_open,
-									sink_desc,
-									move || sink_items_inner.clone(),
-									dropdown_w,
-									28.0,
-									move || text_bold(11.0),
-									{
-										let audio_for_sink = audio_for_streams.clone();
-										move |n| {
-											let audio = audio_for_sink.clone();
-											audio.move_stream(index, &n);
-										}
-									},
-								))
-								// Input: mute icon + slider + percentage label.
-								.child(mute_btn(
-									move || stream_in_muted.get(),
-									move |m| {
-										stream_in_muted.set(m);
-									},
-									ICON_MICROPHONE,
-									ICON_MICROPHONE_MUTED,
-									theme.get().palette.accent,
-									muted_track(&theme.get().palette),
-									18.0,
-								))
-								.child(m3_slider_colored(theme, stream_vol_in, 0.0, 100.0, slider_w, move || theme.get().palette.success, move |v| { audio_si_slider.set_stream_volume(index, v as u32); }))
-								.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(move || {
-									let t = theme.get();
-									Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
-								}))
-								// Input route dropdown: real source device name.
-								.child(m3_dropdown(
-									theme,
-									source_open,
-									source_desc,
-									move || source_items_inner.clone(),
-									dropdown_w,
-									28.0,
-									move || text_bold(11.0),
-									{
-										let audio_for_source = audio_for_streams.clone();
-										move |n| {
-											let audio = audio_for_source.clone();
-											audio.set_default_source(&n);
-										}
-									},
-								))
-						},
-					);
+                        Row::new()
+                            .gap(gap as u32)
+                            .align(Align::Center)
+                            .style(
+                                Style::new()
+                                    .grow(1.0)
+                                    .basis(0.0)
+                                    .height(34.0)
+                                    .background(theme.get().palette.surface_alt)
+                                    .border(1.0, theme.get().palette.border)
+                                    .radius(RADIUS_SM),
+                            )
+                            // App icon + name column: 28px icon + 8px gap + 119px ellipsis text = 155px.
+                            .child(
+                                Row::new()
+                                    .gap(gap as u32)
+                                    .align(Align::Center)
+                                    .style(Style::new().width(app_info_w))
+                                    .child(app_icon_column(group_icon, theme, 28.0))
+                                    .child(
+                                        Column::new()
+                                            .align(Align::Start)
+                                            .gap(1)
+                                            .style(Style::new().width(app_info_w - 28.0 - gap))
+                                            .child(
+                                                Text::new(title).elide(Elide::End).style(
+                                                    Style::new()
+                                                        .color(theme.get().palette.text)
+                                                        .font(text_bold(10.0)),
+                                                ),
+                                            ),
+                                    ),
+                            )
+                            // Output: mute icon + slider + percentage label.
+                            .child(mute_btn(
+                                move || stream_muted.get() > 0.5,
+                                move |m| {
+                                    stream_muted.set(if m { 1.0 } else { 0.0 });
+                                },
+                                ICON_SPEAKER,
+                                ICON_SPEAKER_MUTED,
+                                theme.get().palette.accent,
+                                muted_track(&theme.get().palette),
+                                18.0,
+                            ))
+                            .child(m3_slider(
+                                theme,
+                                stream_vol,
+                                0.0,
+                                100.0,
+                                slider_w,
+                                move |v| {
+                                    audio_s_slider.set_stream_volume(index, v as u32);
+                                },
+                            ))
+                            .child(
+                                Text::new(move || format!("{}%", stream_vol.get().round() as u32))
+                                    .style(move || {
+                                        let t = theme.get();
+                                        Style::new()
+                                            .color(t.palette.text_muted)
+                                            .font(type_label_small())
+                                            .width(pct_w)
+                                    }),
+                            )
+                            // Output route dropdown: real sink device name.
+                            .child(m3_dropdown(
+                                theme,
+                                sink_open,
+                                sink_desc,
+                                move || sink_items_inner.clone(),
+                                dropdown_w,
+                                28.0,
+                                move || text_bold(11.0),
+                                {
+                                    let audio_for_sink = audio_for_streams.clone();
+                                    move |n| {
+                                        let audio = audio_for_sink.clone();
+                                        audio.move_stream(index, &n);
+                                    }
+                                },
+                            ))
+                            // Input: mute icon + slider + percentage label.
+                            .child(mute_btn(
+                                move || stream_in_muted.get(),
+                                move |m| {
+                                    stream_in_muted.set(m);
+                                },
+                                ICON_MICROPHONE,
+                                ICON_MICROPHONE_MUTED,
+                                theme.get().palette.accent,
+                                muted_track(&theme.get().palette),
+                                18.0,
+                            ))
+                            .child(m3_slider_colored(
+                                theme,
+                                stream_vol_in,
+                                0.0,
+                                100.0,
+                                slider_w,
+                                move || theme.get().palette.success,
+                                move |v| {
+                                    audio_si_slider.set_stream_volume(index, v as u32);
+                                },
+                            ))
+                            .child(
+                                Text::new(move || {
+                                    format!("{}%", stream_vol_in.get().round() as u32)
+                                })
+                                .style(move || {
+                                    let t = theme.get();
+                                    Style::new()
+                                        .color(t.palette.text_muted)
+                                        .font(type_label_small())
+                                        .width(pct_w)
+                                }),
+                            )
+                            // Input route dropdown: real source device name.
+                            .child(m3_dropdown(
+                                theme,
+                                source_open,
+                                source_desc,
+                                move || source_items_inner.clone(),
+                                dropdown_w,
+                                28.0,
+                                move || text_bold(11.0),
+                                {
+                                    let audio_for_source = audio_for_streams.clone();
+                                    move |n| {
+                                        let audio = audio_for_source.clone();
+                                        audio.set_default_source(&n);
+                                    }
+                                },
+                            ))
+                    },
+                );
 
-				// Single-instance app: stream controls shown directly (no chevron, no separate group header).
-				if count == 1 {
-					let s = streams_single.first().cloned().unwrap();
-					let index = s.index;
-					let title = s.title.clone();
-					let _stream_sink = s.sink.clone();
-					let stream_vol = row_cx.signal(s.volume as f32);
-					let stream_vol_in = row_cx.signal(s.volume as f32);
-					let stream_muted = row_cx.signal(s.muted as u32 as f32);
-					let audio_m = audio_single.clone();
-					let sink_items_inner = sink_items_single.clone();
-					let source_items_inner = source_items_single.clone();
+            // Single-instance app: stream controls shown directly (no chevron, no separate group header).
+            if count == 1 {
+                let s = streams_single.first().cloned().unwrap();
+                let index = s.index;
+                let title = s.title.clone();
+                let _stream_sink = s.sink.clone();
+                let stream_vol = row_cx.signal(s.volume as f32);
+                let stream_vol_in = row_cx.signal(s.volume as f32);
+                let stream_muted = row_cx.signal(s.muted as u32 as f32);
+                let audio_m = audio_single.clone();
+                let sink_items_inner = sink_items_single.clone();
+                let source_items_inner = source_items_single.clone();
 
-					let audio_s_watch = audio_single.clone();
-					watch_change(row_cx, stream_vol, move |v| {
-						audio_s_watch.set_stream_volume(index, v as u32);
-					});
+                let audio_s_watch = audio_single.clone();
+                watch_change(row_cx, stream_vol, move |v| {
+                    audio_s_watch.set_stream_volume(index, v as u32);
+                });
 
-					let audio_s_slider = audio_single.clone();
+                let audio_s_slider = audio_single.clone();
 
-					let audio_si_watch = audio_single.clone();
-					watch_change(row_cx, stream_vol_in, move |v| {
-						audio_si_watch.set_stream_volume(index, v as u32);
-					});
+                let audio_si_watch = audio_single.clone();
+                watch_change(row_cx, stream_vol_in, move |v| {
+                    audio_si_watch.set_stream_volume(index, v as u32);
+                });
 
-					let audio_si_slider = audio_single.clone();
+                let audio_si_slider = audio_single.clone();
 
-					row_cx.effect(move || {
-						let muted = stream_muted.get() > 0.5;
-						audio_m.set_stream_mute(index, muted);
-					});
+                row_cx.effect(move || {
+                    let muted = stream_muted.get() > 0.5;
+                    audio_m.set_stream_mute(index, muted);
+                });
 
-					let stream_in_muted = row_cx.signal(false);
-					let audio_im = audio_single.clone();
-					let in_name_im = audio_single.default_source();
-					row_cx.effect(move || {
-						let muted = stream_in_muted.get();
-						if let Some(source) = in_name_im.with(|s| s.clone()) {
-							audio_im.set_source_mute(&source.name, muted);
-						}
-					});
+                let stream_in_muted = row_cx.signal(false);
+                let audio_im = audio_single.clone();
+                let in_name_im = audio_single.default_source();
+                row_cx.effect(move || {
+                    let muted = stream_in_muted.get();
+                    if let Some(source) = in_name_im.with(|s| s.clone()) {
+                        audio_im.set_source_mute(&source.name, muted);
+                    }
+                });
 
-				let sink_name = s.sink.clone();
-				let sink_desc = move || {
-					sinks.with(|list| {
-						list.iter().find(|d| &d.name == &sink_name).map(|d| d.description.clone())
-					})
-					.unwrap_or_else(|| sink_name.clone())
-				};
-				let source_desc = move || {
-					default_source.with(|d| {
-						d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())
-					})
-				};
+                let sink_name = s.sink.clone();
+                let sink_desc = move || {
+                    sinks
+                        .with(|list| {
+                            list.iter()
+                                .find(|d| &d.name == &sink_name)
+                                .map(|d| d.description.clone())
+                        })
+                        .unwrap_or_else(|| sink_name.clone())
+                };
+                let source_desc = move || {
+                    default_source.with(|d| {
+                        d.as_ref()
+                            .map_or_else(|| "Default Input".to_string(), |d| d.description.clone())
+                    })
+                };
 
-				let sink_open = row_cx.signal(false);
-				let stream_sink_btn = m3_dropdown(
-					theme,
-					sink_open,
-					sink_desc,
-					move || sink_items_inner.clone(),
-					122.0,
-					28.0,
-					move || text_bold(11.0),
-					{
-						let audio_for_sink = audio_single.clone();
-						move |n| {
-							let audio = audio_for_sink.clone();
-							audio.move_stream(index, &n);
-						}
-					},
-				);
+                let sink_open = row_cx.signal(false);
+                let stream_sink_btn = m3_dropdown(
+                    theme,
+                    sink_open,
+                    sink_desc,
+                    move || sink_items_inner.clone(),
+                    122.0,
+                    28.0,
+                    move || text_bold(11.0),
+                    {
+                        let audio_for_sink = audio_single.clone();
+                        move |n| {
+                            let audio = audio_for_sink.clone();
+                            audio.move_stream(index, &n);
+                        }
+                    },
+                );
 
-				let source_open = row_cx.signal(false);
-				let stream_source_btn = m3_dropdown(
-					theme,
-					source_open,
-					source_desc,
-					move || source_items_inner.clone(),
-					122.0,
-					28.0,
-					move || text_bold(11.0),
-					{
-						let audio_for_source = audio_single.clone();
-						move |n| {
-							let audio = audio_for_source.clone();
-							audio.set_default_source(&n);
-						}
-					},
-				);
+                let source_open = row_cx.signal(false);
+                let stream_source_btn = m3_dropdown(
+                    theme,
+                    source_open,
+                    source_desc,
+                    move || source_items_inner.clone(),
+                    122.0,
+                    28.0,
+                    move || text_bold(11.0),
+                    {
+                        let audio_for_source = audio_single.clone();
+                        move |n| {
+                            let audio = audio_for_source.clone();
+                            audio.set_default_source(&n);
+                        }
+                    },
+                );
 
-					let inner_width = TAB_CONTENT_W - 2.0 * CARD_PADDING_COMPACT;
-					let app_info_w = 155.0;
-					let dropdown_w = 122.0;
-					let mute_w = 18.0;
-					let pct_w = 36.0;
-					let gap = SPACE_SM;
-					let fixed_w = app_info_w
-						+ mute_w + pct_w + dropdown_w
-						+ mute_w + pct_w + dropdown_w
-						+ gap * 8.0;
-					let slider_w = ((inner_width - fixed_w) / 2.0).max(90.0);
+                let inner_width = layout.content_width - 2.0 * CARD_PADDING_COMPACT;
+                let app_info_w = 155.0;
+                let dropdown_w = 122.0;
+                let mute_w = 18.0;
+                let pct_w = 36.0;
+                let gap = SPACE_SM;
+                let fixed_w = app_info_w
+                    + mute_w
+                    + pct_w
+                    + dropdown_w
+                    + mute_w
+                    + pct_w
+                    + dropdown_w
+                    + gap * 8.0;
+                let slider_w = ((inner_width - fixed_w) / 2.0).max(90.0);
 
-					Column::new()
-						.style(
-							Style::new()
-								.grow(1.0)
-								.background(theme.get().palette.surface_alt)
-								.border(1.0, theme.get().palette.border)
-								.radius(RADIUS_MD),
-						)
-						.padding(0, CARD_PADDING_COMPACT as u32)
-						.gap(8)
-						.child(
-							Row::new()
-								.gap(8)
-								.align(Align::Center)
-								.style(Style::new().height(LIST_ROW_H))
-								// App icon + name column: 28px icon + 8px gap + 119px ellipsis text = 155px.
-								.child(
-									Row::new()
-										.gap(gap as u32)
-										.align(Align::Center)
-										.style(Style::new().width(app_info_w))
-										.child(app_icon_column(app_icon_for(&name, ""), theme, 28.0))
-										.child(
-											Column::new()
-												.align(Align::Start)
-												.gap(1)
-												.style(Style::new().width(app_info_w - 28.0 - gap))
-												.child(
-													Text::new(name.clone()).elide(Elide::End).style(
-														Style::new().color(theme.get().palette.text).font(type_label_small()),
-													),
-												)
-												.child(
-													Text::new(title).elide(Elide::End).style(
-														Style::new().color(theme.get().palette.text_muted).font(type_label_small()),
-													),
-												),
-										),
-								)
-								// Output: mute icon + slider + percentage label.
-								.child(mute_btn(
-									move || stream_muted.get() > 0.5,
-									move |m| {
-										stream_muted.set(if m { 1.0 } else { 0.0 });
-									},
-									ICON_SPEAKER,
-									ICON_SPEAKER_MUTED,
-									theme.get().palette.accent,
-									muted_track(&theme.get().palette),
-									18.0,
-								))
-								.child(m3_slider(theme, stream_vol, 0.0, 100.0, slider_w, move |v| { audio_s_slider.set_stream_volume(index, v as u32); }))
-								.child(Text::new(move || format!("{}%", stream_vol.get().round() as u32)).style(move || {
-									let t = theme.get();
-									Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
-								}))
-								// Output route dropdown: real sink device name.
-								.child(stream_sink_btn)
-								// Input: mute icon + slider + percentage label.
-								.child(mute_btn(
-									move || stream_in_muted.get(),
-									move |m| {
-										stream_in_muted.set(m);
-									},
-									ICON_MICROPHONE,
-									ICON_MICROPHONE_MUTED,
-									theme.get().palette.accent,
-									muted_track(&theme.get().palette),
-									18.0,
-								))
-								.child(m3_slider_colored(theme, stream_vol_in, 0.0, 100.0, slider_w, move || theme.get().palette.success, move |v| { audio_si_slider.set_stream_volume(index, v as u32); }))
-								.child(Text::new(move || format!("{}%", stream_vol_in.get().round() as u32)).style(move || {
-									let t = theme.get();
-									Style::new().color(t.palette.text_muted).font(type_label_small()).width(pct_w)
-								}))
-								// Input route dropdown: real source device name.
-								.child(stream_source_btn)
-						)
-				} else {
-					let streams_signal = audio_group.streams();
-					let group_name = name.clone();
-					row_cx.effect(move || {
-						let list = streams_signal.with(|l| l.clone());
-						let vals: Vec<f32> = list
-							.iter()
-							.filter(|s| s.app_name == group_name)
-							.map(|s| s.volume_percent as f32)
-							.collect();
-						if vals.is_empty() {
-							return;
-						}
-						let avg = vals.iter().sum::<f32>() / vals.len() as f32;
-						if (out_vol.get() - avg).abs() > 0.5 {
-							out_vol.set(avg);
-						}
-						if (group_in_vol.get() - avg).abs() > 0.5 {
-							group_in_vol.set(avg);
-						}
-					});
-					let group_out_muted = row_cx.signal(false);
-					let audio_go = audio_group.clone();
-					let streams_go = streams_group.clone();
-					row_cx.effect(move || {
-						let muted = group_out_muted.get();
-						for stream in &streams_go {
-							audio_go.set_stream_mute(stream.index, muted);
-						}
-					});
+                Column::new()
+                    .style(
+                        Style::new()
+                            .grow(1.0)
+                            .background(theme.get().palette.surface_alt)
+                            .border(1.0, theme.get().palette.border)
+                            .radius(RADIUS_MD),
+                    )
+                    .padding(0, CARD_PADDING_COMPACT as u32)
+                    .gap(8)
+                    .child(
+                        Row::new()
+                            .gap(8)
+                            .align(Align::Center)
+                            .style(Style::new().height(LIST_ROW_H))
+                            // App icon + name column: 28px icon + 8px gap + 119px ellipsis text = 155px.
+                            .child(
+                                Row::new()
+                                    .gap(gap as u32)
+                                    .align(Align::Center)
+                                    .style(Style::new().width(app_info_w))
+                                    .child(app_icon_column(app_icon_for(&name, ""), theme, 28.0))
+                                    .child(
+                                        Column::new()
+                                            .align(Align::Start)
+                                            .gap(1)
+                                            .style(Style::new().width(app_info_w - 28.0 - gap))
+                                            .child(
+                                                Text::new(name.clone()).elide(Elide::End).style(
+                                                    Style::new()
+                                                        .color(theme.get().palette.text)
+                                                        .font(type_label_small()),
+                                                ),
+                                            )
+                                            .child(
+                                                Text::new(title).elide(Elide::End).style(
+                                                    Style::new()
+                                                        .color(theme.get().palette.text_muted)
+                                                        .font(type_label_small()),
+                                                ),
+                                            ),
+                                    ),
+                            )
+                            // Output: mute icon + slider + percentage label.
+                            .child(mute_btn(
+                                move || stream_muted.get() > 0.5,
+                                move |m| {
+                                    stream_muted.set(if m { 1.0 } else { 0.0 });
+                                },
+                                ICON_SPEAKER,
+                                ICON_SPEAKER_MUTED,
+                                theme.get().palette.accent,
+                                muted_track(&theme.get().palette),
+                                18.0,
+                            ))
+                            .child(m3_slider(
+                                theme,
+                                stream_vol,
+                                0.0,
+                                100.0,
+                                slider_w,
+                                move |v| {
+                                    audio_s_slider.set_stream_volume(index, v as u32);
+                                },
+                            ))
+                            .child(
+                                Text::new(move || format!("{}%", stream_vol.get().round() as u32))
+                                    .style(move || {
+                                        let t = theme.get();
+                                        Style::new()
+                                            .color(t.palette.text_muted)
+                                            .font(type_label_small())
+                                            .width(pct_w)
+                                    }),
+                            )
+                            // Output route dropdown: real sink device name.
+                            .child(stream_sink_btn)
+                            // Input: mute icon + slider + percentage label.
+                            .child(mute_btn(
+                                move || stream_in_muted.get(),
+                                move |m| {
+                                    stream_in_muted.set(m);
+                                },
+                                ICON_MICROPHONE,
+                                ICON_MICROPHONE_MUTED,
+                                theme.get().palette.accent,
+                                muted_track(&theme.get().palette),
+                                18.0,
+                            ))
+                            .child(m3_slider_colored(
+                                theme,
+                                stream_vol_in,
+                                0.0,
+                                100.0,
+                                slider_w,
+                                move || theme.get().palette.success,
+                                move |v| {
+                                    audio_si_slider.set_stream_volume(index, v as u32);
+                                },
+                            ))
+                            .child(
+                                Text::new(move || {
+                                    format!("{}%", stream_vol_in.get().round() as u32)
+                                })
+                                .style(move || {
+                                    let t = theme.get();
+                                    Style::new()
+                                        .color(t.palette.text_muted)
+                                        .font(type_label_small())
+                                        .width(pct_w)
+                                }),
+                            )
+                            // Input route dropdown: real source device name.
+                            .child(stream_source_btn),
+                    )
+            } else {
+                let streams_signal = audio_group.streams();
+                let group_name = name.clone();
+                row_cx.effect(move || {
+                    let list = streams_signal.with(|l| l.clone());
+                    let vals: Vec<f32> = list
+                        .iter()
+                        .filter(|s| s.app_name == group_name)
+                        .map(|s| s.volume_percent as f32)
+                        .collect();
+                    if vals.is_empty() {
+                        return;
+                    }
+                    let avg = vals.iter().sum::<f32>() / vals.len() as f32;
+                    if (out_vol.get() - avg).abs() > 0.5 {
+                        out_vol.set(avg);
+                    }
+                    if (group_in_vol.get() - avg).abs() > 0.5 {
+                        group_in_vol.set(avg);
+                    }
+                });
+                let group_out_muted = row_cx.signal(false);
+                let audio_go = audio_group.clone();
+                let streams_go = streams_group.clone();
+                row_cx.effect(move || {
+                    let muted = group_out_muted.get();
+                    for stream in &streams_go {
+                        audio_go.set_stream_mute(stream.index, muted);
+                    }
+                });
 
-					let group_in_muted = row_cx.signal(false);
-					let audio_gi = audio_group.clone();
-					let in_name_gi = audio_group.default_source();
-					row_cx.effect(move || {
-						let muted = group_in_muted.get();
-						if let Some(source) = in_name_gi.with(|s| s.clone()) {
-							audio_gi.set_source_mute(&source.name, muted);
-						}
-					});
+                let group_in_muted = row_cx.signal(false);
+                let audio_gi = audio_group.clone();
+                let in_name_gi = audio_group.default_source();
+                row_cx.effect(move || {
+                    let muted = group_in_muted.get();
+                    if let Some(source) = in_name_gi.with(|s| s.clone()) {
+                        audio_gi.set_source_mute(&source.name, muted);
+                    }
+                });
 
-					// Multi-instance app: group header + expandable per-stream rows.
-					let sink_open = row_cx.signal(false);
-					let source_open = row_cx.signal(false);
-					let header_inner_w = TAB_CONTENT_W - 2.0 * CARD_PADDING_COMPACT;
-					let header_app_info_w = 150.0;
-					let header_dropdown_w = 110.0;
-					let header_mute_w = 24.0;
-					let header_pct_w = 26.0;
-					let header_gap = SPACE_SM;
-					let header_fixed_w = 28.0 + 22.0 + header_app_info_w
-						+ header_mute_w * 2.0 + header_pct_w * 2.0 + header_dropdown_w * 2.0
-						+ 32.0 + header_gap * 7.0;
-					let header_slider_w = ((header_inner_w - header_fixed_w) / 2.0).max(80.0);
-					Column::new()
-						.style(
-							Style::new()
-								.grow(1.0)
-								.background(theme.get().palette.surface_alt)
-								.border(1.0, theme.get().palette.border)
-								.radius(RADIUS_MD),
-						)
-						.padding(0, CARD_PADDING_COMPACT as u32)
-						.gap(8)
-						.child(
-							Row::new()
-								.gap(8)
-								.align(Align::Center)
-								.style(Style::new().height(LIST_ROW_H))
-								.child(app_icon_column(group_icon, theme, 28.0))
-								.child(
-									Column::new()
-										.style(Style::new().width(22.0).height(22.0).radius(RADIUS_MD).background(theme.get().palette.surface_alt))
-										.child(
-											Text::new(move || count.to_string())
-												.style(Style::new().color(theme.get().on_accent()).font(text_bold(10.0)))
-												.style(Style::new().text_align(TextAlign::Center)),
-										),
-								)
-								.child(
-									Column::new()
-										.align(Align::Start)
-										.gap(1)
-										.style(Style::new().width(150.0))
-										.child(
-											Text::new(name.clone()).elide(Elide::End).style(
-												Style::new().color(theme.get().palette.text).font(type_label_small()),
-											),
-										)
-										.child(
-											Text::new(move || format!("{} stream{}", count, if count == 1 { "" } else { "s" }))
-												.style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())),
-										),
-								)
-								.child(
-									Row::new()
-										.gap(8)
-										.align(Align::Center)
-										.style(Style::new().height(20.0))
-										.child(mute_btn(
-											move || group_out_muted.get(),
-											move |m| {
-												group_out_muted.set(m);
-											},
-											ICON_SPEAKER,
-											ICON_SPEAKER_MUTED,
-											theme.get().palette.accent,
-											muted_track(&theme.get().palette),
-											24.0,
-										))
-										.child(
-											{
-												let audio_out_collapsed = audio.clone();
-												let streams_collapsed = streams_collapsed_src.clone();
-												m3_slider(theme, out_vol, 0.0, 100.0, header_slider_w, move |v| {
-													for stream in &streams_collapsed {
-														audio_out_collapsed.set_stream_volume(stream.index, v as u32);
-													}
-												})
-											}
-										)
-										.child(Text::new(move || format!("{}%", out_vol.get().round() as u32)).style(move || {
-											let t = theme.get();
-											Style::new().color(t.palette.text_muted).font(type_label_small()).width(26.0)
-										}),),
-								)
-										.child(m3_dropdown(
-											theme,
-											sink_open,
-											move || sinks.with(|list| list.iter().find(|s| s.name == sink).map(|s| s.description.clone())).unwrap_or_else(|| sink.clone()),
-											move || _sink_items.clone(),
-											header_dropdown_w,
-											PILL_BTN_H,
-											type_label_small,
-											{
-												let audio_for_sink = audio.clone();
-												move |n| {
-													let streams_inner = streams_vol_button.clone();
-													for stream in &streams_inner {
-														audio_for_sink.move_stream(stream.index, &n);
-													}
-												}
-											},
-										))
-										.child(
-											Row::new()
-												.gap(8)
-												.align(Align::Center)
-												.style(Style::new().height(20.0))
-												.child(mute_btn(
-													move || group_in_muted.get(),
-													move |m| {
-														group_in_muted.set(m);
-													},
-													ICON_MICROPHONE,
-													ICON_MICROPHONE_MUTED,
-													theme.get().palette.accent,
-													muted_track(&theme.get().palette),
-													24.0,
-												))
-												.child(
-													{
-														let audio_in_collapsed = audio.clone();
-														let default_source_collapsed = default_source.clone();
-														m3_slider_colored(
-															theme,
-															group_in_vol,
-															0.0,
-															100.0,
-															header_slider_w,
-															move || theme.get().palette.success,
-															move |v| {
-																if let Some(source) =
-																	default_source_collapsed.with(|s| s.clone())
-																{
-																	audio_in_collapsed
-																		.set_source_volume(&source.name, v as u32);
-																}
-															},
-														)
-													}
-												)
-												.child(Text::new(move || format!("{}%", group_in_vol.get().round() as u32)).style(move || {
-											let t = theme.get();
-											Style::new().color(t.palette.text_muted).font(type_label_small()).width(26.0)
-										}),),
-								)
-										.child(m3_dropdown(
-											theme,
-											source_open,
-											move || default_source.with(|d| d.as_ref().map_or_else(|| "Default Input".to_string(), |d| d.description.clone())),
-											move || source_items_vec.clone(),
-											header_dropdown_w,
-											PILL_BTN_H,
-											type_label_small,
-											{
-												let audio_for_source = audio.clone();
-												move |n| {
-													audio_for_source.set_default_source(&n);
-												}
-											},
-										))
-										.child(toggle_btn)
-						)
-						.child(stream_list)
-				}
-			},
-		);
+                // Multi-instance app: group header + expandable per-stream rows.
+                let sink_open = row_cx.signal(false);
+                let source_open = row_cx.signal(false);
+                let header_inner_w = layout.content_width - 2.0 * CARD_PADDING_COMPACT;
+                let header_app_info_w = 150.0;
+                let header_dropdown_w = 110.0;
+                let header_mute_w = 24.0;
+                let header_pct_w = 26.0;
+                let header_gap = SPACE_SM;
+                let header_fixed_w = 28.0
+                    + 22.0
+                    + header_app_info_w
+                    + header_mute_w * 2.0
+                    + header_pct_w * 2.0
+                    + header_dropdown_w * 2.0
+                    + 32.0
+                    + header_gap * 7.0;
+                let header_slider_w = ((header_inner_w - header_fixed_w) / 2.0).max(80.0);
+                Column::new()
+                    .style(
+                        Style::new()
+                            .grow(1.0)
+                            .background(theme.get().palette.surface_alt)
+                            .border(1.0, theme.get().palette.border)
+                            .radius(RADIUS_MD),
+                    )
+                    .padding(0, CARD_PADDING_COMPACT as u32)
+                    .gap(8)
+                    .child(
+                        Row::new()
+                            .gap(8)
+                            .align(Align::Center)
+                            .style(Style::new().height(LIST_ROW_H))
+                            .child(app_icon_column(group_icon, theme, 28.0))
+                            .child(
+                                Column::new()
+                                    .style(
+                                        Style::new()
+                                            .width(22.0)
+                                            .height(22.0)
+                                            .radius(RADIUS_MD)
+                                            .background(theme.get().palette.surface_alt),
+                                    )
+                                    .child(
+                                        Text::new(move || count.to_string())
+                                            .style(
+                                                Style::new()
+                                                    .color(theme.get().on_accent())
+                                                    .font(text_bold(10.0)),
+                                            )
+                                            .style(Style::new().text_align(TextAlign::Center)),
+                                    ),
+                            )
+                            .child(
+                                Column::new()
+                                    .align(Align::Start)
+                                    .gap(1)
+                                    .style(Style::new().width(150.0))
+                                    .child(
+                                        Text::new(name.clone()).elide(Elide::End).style(
+                                            Style::new()
+                                                .color(theme.get().palette.text)
+                                                .font(type_label_small()),
+                                        ),
+                                    )
+                                    .child(
+                                        Text::new(move || {
+                                            format!(
+                                                "{} stream{}",
+                                                count,
+                                                if count == 1 { "" } else { "s" }
+                                            )
+                                        })
+                                        .style(
+                                            Style::new()
+                                                .color(theme.get().palette.text_muted)
+                                                .font(type_label_small()),
+                                        ),
+                                    ),
+                            )
+                            .child(
+                                Row::new()
+                                    .gap(8)
+                                    .align(Align::Center)
+                                    .style(Style::new().height(20.0))
+                                    .child(mute_btn(
+                                        move || group_out_muted.get(),
+                                        move |m| {
+                                            group_out_muted.set(m);
+                                        },
+                                        ICON_SPEAKER,
+                                        ICON_SPEAKER_MUTED,
+                                        theme.get().palette.accent,
+                                        muted_track(&theme.get().palette),
+                                        24.0,
+                                    ))
+                                    .child({
+                                        let audio_out_collapsed = audio.clone();
+                                        let streams_collapsed = streams_collapsed_src.clone();
+                                        m3_slider(
+                                            theme,
+                                            out_vol,
+                                            0.0,
+                                            100.0,
+                                            header_slider_w,
+                                            move |v| {
+                                                for stream in &streams_collapsed {
+                                                    audio_out_collapsed
+                                                        .set_stream_volume(stream.index, v as u32);
+                                                }
+                                            },
+                                        )
+                                    })
+                                    .child(
+                                        Text::new(move || {
+                                            format!("{}%", out_vol.get().round() as u32)
+                                        })
+                                        .style(
+                                            move || {
+                                                let t = theme.get();
+                                                Style::new()
+                                                    .color(t.palette.text_muted)
+                                                    .font(type_label_small())
+                                                    .width(26.0)
+                                            },
+                                        ),
+                                    ),
+                            )
+                            .child(m3_dropdown(
+                                theme,
+                                sink_open,
+                                move || {
+                                    sinks
+                                        .with(|list| {
+                                            list.iter()
+                                                .find(|s| s.name == sink)
+                                                .map(|s| s.description.clone())
+                                        })
+                                        .unwrap_or_else(|| sink.clone())
+                                },
+                                move || _sink_items.clone(),
+                                header_dropdown_w,
+                                PILL_BTN_H,
+                                type_label_small,
+                                {
+                                    let audio_for_sink = audio.clone();
+                                    move |n| {
+                                        let streams_inner = streams_vol_button.clone();
+                                        for stream in &streams_inner {
+                                            audio_for_sink.move_stream(stream.index, &n);
+                                        }
+                                    }
+                                },
+                            ))
+                            .child(
+                                Row::new()
+                                    .gap(8)
+                                    .align(Align::Center)
+                                    .style(Style::new().height(20.0))
+                                    .child(mute_btn(
+                                        move || group_in_muted.get(),
+                                        move |m| {
+                                            group_in_muted.set(m);
+                                        },
+                                        ICON_MICROPHONE,
+                                        ICON_MICROPHONE_MUTED,
+                                        theme.get().palette.accent,
+                                        muted_track(&theme.get().palette),
+                                        24.0,
+                                    ))
+                                    .child({
+                                        let audio_in_collapsed = audio.clone();
+                                        let default_source_collapsed = default_source.clone();
+                                        m3_slider_colored(
+                                            theme,
+                                            group_in_vol,
+                                            0.0,
+                                            100.0,
+                                            header_slider_w,
+                                            move || theme.get().palette.success,
+                                            move |v| {
+                                                if let Some(source) =
+                                                    default_source_collapsed.with(|s| s.clone())
+                                                {
+                                                    audio_in_collapsed
+                                                        .set_source_volume(&source.name, v as u32);
+                                                }
+                                            },
+                                        )
+                                    })
+                                    .child(
+                                        Text::new(move || {
+                                            format!("{}%", group_in_vol.get().round() as u32)
+                                        })
+                                        .style(
+                                            move || {
+                                                let t = theme.get();
+                                                Style::new()
+                                                    .color(t.palette.text_muted)
+                                                    .font(type_label_small())
+                                                    .width(26.0)
+                                            },
+                                        ),
+                                    ),
+                            )
+                            .child(m3_dropdown(
+                                theme,
+                                source_open,
+                                move || {
+                                    default_source.with(|d| {
+                                        d.as_ref().map_or_else(
+                                            || "Default Input".to_string(),
+                                            |d| d.description.clone(),
+                                        )
+                                    })
+                                },
+                                move || source_items_vec.clone(),
+                                header_dropdown_w,
+                                PILL_BTN_H,
+                                type_label_small,
+                                {
+                                    let audio_for_source = audio.clone();
+                                    move |n| {
+                                        audio_for_source.set_default_source(&n);
+                                    }
+                                },
+                            ))
+                            .child(toggle_btn),
+                    )
+                    .child(stream_list)
+            }
+        },
+    );
 
-	let show_empty = groups.with(|g| g.is_empty());
+    let show_empty = groups.with(|g| g.is_empty());
 
-	m3_tab_shell(
-		Column::new()
-			.padding(4, CARD_PADDING_COMPACT as u32)
-			.gap(PANE_GAP as u32)
-			.style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H).color(theme.get().palette.text))
-		.child(
-			Row::new()
-				.gap(PANE_GAP as u32)
-				.align(Align::Center)
-				.style(Style::new().height(LIST_ROW_H))
-				.child(sink_dropdown)
-				.child(source_dropdown)
-				.child(
-					Column::new()
-						.gap(8)
-						.child(master_out)
-						.child(master_in),
-				)
-				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(
-					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Tune, move || false, move || theme.get().palette.text_muted, 13.0))
-						.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
-						.cursor(CursorShape::Pointer),
-				)
-				.child(
-					Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Equalizer, move || false, move || theme.get().palette.text_muted, 13.0))
-						.style(Style::new().width(28.0).height(28.0).radius(RADIUS_SM).background(Color::rgba(0, 0, 0, 0)).border(0.0, Color::rgba(0, 0, 0, 0)))
-						.cursor(CursorShape::Pointer)
-						.on_click(move |_| {
-							let _ = std::process::Command::new("pavucontrol").spawn();
-						}),
-				),
-		)
-		.child(if show_empty { empty_col } else { list_col })
-	)
+    m3_tab_shell(
+        Column::new()
+            .padding(4, CARD_PADDING_COMPACT as u32)
+            .gap(PANE_GAP as u32)
+            .style(
+                Style::new()
+                    .width(layout.content_width)
+                    .height(layout.content_height)
+                    .color(theme.get().palette.text),
+            )
+            .child(
+                Row::new()
+                    .gap(PANE_GAP as u32)
+                    .align(Align::Center)
+                    .style(Style::new().height(LIST_ROW_H))
+                    .child(sink_dropdown)
+                    .child(source_dropdown)
+                    .child(Column::new().gap(8).child(master_out).child(master_in))
+                    .child(Spacer::new().style(Style::new().grow(1.0)))
+                    .child(
+                        Button::new(crate::ui::icon_text_fn(
+                            move || crate::icons::Icon::Tune,
+                            move || false,
+                            move || theme.get().palette.text_muted,
+                            13.0,
+                        ))
+                        .style(
+                            Style::new()
+                                .width(28.0)
+                                .height(28.0)
+                                .radius(RADIUS_SM)
+                                .background(Color::rgba(0, 0, 0, 0))
+                                .border(0.0, Color::rgba(0, 0, 0, 0)),
+                        )
+                        .cursor(CursorShape::Pointer),
+                    )
+                    .child(
+                        Button::new(crate::ui::icon_text_fn(
+                            move || crate::icons::Icon::Equalizer,
+                            move || false,
+                            move || theme.get().palette.text_muted,
+                            13.0,
+                        ))
+                        .style(
+                            Style::new()
+                                .width(28.0)
+                                .height(28.0)
+                                .radius(RADIUS_SM)
+                                .background(Color::rgba(0, 0, 0, 0))
+                                .border(0.0, Color::rgba(0, 0, 0, 0)),
+                        )
+                        .cursor(CursorShape::Pointer)
+                        .on_click(move |_| {
+                            let _ = std::process::Command::new("pavucontrol").spawn();
+                        }),
+                    ),
+            )
+            .child(if show_empty { empty_col } else { list_col }),
+    )
 }
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+    use super::*;
 
-	#[test]
-	fn grouped_app_expansion_persists_by_app_name() {
-		// Grouped instances share the app_name key, so expansion survives
-		// tab recreation just like a single instance.
-		let app = "Waterfox";
-		{
-			let mut store = expanded_store().lock().unwrap();
-			store.insert(app.to_string());
-		}
-		let initial: HashMap<String, bool> = match expanded_store().lock() {
-			Ok(s) => s.iter().map(|n| (n.clone(), true)).collect(),
-			Err(_) => HashMap::new(),
-		};
-		assert!(initial.get(app).copied().unwrap_or(false));
+    #[test]
+    fn grouped_app_expansion_persists_by_app_name() {
+        // Grouped instances share the app_name key, so expansion survives
+        // tab recreation just like a single instance.
+        let app = "Waterfox";
+        {
+            let mut store = expanded_store().lock().unwrap();
+            store.insert(app.to_string());
+        }
+        let initial: HashMap<String, bool> = match expanded_store().lock() {
+            Ok(s) => s.iter().map(|n| (n.clone(), true)).collect(),
+            Err(_) => HashMap::new(),
+        };
+        assert!(initial.get(app).copied().unwrap_or(false));
 
-		// Collapsing removes the key for that same app name.
-		{
-			let mut store = expanded_store().lock().unwrap();
-			if store.contains(app) {
-				store.remove(app);
-			} else {
-				store.insert(app.to_string());
-			}
-		}
-		assert!(!expanded_store().lock().unwrap().contains(app));
-	}
+        // Collapsing removes the key for that same app name.
+        {
+            let mut store = expanded_store().lock().unwrap();
+            if store.contains(app) {
+                store.remove(app);
+            } else {
+                store.insert(app.to_string());
+            }
+        }
+        assert!(!expanded_store().lock().unwrap().contains(app));
+    }
 }

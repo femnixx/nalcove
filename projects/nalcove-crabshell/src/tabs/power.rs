@@ -3,17 +3,18 @@
 //! (systemctl poweroff / reboot / suspend, niri msg action quit).
 //! NO ext-session-lock or screen-lock APIs anywhere.
 
-use crabshell::prelude::*;
-use std::rc::Rc;
 use crate::icons::icon_font;
+use crate::shell::TabLayout;
 use crate::tabs::run;
 use crate::theme::*;
 use crate::ui::m3_card;
+use crabshell::prelude::*;
+use std::rc::Rc;
 
 fn fmt_duration(secs: u64) -> String {
-	let h = secs / 3600;
-	let m = (secs % 3600) / 60;
-	format!("{h}h {m}m")
+    let h = secs / 3600;
+    let m = (secs % 3600) / 60;
+    format!("{h}h {m}m")
 }
 
 /// Bottom section of the performance profile card: the MAX CHARGE LIMIT
@@ -21,541 +22,756 @@ fn fmt_duration(secs: u64) -> String {
 /// sysfs charge-threshold file exists) or a compact info pill (when it does
 /// not).
 fn profile_bottom(
-	theme: Memo<Theme>,
-	charge_limit_80: Signal<bool>,
-	has_threshold: Signal<bool>,
-	on_set: Rc<dyn Fn(bool)>,
+    theme: Memo<Theme>,
+    charge_limit_80: Signal<bool>,
+    has_threshold: Signal<bool>,
+    on_set: Rc<dyn Fn(bool)>,
 ) -> Column {
-	Column::new()
-		.gap(8)
-		.align(Align::Center)
-		.child_when(
-			move || has_threshold.get(),
-			move |_cx| {
-				Column::new()
-					.gap(6)
-					.child(
-						Text::new("MAX CHARGE LIMIT")
-							.style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())),
-					)
-					.child(
-						Text::new(move || {
-							if charge_limit_80.get() {
-								"80% Conservation active".to_string()
-							} else {
-								"100% Full Charge active".to_string()
-							}
-						})
-						.style(Style::new().color(theme.get().palette.text_muted).font(type_body_small())),
-					)
-					.child(
-						Row::new()
-							.gap(8)
-							.align(Align::Center)
-							.style(Style::new().height(28.0))
-							.child(charge_btn(
-								"80% Conservation",
-								true,
-								theme,
-								charge_limit_80,
-								on_set.clone(),
-							))
-							.child(charge_btn(
-								"100% Full Charge",
-								false,
-								theme,
-								charge_limit_80,
-								on_set.clone(),
-							)),
-					)
-			},
-		)
-		.child_when(
-			move || !has_threshold.get(),
-			move |_cx| {
-				Row::new()
-					.gap(8)
-					.align(Align::Center)
-					.style(move || {
-						let t = theme.get();
-						Style::new()
-							.height(34.0)
-							.background(t.surface_container_highest())
-							.border(0.0, Color::rgba(0, 0, 0, 0))
-							.radius(RADIUS_MD)
-							.padding(0, 12)
-					})
-					.child(Text::new("info").style(Style::new().font(icon(16.0)).color(theme.get().palette.text_muted)))
-					.child(
-						Text::new("Sysfs charge threshold not exposed by kernel")
-							.style(Style::new().color(theme.get().palette.text_muted).font(type_body_small())),
-					)
-			},
-		)
+    Column::new()
+        .gap(8)
+        .align(Align::Center)
+        .child_when(
+            move || has_threshold.get(),
+            move |_cx| {
+                Column::new()
+                    .gap(6)
+                    .child(
+                        Text::new("MAX CHARGE LIMIT").style(
+                            Style::new()
+                                .color(theme.get().palette.text_muted)
+                                .font(type_label_small()),
+                        ),
+                    )
+                    .child(
+                        Text::new(move || {
+                            if charge_limit_80.get() {
+                                "80% Conservation active".to_string()
+                            } else {
+                                "100% Full Charge active".to_string()
+                            }
+                        })
+                        .style(
+                            Style::new()
+                                .color(theme.get().palette.text_muted)
+                                .font(type_body_small()),
+                        ),
+                    )
+                    .child(
+                        Row::new()
+                            .gap(8)
+                            .align(Align::Center)
+                            .style(Style::new().height(28.0))
+                            .child(charge_btn(
+                                "80% Conservation",
+                                true,
+                                theme,
+                                charge_limit_80,
+                                on_set.clone(),
+                            ))
+                            .child(charge_btn(
+                                "100% Full Charge",
+                                false,
+                                theme,
+                                charge_limit_80,
+                                on_set.clone(),
+                            )),
+                    )
+            },
+        )
+        .child_when(
+            move || !has_threshold.get(),
+            move |_cx| {
+                Row::new()
+                    .gap(8)
+                    .align(Align::Center)
+                    .style(move || {
+                        let t = theme.get();
+                        Style::new()
+                            .height(34.0)
+                            .background(t.surface_container_highest())
+                            .border(0.0, Color::rgba(0, 0, 0, 0))
+                            .radius(RADIUS_MD)
+                            .padding(0, 12)
+                    })
+                    .child(
+                        Text::new("info").style(
+                            Style::new()
+                                .font(icon(16.0))
+                                .color(theme.get().palette.text_muted),
+                        ),
+                    )
+                    .child(
+                        Text::new("Sysfs charge threshold not exposed by kernel").style(
+                            Style::new()
+                                .color(theme.get().palette.text_muted)
+                                .font(type_body_small()),
+                        ),
+                    )
+            },
+        )
 }
 
 /// One half of the MAX CHARGE LIMIT segmented toggle.
 fn charge_btn(
-	label: &'static str,
-	select_80: bool,
-	theme: Memo<Theme>,
-	charge_limit_80: Signal<bool>,
-	on_set: Rc<dyn Fn(bool)>,
+    label: &'static str,
+    select_80: bool,
+    theme: Memo<Theme>,
+    charge_limit_80: Signal<bool>,
+    on_set: Rc<dyn Fn(bool)>,
 ) -> Button {
-	Button::new(
-		Text::new(label).style(move || {
-			let active = charge_limit_80.get() == select_80;
-			let t = theme.get();
-			Style::new()
-				.color(if active { t.on_accent() } else { t.palette.text })
-				.font(type_label_small())
-		}),
-	)
-	.style(move || {
-		let active = charge_limit_80.get() == select_80;
-		let t = theme.get();
-		Style::new()
-			.grow(1.0)
-			.height(28.0)
-			.radius(RADIUS_SM)
-			.border(0.0, Color::rgba(0, 0, 0, 0))
-			.background(if active { t.palette.accent } else { t.surface_container_highest() })
-			.color(if active { t.on_accent() } else { t.palette.text })
-	})
-	.cursor(CursorShape::Pointer)
-	.on_click(move |_| on_set(select_80))
+    Button::new(Text::new(label).style(move || {
+        let active = charge_limit_80.get() == select_80;
+        let t = theme.get();
+        Style::new()
+            .color(if active {
+                t.on_accent()
+            } else {
+                t.palette.text
+            })
+            .font(type_label_small())
+    }))
+    .style(move || {
+        let active = charge_limit_80.get() == select_80;
+        let t = theme.get();
+        Style::new()
+            .grow(1.0)
+            .height(28.0)
+            .radius(RADIUS_SM)
+            .border(0.0, Color::rgba(0, 0, 0, 0))
+            .background(if active {
+                t.palette.accent
+            } else {
+                t.surface_container_highest()
+            })
+            .color(if active {
+                t.on_accent()
+            } else {
+                t.palette.text
+            })
+    })
+    .cursor(CursorShape::Pointer)
+    .on_click(move |_| on_set(select_80))
 }
 
-pub fn power_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
-	let upower = cx.upower();
-	let display = upower.display_device();
-	let profiles = cx.power_profiles();
-	let _niri = cx.niri();
+pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
+    let upower = cx.upower();
+    let display = upower.display_device();
+    let profiles = cx.power_profiles();
+    let _niri = cx.niri();
 
-	let has_battery = cx.memo(move || {
-		display.with(|d| d.as_ref().map_or(false, |d| d.kind == DeviceKind::Battery && d.present))
-	});
+    let has_battery = cx.memo(move || {
+        display.with(|d| {
+            d.as_ref()
+                .map_or(false, |d| d.kind == DeviceKind::Battery && d.present)
+        })
+    });
 
-	let bat_pct = cx.memo(move || {
-		display.with(|d| d.as_ref().map_or(0.0, |d| d.percent)) as u32
-	});
+    let bat_pct = cx.memo(move || display.with(|d| d.as_ref().map_or(0.0, |d| d.percent)) as u32);
 
-	let bat_health = cx.memo(move || {
-		display.with(|d| {
-			let Some(d) = d.as_ref() else { return (0u32, None); };
-			if d.energy_full_design <= 0.0 {
-				return (0u32, None);
-			}
-			let pct = (d.energy_full / d.energy_full_design * 100.0).round() as u32;
-			let label = if pct >= 80 { "Good" } else if pct >= 50 { "Fair" } else { "Poor" };
-			(pct.clamp(0, 100), Some(label.to_string()))
-		})
-	});
+    let bat_health = cx.memo(move || {
+        display.with(|d| {
+            let Some(d) = d.as_ref() else {
+                return (0u32, None);
+            };
+            if d.energy_full_design <= 0.0 {
+                return (0u32, None);
+            }
+            let pct = (d.energy_full / d.energy_full_design * 100.0).round() as u32;
+            let label = if pct >= 80 {
+                "Good"
+            } else if pct >= 50 {
+                "Fair"
+            } else {
+                "Poor"
+            };
+            (pct.clamp(0, 100), Some(label.to_string()))
+        })
+    });
 
-	let is_charging = cx.memo(move || {
-		display.with(|d| d.as_ref().map_or(false, |d| d.state == BatteryState::Charging))
-	});
+    let is_charging = cx.memo(move || {
+        display.with(|d| {
+            d.as_ref()
+                .map_or(false, |d| d.state == BatteryState::Charging)
+        })
+    });
 
-	let is_discharging = cx.memo(move || {
-		display.with(|d| d.as_ref().map_or(false, |d| d.state == BatteryState::Discharging))
-	});
+    let is_discharging = cx.memo(move || {
+        display.with(|d| {
+            d.as_ref()
+                .map_or(false, |d| d.state == BatteryState::Discharging)
+        })
+    });
 
-	let state_text = cx.memo(move || {
-		if is_charging.get() {
-			"Charging".to_string()
-		} else if is_discharging.get() {
-			"Discharging".to_string()
-		} else {
-			"Normal · AC".to_string()
-		}
-	});
+    let state_text = cx.memo(move || {
+        if is_charging.get() {
+            "Charging".to_string()
+        } else if is_discharging.get() {
+            "Discharging".to_string()
+        } else {
+            "Normal · AC".to_string()
+        }
+    });
 
-	let time_remaining = cx.memo(move || {
-		display.with(|d| {
-			d.as_ref().and_then(|d| {
-				if is_discharging.get() {
-					d.time_to_empty
-				} else {
-					d.time_to_full
-				}
-			})
-		})
-	});
+    let time_remaining = cx.memo(move || {
+        display.with(|d| {
+            d.as_ref().and_then(|d| {
+                if is_discharging.get() {
+                    d.time_to_empty
+                } else {
+                    d.time_to_full
+                }
+            })
+        })
+    });
 
-	let energy_rate = cx.memo(move || {
-		display.with(|d| d.as_ref().map_or(0.0, |d| d.energy_rate))
-	});
+    let energy_rate = cx.memo(move || display.with(|d| d.as_ref().map_or(0.0, |d| d.energy_rate)));
 
-	let profiles_for_memo = profiles.clone();
-	let profile = cx.memo(move || {
-		profiles_for_memo.active().with(|p| {
-			p.as_ref().map_or("Balanced".to_string(), |p| match p {
-				PowerProfile::PowerSaver => "Saver".to_string(),
-				PowerProfile::Balanced => "Balanced".to_string(),
-				PowerProfile::Performance => "Turbo".to_string(),
-				_ => "Balanced".to_string(),
-			})
-		})
-	});
+    let profiles_for_memo = profiles.clone();
+    let profile = cx.memo(move || {
+        profiles_for_memo.active().with(|p| {
+            p.as_ref().map_or("Balanced".to_string(), |p| match p {
+                PowerProfile::PowerSaver => "Saver".to_string(),
+                PowerProfile::Balanced => "Balanced".to_string(),
+                PowerProfile::Performance => "Turbo".to_string(),
+                _ => "Balanced".to_string(),
+            })
+        })
+    });
 
-	let set_profile: Rc<dyn Fn(&str)> = Rc::new({
-		let p = profiles.clone();
-		move |label: &str| {
-			let p = p.clone();
-			let prof = match label {
-				"Saver" => PowerProfile::PowerSaver,
-				"Turbo" => PowerProfile::Performance,
-				_ => PowerProfile::Balanced,
-			};
-			p.set(prof);
-		}
-	});
+    let set_profile: Rc<dyn Fn(&str)> = Rc::new({
+        let p = profiles.clone();
+        move |label: &str| {
+            let p = p.clone();
+            let prof = match label {
+                "Saver" => PowerProfile::PowerSaver,
+                "Turbo" => PowerProfile::Performance,
+                _ => PowerProfile::Balanced,
+            };
+            p.set(prof);
+        }
+    });
 
-	let charge_limit_80 = cx.signal(false);
-	// Detect the sysfs charge-threshold file at startup so the UI only
-	// offers the conservation/full-charge toggle when the kernel exposes it.
-	let has_threshold = cx.signal({
-		std::fs::read_dir("/sys/class/power_supply")
-			.ok()
-			.and_then(|entries| {
-				entries
-					.filter_map(Result::ok)
-					.any(|entry| entry.path().join("charge_control_end_threshold").exists())
-					.then_some(())
-			})
-			.is_some()
-	});
+    let charge_limit_80 = cx.signal(false);
+    // Detect the sysfs charge-threshold file at startup so the UI only
+    // offers the conservation/full-charge toggle when the kernel exposes it.
+    let has_threshold = cx.signal({
+        std::fs::read_dir("/sys/class/power_supply")
+            .ok()
+            .and_then(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .any(|entry| entry.path().join("charge_control_end_threshold").exists())
+                    .then_some(())
+            })
+            .is_some()
+    });
 
-	let set_charge_limit: Rc<dyn Fn(bool)> = Rc::new(move |limit80: bool| {
-		charge_limit_80.set(limit80);
-		has_threshold.set(true);
-		let pct = if limit80 { "80" } else { "100" };
-		let cons = if limit80 { "1" } else { "0" };
-		run("sh", &["-c", &format!(
-			"for f in /sys/class/power_supply/BAT*/charge_control_end_threshold; do [ -e \"$f\" ] && echo {pct} > \"$f\" 2>/dev/null; done; for c in /sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode; do [ -e \"$c\" ] && echo {cons} > \"$c\" 2>/dev/null; done"
-		)]);
-	});
+    let set_charge_limit: Rc<dyn Fn(bool)> = Rc::new(move |limit80: bool| {
+        charge_limit_80.set(limit80);
+        has_threshold.set(true);
+        let pct = if limit80 { "80" } else { "100" };
+        let cons = if limit80 { "1" } else { "0" };
+        run(
+            "sh",
+            &[
+                "-c",
+                &format!(
+                    "for f in /sys/class/power_supply/BAT*/charge_control_end_threshold; do [ -e \"$f\" ] && echo {pct} > \"$f\" 2>/dev/null; done; for c in /sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode; do [ -e \"$c\" ] && echo {cons} > \"$c\" 2>/dev/null; done"
+                ),
+            ],
+        );
+    });
 
-	// -----------------------------------------------------------------------
-	// BATTERY CARD — hero gauge + bottom RATE / REMAINING / HEALTH strip
-	// -----------------------------------------------------------------------
+    // -----------------------------------------------------------------------
+    // BATTERY CARD — hero gauge + bottom RATE / REMAINING / HEALTH strip
+    // -----------------------------------------------------------------------
 
-	let shell_w = 226.0;
-	let shell_h = 58.0;
-	let fill_w = move || (shell_w - 20.0) * bat_pct.get() as f32 / 100.0;
-	let pct_color = move || {
-		let t = theme.get();
-		if bat_pct.get() >= 50 {
-			t.on_primary()
-		} else {
-			t.palette.text
-		}
-	};
+    let shell_w = 226.0;
+    let shell_h = 58.0;
+    let fill_w = move || (shell_w - 20.0) * bat_pct.get() as f32 / 100.0;
+    let pct_color = move || {
+        let t = theme.get();
+        if bat_pct.get() >= 50 {
+            t.on_primary()
+        } else {
+            t.palette.text
+        }
+    };
 
-	let battery_card = m3_card(theme)
-		.style(Style::new().width(290.0).height(TAB_CONTENT_H))
-		.gap(PANE_GAP as u32)
-		.justify(Justify::SpaceBetween)
-		.child(
-			Row::new()
-				.align(Align::Center)
-				.justify(Justify::SpaceBetween)
-				.style(Style::new().height(20.0))
-				.child(Text::new("BATTERY").style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())))
-				.child(
-					Column::new()
-						.align(Align::Center)
-						.justify(Justify::Center)
-						.padding(0, 10)
-						.style(Style::new()
-							.height(22.0)
-							.radius(RADIUS_PILL)
-							.background(theme.get().surface_container_highest())
-							.border(0.0, Color::rgba(0, 0, 0, 0)))
-						.child(Text::new(move || state_text.get()).style(Style::new()
-							.color(if is_charging.get() { theme.get().palette.accent } else { theme.get().palette.success })
-							.font(type_label_small()))),
-				),
-		)
-		.child_when(
-			move || has_battery.get(),
-			move |_cx| {
-				Column::new()
-					.align(Align::Center)
-					.justify(Justify::Center)
-					.style(Style::new().grow(1.0))
-					.child(
-						Stack::new()
-							.style(Style::new().width(shell_w).height(shell_h))
-							// Battery shell: rounded surface_container_highest vessel.
-							.child(
-								Column::new()
-									.style(Style::new()
-										.width(shell_w)
-										.height(shell_h)
-										.radius(16.0)
-										.background(theme.get().surface_container_highest())
-										.border(0.0, Color::rgba(0, 0, 0, 0))),
-							)
-							// Active charge fill inside the shell.
-							.child(
-								Column::new()
-									.style(move || {
-										Style::new()
-											.left(10.0)
-											.top(10.0)
-											.width(fill_w())
-											.height(shell_h - 20.0)
-											.radius(13.0)
-											.background(theme.get().primary())
-									}),
-							)
-							// Percentage text + charging bolt overlaid in the pill.
-							.child(
-								Column::new()
-									.style(Style::new().left(0.0).top(0.0).width(shell_w).height(shell_h))
-									.align(Align::Center)
-									.justify(Justify::Center)
-									.child(
-										Row::new()
-											.gap(6)
-											.align(Align::Center)
-											.child(
-												Text::new(move || format!("{}%", bat_pct.get()))
-													.style(move || {
-														Style::new()
-															.font(text_bold(23.0))
-															.color(pct_color())
-													}),
-											)
-											.child_when(
-												move || is_charging.get(),
-												move |_cx| {
-													Text::new("bolt")
-														.style(move || {
-															Style::new()
-																.width(20.0)
-																.height(20.0)
-																.font(icon_font(20.0, true))
-																.color(pct_color())
-														})
-												},
-											),
-									),
-							)
-							// Positive terminal cap on the right edge.
-							.child(
-								Column::new()
-									.style(Style::new()
-										.left(shell_w - 7.0)
-										.top((shell_h - 22.0) / 2.0)
-										.width(5.0)
-										.height(22.0)
-										.radius(3.0)
-										.background(theme.get().surface_container_highest())),
-							),
-					)
-			},
-		)
-		.child_when(
-			move || !has_battery.get(),
-			move |_cx| {
-				Column::new()
-					.align(Align::Center)
-					.justify(Justify::Center)
-					.style(Style::new().grow(1.0))
-					.child(Text::new("No battery").style(Style::new().color(theme.get().palette.text_muted).font(type_body_medium())))
-			},
-		)
-		.child(
-			Row::new()
-				.gap(SPACE_LG as u32)
-				.align(Align::Center)
-				.justify(Justify::SpaceBetween)
-				.style(move || {
-					let t = theme.get();
-					Style::new()
-						.background(t.surface_container_highest())
-						.border(0.0, Color::rgba(0, 0, 0, 0))
-						.radius(RADIUS_MD)
-				})
-				.padding(10, 14)
-				.child(
-					Column::new()
-						.gap(0)
-						.child(Text::new("RATE").style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())))
-						.child(Text::new(move || format!("{} W", energy_rate.get() as u32)).style(Style::new().color(theme.get().palette.text).font(type_title_small()))),
-				)
-				.child(
-					Column::new()
-						.gap(0)
-						.child(Text::new(if is_charging.get() { "TO FULL" } else { "REMAINING" }).style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())))
-						.child(Text::new(move || {
-							time_remaining.with(|t| {
-								match t.as_ref() {
-									Some(d) => fmt_duration(d.as_secs()),
-									None => {
-										if is_discharging.get() {
-											"--".to_string()
-										} else {
-											"Plugged".to_string()
-										}
-									}
-								}
-							})
-						}).style(Style::new().color(theme.get().palette.text).font(type_title_small()))),
-				)
-				.child(
-					Column::new()
-						.gap(0)
-						.child(Text::new("HEALTH").style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())))
-						.child(
-							Text::new(move || {
-								let (pct, label) = bat_health.get();
-								match label {
-									Some(l) => format!("{}% · {}", pct, l),
-									None => "Unknown".to_string(),
-								}
-							})
-							.style(move || {
-								let (pct, _) = bat_health.get();
-								let color = if pct >= 80 {
-									theme.get().palette.success
-								} else if pct >= 50 {
-									theme.get().palette.warning
-								} else {
-									theme.get().palette.danger
-								};
-								Style::new().color(color).font(type_title_small())
-							}),
-						),
-				),
-		);
+    let battery_card = m3_card(theme)
+        .style(Style::new().width(290.0).height(layout.content_height))
+        .gap(PANE_GAP as u32)
+        .justify(Justify::SpaceBetween)
+        .child(
+            Row::new()
+                .align(Align::Center)
+                .justify(Justify::SpaceBetween)
+                .style(Style::new().height(20.0))
+                .child(
+                    Text::new("Battery").style(
+                        Style::new()
+                            .color(theme.get().palette.text_muted)
+                            .font(type_label_small()),
+                    ),
+                )
+                .child(
+                    Column::new()
+                        .align(Align::Center)
+                        .justify(Justify::Center)
+                        .padding(0, 10)
+                        .style(
+                            Style::new()
+                                .height(22.0)
+                                .radius(RADIUS_PILL)
+                                .background(theme.get().surface_container_highest())
+                                .border(0.0, Color::rgba(0, 0, 0, 0)),
+                        )
+                        .child(
+                            Text::new(move || state_text.get()).style(
+                                Style::new()
+                                    .color(if is_charging.get() {
+                                        theme.get().palette.accent
+                                    } else {
+                                        theme.get().palette.success
+                                    })
+                                    .font(type_label_small()),
+                            ),
+                        ),
+                ),
+        )
+        .child_when(
+            move || has_battery.get(),
+            move |_cx| {
+                Column::new()
+                    .align(Align::Center)
+                    .justify(Justify::Center)
+                    .style(Style::new().grow(1.0))
+                    .child(
+                        Stack::new()
+                            .style(Style::new().width(shell_w).height(shell_h))
+                            // Battery shell: rounded surface_container_highest vessel.
+                            .child(
+                                Column::new().style(
+                                    Style::new()
+                                        .width(shell_w)
+                                        .height(shell_h)
+                                        .radius(16.0)
+                                        .background(theme.get().surface_container_highest())
+                                        .border(0.0, Color::rgba(0, 0, 0, 0)),
+                                ),
+                            )
+                            // Active charge fill inside the shell.
+                            .child(Column::new().style(move || {
+                                Style::new()
+                                    .left(10.0)
+                                    .top(10.0)
+                                    .width(fill_w())
+                                    .height(shell_h - 20.0)
+                                    .radius(13.0)
+                                    .background(theme.get().primary())
+                            }))
+                            // Percentage text + charging bolt overlaid in the pill.
+                            .child(
+                                Column::new()
+                                    .style(
+                                        Style::new()
+                                            .left(0.0)
+                                            .top(0.0)
+                                            .width(shell_w)
+                                            .height(shell_h),
+                                    )
+                                    .align(Align::Center)
+                                    .justify(Justify::Center)
+                                    .child(
+                                        Row::new()
+                                            .gap(6)
+                                            .align(Align::Center)
+                                            .child(
+                                                Text::new(move || format!("{}%", bat_pct.get()))
+                                                    .style(move || {
+                                                        Style::new()
+                                                            .font(text_bold(23.0))
+                                                            .color(pct_color())
+                                                    }),
+                                            )
+                                            .child_when(
+                                                move || is_charging.get(),
+                                                move |_cx| {
+                                                    Text::new("bolt").style(move || {
+                                                        Style::new()
+                                                            .width(20.0)
+                                                            .height(20.0)
+                                                            .font(icon_font(20.0, true))
+                                                            .color(pct_color())
+                                                    })
+                                                },
+                                            ),
+                                    ),
+                            )
+                            // Positive terminal cap on the right edge.
+                            .child(
+                                Column::new().style(
+                                    Style::new()
+                                        .left(shell_w - 7.0)
+                                        .top((shell_h - 22.0) / 2.0)
+                                        .width(5.0)
+                                        .height(22.0)
+                                        .radius(3.0)
+                                        .background(theme.get().surface_container_highest()),
+                                ),
+                            ),
+                    )
+            },
+        )
+        .child_when(
+            move || !has_battery.get(),
+            move |_cx| {
+                Column::new()
+                    .align(Align::Center)
+                    .justify(Justify::Center)
+                    .style(Style::new().grow(1.0))
+                    .child(
+                        Text::new("No battery").style(
+                            Style::new()
+                                .color(theme.get().palette.text_muted)
+                                .font(type_body_medium()),
+                        ),
+                    )
+            },
+        )
+        .child(
+            Row::new()
+                .gap(SPACE_LG as u32)
+                .align(Align::Center)
+                .justify(Justify::SpaceBetween)
+                .style(move || {
+                    let t = theme.get();
+                    Style::new()
+                        .background(t.surface_container_highest())
+                        .border(0.0, Color::rgba(0, 0, 0, 0))
+                        .radius(RADIUS_MD)
+                })
+                .padding(10, 14)
+                .child(
+                    Column::new()
+                        .gap(0)
+                        .child(
+                            Text::new("RATE").style(
+                                Style::new()
+                                    .color(theme.get().palette.text_muted)
+                                    .font(type_label_small()),
+                            ),
+                        )
+                        .child(
+                            Text::new(move || format!("{} W", energy_rate.get() as u32)).style(
+                                Style::new()
+                                    .color(theme.get().palette.text)
+                                    .font(type_title_small()),
+                            ),
+                        ),
+                )
+                .child(
+                    Column::new()
+                        .gap(0)
+                        .child(
+                            Text::new(if is_charging.get() {
+                                "TO FULL"
+                            } else {
+                                "REMAINING"
+                            })
+                            .style(
+                                Style::new()
+                                    .color(theme.get().palette.text_muted)
+                                    .font(type_label_small()),
+                            ),
+                        )
+                        .child(
+                            Text::new(move || {
+                                time_remaining.with(|t| match t.as_ref() {
+                                    Some(d) => fmt_duration(d.as_secs()),
+                                    None => {
+                                        if is_discharging.get() {
+                                            "--".to_string()
+                                        } else {
+                                            "Plugged".to_string()
+                                        }
+                                    }
+                                })
+                            })
+                            .style(
+                                Style::new()
+                                    .color(theme.get().palette.text)
+                                    .font(type_title_small()),
+                            ),
+                        ),
+                )
+                .child(
+                    Column::new()
+                        .gap(0)
+                        .child(
+                            Text::new("HEALTH").style(
+                                Style::new()
+                                    .color(theme.get().palette.text_muted)
+                                    .font(type_label_small()),
+                            ),
+                        )
+                        .child(
+                            Text::new(move || {
+                                let (pct, label) = bat_health.get();
+                                match label {
+                                    Some(l) => format!("{}% · {}", pct, l),
+                                    None => "Unknown".to_string(),
+                                }
+                            })
+                            .style(move || {
+                                let (pct, _) = bat_health.get();
+                                let color = if pct >= 80 {
+                                    theme.get().palette.success
+                                } else if pct >= 50 {
+                                    theme.get().palette.warning
+                                } else {
+                                    theme.get().palette.danger
+                                };
+                                Style::new().color(color).font(type_title_small())
+                            }),
+                        ),
+                ),
+        );
 
-	// -----------------------------------------------------------------------
-	// PERFORMANCE PROFILE CARD — tall profile tiles + charge limit
-	// -----------------------------------------------------------------------
+    // -----------------------------------------------------------------------
+    // PERFORMANCE PROFILE CARD — tall profile tiles + charge limit
+    // -----------------------------------------------------------------------
 
-	let profile_card = m3_card(theme)
-		.style(Style::new().width(356.0).height(TAB_CONTENT_H))
-		.gap(PANE_GAP as u32)
-		.justify(Justify::SpaceBetween)
-		.child(
-			Text::new("PERFORMANCE PROFILE").style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())),
-		)
-		.child(
-			Row::new()
-				.gap(8)
-				.align(Align::Center)
-				.style(Style::new().height(120.0))
-				.children_keyed(
-					move || vec!["Saver", "Balanced", "Turbo"],
-					|s| s.to_string(),
-					move |_cx, label| {
-						let label = label.get();
-						let set_profile = set_profile.clone();
-						let glyph = match label {
-							"Saver" => "energy_savings_leaf",
-							"Turbo" => "bolt",
-							_ => "speed",
-						};
-						Button::new(
-							Column::new()
-								.align(Align::Center)
-								.justify(Justify::Center)
-								.gap(8)
-								.child(
-									Text::new(glyph).style(move || {
-										let t = theme.get();
-										Style::new()
-											.width(28.0)
-											.height(28.0)
-											.font(icon_font(28.0, profile.get() == label))
-											.color(if profile.get() == label { t.on_secondary_container() } else { t.palette.text_muted })
-									}),
-								)
-								.child(
-									Text::new(label).style(move || {
-										let t = theme.get();
-										Style::new()
-											.color(if profile.get() == label { t.on_secondary_container() } else { t.palette.text_muted })
-											.font(text_bold(13.0))
-									}),
-								),
-						)
-						.style(move || {
-							let active = profile.get() == label;
-							let t = theme.get();
-							Style::new()
-								.grow(1.0)
-								.height(120.0)
-								.radius(RADIUS_MD)
-								.border(0.0, Color::rgba(0, 0, 0, 0))
-								.background(if active { t.secondary_container() } else { t.surface_container_highest() })
-						})
-						.cursor(CursorShape::Pointer)
-						.on_click(move |_| set_profile(label))
-					},
-				)
-		)
-		.child(profile_bottom(theme, charge_limit_80, has_threshold, set_charge_limit));
+    let profile_card = m3_card(theme)
+        .style(Style::new().width(356.0).height(layout.content_height))
+        .gap(PANE_GAP as u32)
+        .justify(Justify::SpaceBetween)
+        .child(
+            Text::new("PERFORMANCE PROFILE").style(
+                Style::new()
+                    .color(theme.get().palette.text_muted)
+                    .font(type_label_small()),
+            ),
+        )
+        .child(
+            Row::new()
+                .gap(8)
+                .align(Align::Center)
+                .style(Style::new().height(120.0))
+                .children_keyed(
+                    move || vec!["Saver", "Balanced", "Turbo"],
+                    |s| s.to_string(),
+                    move |_cx, label| {
+                        let label = label.get();
+                        let set_profile = set_profile.clone();
+                        let glyph = match label {
+                            "Saver" => "energy_savings_leaf",
+                            "Turbo" => "bolt",
+                            _ => "speed",
+                        };
+                        Button::new(
+                            Column::new()
+                                .align(Align::Center)
+                                .justify(Justify::Center)
+                                .gap(8)
+                                .child(Text::new(glyph).style(move || {
+                                    let t = theme.get();
+                                    Style::new()
+                                        .width(28.0)
+                                        .height(28.0)
+                                        .font(icon_font(28.0, profile.get() == label))
+                                        .color(if profile.get() == label {
+                                            t.on_secondary_container()
+                                        } else {
+                                            t.palette.text_muted
+                                        })
+                                }))
+                                .child(Text::new(label).style(move || {
+                                    let t = theme.get();
+                                    Style::new()
+                                        .color(if profile.get() == label {
+                                            t.on_secondary_container()
+                                        } else {
+                                            t.palette.text_muted
+                                        })
+                                        .font(text_bold(13.0))
+                                })),
+                        )
+                        .style(move || {
+                            let active = profile.get() == label;
+                            let t = theme.get();
+                            Style::new()
+                                .grow(1.0)
+                                .height(120.0)
+                                .radius(RADIUS_MD)
+                                .border(0.0, Color::rgba(0, 0, 0, 0))
+                                .background(if active {
+                                    t.secondary_container()
+                                } else {
+                                    t.surface_container_highest()
+                                })
+                        })
+                        .cursor(CursorShape::Pointer)
+                        .on_click(move |_| set_profile(label))
+                    },
+                ),
+        )
+        .child(profile_bottom(
+            theme,
+            charge_limit_80,
+            has_threshold,
+            set_charge_limit,
+        ));
 
-	let power_actions = [
-		("Suspend", "bedtime", "systemctl", vec!["suspend"], theme.get().palette.text),
-		("Reboot", "restart_alt", "systemctl", vec!["reboot"], theme.get().palette.warning),
-		("Shutdown", "power_settings_new", "systemctl", vec!["poweroff"], theme.get().palette.danger),
-		("Quit Niri", "logout", "niri", vec!["msg", "action", "quit"], theme.get().palette.text),
-	];
+    let power_actions = [
+        (
+            "Suspend",
+            "bedtime",
+            "systemctl",
+            vec!["suspend"],
+            theme.get().palette.text,
+        ),
+        (
+            "Reboot",
+            "restart_alt",
+            "systemctl",
+            vec!["reboot"],
+            theme.get().palette.warning,
+        ),
+        (
+            "Shutdown",
+            "power_settings_new",
+            "systemctl",
+            vec!["poweroff"],
+            theme.get().palette.danger,
+        ),
+        (
+            "Quit Niri",
+            "logout",
+            "niri",
+            vec!["msg", "action", "quit"],
+            theme.get().palette.text,
+        ),
+    ];
 
-	let actions_card = m3_card(theme)
-		.style(Style::new().grow(1.0).height(TAB_CONTENT_H))
-		.gap(PANE_GAP as u32)
-		.justify(Justify::SpaceBetween)
-		.child(Text::new("SESSION").style(Style::new().color(theme.get().palette.text_muted).font(type_label_small())))
-		.child(
-			Grid::new()
-				.columns(2)
-				.gap(8)
-				.style(Style::new().grow(1.0))
-				.children_keyed(
-					move || power_actions.to_vec(),
-					|a| a.0.to_string(),
-					move |_cx, action| {
-						let (label, glyph, cmd, args, color) = action.get();
-						let cmd = cmd.to_string();
-						let args: Vec<&str> = args.iter().map(|s| *s).collect();
-						Button::new(
-							Column::new()
-								.align(Align::Center)
-								.justify(Justify::Center)
-								.gap(8)
-								.child(Text::new(glyph).style(Style::new().font(icon(16.0)).color(color)))
-								.child(Text::new(label).style(Style::new().color(theme.get().palette.text).font(type_title_small()))),
-						)
-						.style(Style::new().height(92.0).radius(RADIUS_MD).background(theme.get().palette.surface_alt).border(1.0, theme.get().palette.border).color(theme.get().palette.text))
-						.cursor(CursorShape::Pointer)
-						.on_click(move |_| run(&cmd, &args))
-					},
-				)
-		);
+    let actions_w = (layout.content_width - 2.0 * PANE_GAP as f32) / 3.0;
+    let stack_actions = layout.is_compact() || actions_w < 240.0;
 
-	Column::new()
-		.gap(PANE_GAP as u32)
-		.style(
-			Style::new()
-				.width(EXPANDED_W)
-				.height(EXPANDED_H)
-				.padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
-				.padding_bottom(TAB_MARGIN_BOTTOM as u32)
-				.color(theme.get().palette.text),
-		)
-		.child(
-			Row::new()
-				.gap(PANE_GAP as u32)
-				.align(Align::Stretch)
-				.style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H))
-				.child(battery_card)
-				.child(profile_card)
-				.child(actions_card),
-		)
+    let actions_card = m3_card(theme)
+        .style(Style::new().grow(1.0).height(layout.content_height))
+        .gap(PANE_GAP as u32)
+        .justify(Justify::SpaceBetween)
+        .child(
+            Text::new("SESSION").style(
+                Style::new()
+                    .color(theme.get().palette.text_muted)
+                    .font(type_label_small()),
+            ),
+        )
+        .child(if stack_actions {
+            Column::new()
+                .gap(PANE_GAP as u32)
+                .align(Align::Stretch)
+                .children_keyed(
+                    move || power_actions.to_vec(),
+                    |a| a.0.to_string(),
+                    move |_cx, action| {
+                        let (label, glyph, cmd, args, color) = action.get();
+                        let cmd = cmd.to_string();
+                        let args: Vec<&str> = args.iter().map(|s| *s).collect();
+                        Button::new(
+                            Row::new()
+                                .gap(12)
+                                .align(Align::Center)
+                                .child(
+                                    Text::new(glyph)
+                                        .style(Style::new().font(icon(18.0)).color(color)),
+                                )
+                                .child(
+                                    Text::new(label).style(
+                                        Style::new()
+                                            .color(theme.get().palette.text)
+                                            .font(type_title_small()),
+                                    ),
+                                )
+                                .child(Spacer::new().style(Style::new().grow(1.0))),
+                        )
+                        .style(
+                            Style::new()
+                                .height(56.0)
+                                .radius(RADIUS_MD)
+                                .background(theme.get().surface_container_high())
+                                .color(theme.get().palette.text),
+                        )
+                        .cursor(CursorShape::Pointer)
+                        .on_click(move |_| run(&cmd, &args))
+                    },
+                )
+        } else {
+            Column::new().child(
+                Grid::new()
+                    .columns(2)
+                    .gap(8)
+                    .style(Style::new().grow(1.0))
+                    .children_keyed(
+                        move || power_actions.to_vec(),
+                        |a| a.0.to_string(),
+                        move |_cx, action| {
+                            let (label, glyph, cmd, args, color) = action.get();
+                            let cmd = cmd.to_string();
+                            let args: Vec<&str> = args.iter().map(|s| *s).collect();
+                            Button::new(
+                                Column::new()
+                                    .align(Align::Center)
+                                    .justify(Justify::Center)
+                                    .gap(8)
+                                    .child(
+                                        Text::new(glyph)
+                                            .style(Style::new().font(icon(16.0)).color(color)),
+                                    )
+                                    .child(
+                                        Text::new(label).style(
+                                            Style::new()
+                                                .color(theme.get().palette.text)
+                                                .font(type_title_small()),
+                                        ),
+                                    ),
+                            )
+                            .style(
+                                Style::new()
+                                    .height(92.0)
+                                    .radius(RADIUS_MD)
+                                    .background(theme.get().surface_container_high())
+                                    .color(theme.get().palette.text),
+                            )
+                            .cursor(CursorShape::Pointer)
+                            .on_click(move |_| run(&cmd, &args))
+                        },
+                    ),
+            )
+        });
+
+    Column::new()
+        .gap(PANE_GAP as u32)
+        .style(
+            Style::new()
+                .width(layout.content_width)
+                .height(layout.content_height)
+                .padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
+                .padding_bottom(TAB_MARGIN_BOTTOM as u32)
+                .color(theme.get().palette.text),
+        )
+        .child(
+            Row::new()
+                .gap(PANE_GAP as u32)
+                .align(Align::Stretch)
+                .style(
+                    Style::new()
+                        .width(layout.content_width)
+                        .height(layout.content_height),
+                )
+                .child(battery_card)
+                .child(profile_card)
+                .child(actions_card),
+        )
 }

@@ -17,76 +17,82 @@
 //! outer silhouette (ear curves, walls, bottom corners) but skips the top
 //! edge, so the notch fuses into the bezel.
 
-use crabshell::prelude::*;
 use crate::theme::{FLARE, Theme};
+use crabshell::prelude::*;
 use crabshell_ui::Gradient;
 
 /// The open outer silhouette: ear curves, body walls, bottom corners, bottom
 /// edge and the other ear. Built once per paint and used for both the fill
 /// and the stroke. It never calls `close()`.
 fn outer_path(w: f32, h: f32, r: f32) -> Path {
-	let x0 = FLARE;
-	let x1 = w + FLARE;
-	Path::new()
-		// Left ear: outer top-left (0, 0) -> body wall (x0, FLARE).
-		.move_to(Point::new(0.0, 0.0))
-		.cubic_to(
-			Point::new(FLARE * 0.65, 0.0),
-			Point::new(x0, FLARE * 0.35),
-			Point::new(x0, FLARE),
-		)
-		// Down the left wall to the bottom-left corner's left point.
-		.line_to(Point::new(x0, h - r))
-		// Bottom-left corner: left point (180°) -> bottom point (90°),
-		// counter-clockwise. The arc starts exactly at (x0, h - r).
-		.arc(Point::new(x0 + r, h - r), r, 180.0, -90.0)
-		// Bottom edge, rightwards, to the bottom-right corner's bottom point.
-		.line_to(Point::new(x1 - r, h))
-		// Bottom-right corner: bottom point (90°) -> right point (0°),
-		// counter-clockwise. The arc starts exactly at (x1 - r, h).
-		.arc(Point::new(x1 - r, h - r), r, 90.0, -90.0)
-		// Up the right wall to the ear's bottom-right.
-		.line_to(Point::new(x1, FLARE))
-		// Right ear: body wall (x1, FLARE) -> outer top-right.
-		.cubic_to(
-			Point::new(x1, FLARE * 0.35),
-			Point::new(w + 2.0 * FLARE - FLARE * 0.65, 0.0),
-			Point::new(w + 2.0 * FLARE, 0.0),
-		)
+    let x0 = FLARE;
+    let x1 = w + FLARE;
+    Path::new()
+        // Left ear: outer top-left (0, 0) -> body wall (x0, FLARE).
+        .move_to(Point::new(0.0, 0.0))
+        .cubic_to(
+            Point::new(FLARE * 0.65, 0.0),
+            Point::new(x0, FLARE * 0.35),
+            Point::new(x0, FLARE),
+        )
+        // Down the left wall to the bottom-left corner's left point.
+        .line_to(Point::new(x0, h - r))
+        // Bottom-left corner: left point (180°) -> bottom point (90°),
+        // counter-clockwise. The arc starts exactly at (x0, h - r).
+        .arc(Point::new(x0 + r, h - r), r, 180.0, -90.0)
+        // Bottom edge, rightwards, to the bottom-right corner's bottom point.
+        .line_to(Point::new(x1 - r, h))
+        // Bottom-right corner: bottom point (90°) -> right point (0°),
+        // counter-clockwise. The arc starts exactly at (x1 - r, h).
+        .arc(Point::new(x1 - r, h - r), r, 90.0, -90.0)
+        // Up the right wall to the ear's bottom-right.
+        .line_to(Point::new(x1, FLARE))
+        // Right ear: body wall (x1, FLARE) -> outer top-right.
+        .cubic_to(
+            Point::new(x1, FLARE * 0.35),
+            Point::new(w + 2.0 * FLARE - FLARE * 0.65, 0.0),
+            Point::new(w + 2.0 * FLARE, 0.0),
+        )
 }
 
 fn outer_path_inset(w: f32, h: f32, r: f32, d: f32) -> Path {
-	let x0 = FLARE + d;
-	let x1 = w + FLARE - d;
-	let inset_r = (r - d).max(0.5);
-	Path::new()
-		.move_to(Point::new(d, d))
-		.cubic_to(
-			Point::new(d + FLARE * 0.65, d),
-			Point::new(x0, d + FLARE * 0.35),
-			Point::new(x0, FLARE + d),
-		)
-		.line_to(Point::new(x0, h - inset_r - d))
-		.arc(Point::new(x0 + inset_r, h - inset_r - d), inset_r, 180.0, -90.0)
-		.line_to(Point::new(x1 - inset_r, h - d))
-		.arc(Point::new(x1 - inset_r, h - inset_r - d), inset_r, 90.0, -90.0)
-		.line_to(Point::new(x1, FLARE + d))
-		.cubic_to(
-			Point::new(x1, d + FLARE * 0.35),
-			Point::new(w + 2.0 * FLARE - d - FLARE * 0.65, d),
-			Point::new(w + 2.0 * FLARE - d, d),
-		)
+    let x0 = FLARE + d;
+    let x1 = w + FLARE - d;
+    let inset_r = (r - d).max(0.5);
+    Path::new()
+        .move_to(Point::new(d, d))
+        .cubic_to(
+            Point::new(d + FLARE * 0.65, d),
+            Point::new(x0, d + FLARE * 0.35),
+            Point::new(x0, FLARE + d),
+        )
+        .line_to(Point::new(x0, h - inset_r - d))
+        .arc(
+            Point::new(x0 + inset_r, h - inset_r - d),
+            inset_r,
+            180.0,
+            -90.0,
+        )
+        .line_to(Point::new(x1 - inset_r, h - d))
+        .arc(
+            Point::new(x1 - inset_r, h - inset_r - d),
+            inset_r,
+            90.0,
+            -90.0,
+        )
+        .line_to(Point::new(x1, FLARE + d))
+        .cubic_to(
+            Point::new(x1, d + FLARE * 0.35),
+            Point::new(w + 2.0 * FLARE - d - FLARE * 0.65, d),
+            Point::new(w + 2.0 * FLARE - d, d),
+        )
 }
 
+/// Native translucent fill. Backdrop blur is not a separate layer/shader pass:
+/// the whole surface is one transparent Wayland buffer and translucency is
+/// expressed purely through per-pixel alpha (theme::notch_fill).
 fn glass_fill(theme: &Theme) -> Color {
-	let blur = theme.blur.max(0.0);
-	if blur <= 0.0 {
-		return theme.palette.bg;
-	}
-	let strength = (blur / 20.0).clamp(0.0, 1.0);
-	let alpha = (0.85 - 0.20 * strength).clamp(0.65, 0.85);
-	let base = theme.notch_fill();
-	Color::rgba(base.r, base.g, base.b, (alpha * 255.0).round() as u8)
+    theme.notch_fill()
 }
 
 /// Builds the notch `Canvas`. Canvas width = `w + 2 * FLARE` so the ears sit
@@ -94,39 +100,40 @@ fn glass_fill(theme: &Theme) -> Color {
 /// monitor. Nothing paints outside the notch so `mask_content(true)` tightly
 /// hugs the drawn shape.
 pub fn notch_shape(
-	w: ReadSignal<f32>,
-	h: ReadSignal<f32>,
-	r: ReadSignal<f32>,
-	theme: Memo<Theme>,
+    w: ReadSignal<f32>,
+    h: ReadSignal<f32>,
+    r: ReadSignal<f32>,
+    theme: Memo<Theme>,
 ) -> Canvas {
-	Canvas::new(move |pen| {
-		let w = w.get();
-		let h = h.get();
-		let r = r.get();
-		let theme = theme.get();
+    Canvas::new(move |pen| {
+        let w = w.get();
+        let h = h.get();
+        let r = r.get();
+        let theme = theme.get();
 
-		// One open path for both fill and stroke. The fill implicitly closes
-		// along the top edge; the stroke does not, so the top edge and the
-		// ear attachment edges are never drawn as chords.
-		let outer = outer_path(w, h, r);
-		pen.fill(&outer, glass_fill(&theme));
-		let sheen = Gradient::linear(180.0, Color::rgba(255, 255, 255, 20), Color::rgba(255, 255, 255, 0))
-			.stop(0.35, Color::rgba(255, 255, 255, 0));
-		pen.fill(&outer, sheen);
+        // One open path for both fill and stroke. The fill implicitly closes
+        // along the top edge; the stroke does not, so the top edge and the
+        // ear attachment edges are never drawn as chords.
+        let outer = outer_path(w, h, r);
+        pen.fill(&outer, glass_fill(&theme));
+        let sheen = Gradient::linear(
+            180.0,
+            Color::rgba(255, 255, 255, 20),
+            Color::rgba(255, 255, 255, 0),
+        )
+        .stop(0.35, Color::rgba(255, 255, 255, 0));
+        pen.fill(&outer, sheen);
 
-		// Stroke the open outer edge only (top edge unstroked -> fuses into bezel).
-		let stroke = Stroke::new(1.0, theme.palette.border);
-		pen.stroke(&outer, &stroke);
-		let inner = outer_path_inset(w, h, r, 1.0);
-		pen.stroke(&inner, &Stroke::new(1.0, theme.specular_rim()));
-	})
-	.style(move || {
-		let w = w.get();
-		let h = h.get();
-		let _ = theme.get();
-		Style::new()
-			.width(w + 2.0 * FLARE)
-			.height(h)
-			.clip(true)
-	})
+        // Stroke the open outer edge only (top edge unstroked -> fuses into bezel).
+        let stroke = Stroke::new(1.0, theme.palette.border);
+        pen.stroke(&outer, &stroke);
+        let inner = outer_path_inset(w, h, r, 1.0);
+        pen.stroke(&inner, &Stroke::new(1.0, theme.specular_rim()));
+    })
+    .style(move || {
+        let w = w.get();
+        let h = h.get();
+        let _ = theme.get();
+        Style::new().width(w + 2.0 * FLARE).height(h).clip(true)
+    })
 }

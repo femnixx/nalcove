@@ -5,10 +5,10 @@
 
 use std::rc::Rc;
 
-use crabshell::prelude::*;
-use crabshell_ui::TextAlign;
 use crate::icons::Icon;
 use crate::theme::*;
+use crabshell::prelude::*;
+use crabshell_ui::TextAlign;
 
 // ---------------------------------------------------------------------------
 // Icons
@@ -20,53 +20,51 @@ use crate::theme::*;
 /// selection/theme state. Filled is used for active tabs, active toggles and
 /// primary media play; outlined for every inactive/default state.
 pub fn m3_icon(icon: Icon, size: f32, filled: bool, color: Color) -> Text {
-	Text::new(icon.as_str())
-		.selectable(false)
-		.style(move || {
-			// Fixed square bounding box so the glyph sits in a predictable
-			// `size × size` slot; the parent row/column aligns it on the
-			// midline and the font centers the glyph optically within it.
-			Style::new()
-				.width(size)
-				.height(size)
-				.font(crate::icons::icon_font(size, filled))
-				.color(color)
-		})
+    Text::new(icon.as_str()).selectable(false).style(move || {
+        // Fixed square bounding box so the glyph sits in a predictable
+        // `size × size` slot; the parent row/column aligns it on the
+        // midline and the font centers the glyph optically within it.
+        Style::new()
+            .width(size)
+            .height(size)
+            .font(crate::icons::icon_font(size, filled))
+            .color(color)
+    })
 }
 
 /// Reactive form: `icon`, `filled` and `color` are re-read when their signals
 /// change, so active-state fills and palette-following colors stay live.
 pub fn m3_icon_fn(
-	icon: impl Fn() -> Icon + 'static + Clone,
-	filled: impl Fn() -> bool + 'static + Clone,
-	color: impl Fn() -> Color + 'static + Clone,
-	size: f32,
+    icon: impl Fn() -> Icon + 'static + Clone,
+    filled: impl Fn() -> bool + 'static + Clone,
+    color: impl Fn() -> Color + 'static + Clone,
+    size: f32,
 ) -> Text {
-	let text_icon = icon.clone();
-	Text::new(move || text_icon().as_str().to_string())
-		.selectable(false)
-		.style(move || {
-			Style::new()
-				.width(size)
-				.height(size)
-				.font(crate::icons::icon_font(size, filled()))
-				.color(color())
-		})
+    let text_icon = icon.clone();
+    Text::new(move || text_icon().as_str().to_string())
+        .selectable(false)
+        .style(move || {
+            Style::new()
+                .width(size)
+                .height(size)
+                .font(crate::icons::icon_font(size, filled()))
+                .color(color())
+        })
 }
 
 /// Snapshot convenience wrapper over [`m3_icon`] (typed [`Icon`]).
 pub fn icon_text(icon: Icon, size: f32, filled: bool, color: Color) -> Text {
-	m3_icon(icon, size, filled, color)
+    m3_icon(icon, size, filled, color)
 }
 
 /// Reactive convenience wrapper over [`m3_icon_fn`] (typed [`Icon`]).
 pub fn icon_text_fn(
-	icon: impl Fn() -> Icon + 'static + Clone,
-	filled: impl Fn() -> bool + 'static + Clone,
-	color: impl Fn() -> Color + 'static + Clone,
-	size: f32,
+    icon: impl Fn() -> Icon + 'static + Clone,
+    filled: impl Fn() -> bool + 'static + Clone,
+    color: impl Fn() -> Color + 'static + Clone,
+    size: f32,
 ) -> Text {
-	m3_icon_fn(icon, filled, color, size)
+    m3_icon_fn(icon, filled, color, size)
 }
 
 // ---------------------------------------------------------------------------
@@ -78,127 +76,237 @@ pub fn icon_text_fn(
 /// `TAB_CONTENT_H` with `.clip(true)` so no child element can ever spill
 /// past the notch border.
 pub fn m3_tab_shell(content: impl Widget + 'static) -> Column {
-	Column::new()
-		.style(
-			Style::new()
-				.width(EXPANDED_W)
-				.height(EXPANDED_H)
-				.padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
-				.padding_bottom(TAB_MARGIN_BOTTOM as u32),
-		)
-		.child(
-			Column::new()
-				.style(
-					Style::new()
-						.width(TAB_CONTENT_W)
-						.height(TAB_CONTENT_H)
-						.clip(true),
-				)
-				.child(content),
-		)
+    Column::new()
+        .style(
+            Style::new()
+                .width(EXPANDED_W)
+                .height(EXPANDED_H)
+                .padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
+                .padding_bottom(TAB_MARGIN_BOTTOM as u32),
+        )
+        .child(
+            Column::new()
+                .style(
+                    Style::new()
+                        .width(TAB_CONTENT_W)
+                        .height(TAB_CONTENT_H)
+                        .clip(true),
+                )
+                .child(content),
+        )
 }
 
 /// Two-column split inside the tab content bounds. The left column takes
 /// `left_w`; the right column fills the remaining width. Both columns are
 /// constrained to `TAB_CONTENT_H`.
-pub fn m3_split_two(
-	left_w: f32,
-	left: impl Widget + 'static,
-	right: impl Widget + 'static,
-) -> Row {
-	let gap = PANE_GAP;
-	let right_w = (TAB_CONTENT_W - left_w - gap).max(0.0);
-	Row::new()
-		.gap(gap as u32)
-		.style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H))
-		.child(
-			Column::new()
-				.style(Style::new().width(left_w).height(TAB_CONTENT_H))
-				.child(left),
-		)
-		.child(
-			Column::new()
-				.style(Style::new().width(right_w).height(TAB_CONTENT_H))
-				.child(right),
-		)
+pub fn m3_split_two(left_w: f32, left: impl Widget + 'static, right: impl Widget + 'static) -> Row {
+    let gap = PANE_GAP;
+    let right_w = (TAB_CONTENT_W - left_w - gap).max(0.0);
+    Row::new()
+        .gap(gap as u32)
+        .style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H))
+        .child(
+            Column::new()
+                .style(Style::new().width(left_w).height(TAB_CONTENT_H))
+                .child(left),
+        )
+        .child(
+            Column::new()
+                .style(Style::new().width(right_w).height(TAB_CONTENT_H))
+                .child(right),
+        )
 }
 
 /// Three-column split inside the tab content bounds. Columns 1 and 2 take
 /// `w1` and `w2`; column 3 fills the remaining width. All columns are
 /// constrained to `TAB_CONTENT_H`.
 pub fn m3_split_three(
-	w1: f32,
-	w2: f32,
-	c1: impl Widget + 'static,
-	c2: impl Widget + 'static,
-	c3: impl Widget + 'static,
+    w1: f32,
+    w2: f32,
+    c1: impl Widget + 'static,
+    c2: impl Widget + 'static,
+    c3: impl Widget + 'static,
 ) -> Row {
-	let gap = PANE_GAP * 2.0;
-	let w3 = (TAB_CONTENT_W - w1 - w2 - gap).max(0.0);
-	Row::new()
-		.gap(gap as u32)
-		.style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H))
-		.child(
-			Column::new()
-				.style(Style::new().width(w1).height(TAB_CONTENT_H))
-				.child(c1),
-		)
-		.child(
-			Column::new()
-				.style(Style::new().width(w2).height(TAB_CONTENT_H))
-				.child(c2),
-		)
-		.child(
-			Column::new()
-				.style(Style::new().width(w3).height(TAB_CONTENT_H))
-				.child(c3),
-		)
+    let gap = PANE_GAP * 2.0;
+    let w3 = (TAB_CONTENT_W - w1 - w2 - gap).max(0.0);
+    Row::new()
+        .gap(gap as u32)
+        .style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H))
+        .child(
+            Column::new()
+                .style(Style::new().width(w1).height(TAB_CONTENT_H))
+                .child(c1),
+        )
+        .child(
+            Column::new()
+                .style(Style::new().width(w2).height(TAB_CONTENT_H))
+                .child(c2),
+        )
+        .child(
+            Column::new()
+                .style(Style::new().width(w3).height(TAB_CONTENT_H))
+                .child(c3),
+        )
 }
 
 // ---------------------------------------------------------------------------
 // Cards
 // ---------------------------------------------------------------------------
 
-/// Pre-styled M3 card: `surface_container_high` tonal fill, no border (M3
-/// tonal separation), `RADIUS_LG`, `CARD_PADDING`, `.clip(true)`.
+// ---------------------------------------------------------------------------
+// Typography
+// ---------------------------------------------------------------------------
+// Parameterized tonal surfaces
+// ---------------------------------------------------------------------------
+
+/// M3 tonal elevation level used by `surface_card`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TonalElevation {
+    Lowest,
+    Low,
+    Default,
+    High,
+}
+
+impl TonalElevation {
+    fn color(self, t: &Theme) -> Color {
+        match self {
+            TonalElevation::Lowest => t.surface_container_lowest(),
+            TonalElevation::Low => t.surface_container_low(),
+            TonalElevation::Default => t.surface_container(),
+            TonalElevation::High => t.surface_container_high(),
+        }
+    }
+}
+
+/// Borderless M3 surface card with explicit tonal elevation, padding, radius
+/// and optional size constraints. `width`/`height` of `None` allow the
+/// layout to size the card; the card is clipped so nested content cannot
+/// spill past its rounded edge.
+pub fn surface_card(
+    theme: Memo<Theme>,
+    level: TonalElevation,
+    padding: u32,
+    radius: f32,
+    width: Option<f32>,
+    height: Option<f32>,
+) -> Column {
+    let width = width.unwrap_or(TAB_CONTENT_W);
+    let height = height.unwrap_or(TAB_CONTENT_H);
+    Column::new().padding(padding, padding).style(move || {
+        let t = theme.get();
+        Style::new()
+            .width(width)
+            .height(height)
+            .background(level.color(&t))
+            .border(0.0, Color::rgba(0, 0, 0, 0))
+            .radius(radius)
+            .clip(true)
+    })
+}
+
+/// Default M3 card: `surface_container_high`, 16dp radius, 16dp padding,
+/// full content bounds. Borderless by design; elevation is tonal.
 pub fn m3_card(theme: Memo<Theme>) -> Column {
-	Column::new()
-		.padding(CARD_PADDING as u32, CARD_PADDING as u32)
-	.style(move || {
-		let t = theme.get();
-		Style::new()
-			.background(t.surface_container_high())
-			.border(0.0, Color::rgba(0, 0, 0, 0))
-			.radius(RADIUS_LG)
-			.clip(true)
-	})
+    surface_card(
+        theme,
+        TonalElevation::High,
+        CARD_PADDING as u32,
+        RADIUS_LG,
+        Some(TAB_CONTENT_W),
+        Some(TAB_CONTENT_H),
+    )
 }
 
-/// Compact variant using `CARD_PADDING_COMPACT`.
+/// Compact default card: `surface_container_high`, 16dp radius, 12dp padding.
 pub fn m3_card_compact(theme: Memo<Theme>) -> Column {
-	Column::new()
-		.padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
-	.style(move || {
-		let t = theme.get();
-		Style::new()
-			.background(t.surface_container_high())
-			.border(0.0, Color::rgba(0, 0, 0, 0))
-			.radius(RADIUS_LG)
-			.clip(true)
-	})
+    surface_card(
+        theme,
+        TonalElevation::High,
+        CARD_PADDING_COMPACT as u32,
+        RADIUS_LG,
+        Some(TAB_CONTENT_W),
+        Some(TAB_CONTENT_H),
+    )
 }
 
-/// Recessed inner container: `surface_container_highest` tonal fill, no border,
-/// `RADIUS_MD` (sliders/inputs/nested controls).
-pub fn m3_well(theme: Memo<Theme>) -> Column {
-	Column::new()
-		.style(move || {
-			let t = theme.get();
-			Style::new()
-				.background(t.surface_container_highest())
-				.border(0.0, Color::rgba(0, 0, 0, 0))
-				.radius(RADIUS_MD)
-		})
+/// M3 NavigationDrawer-style pill row. Active items use
+/// `secondary_container` + `on_secondary_container` with `Shape::Full`;
+/// inactive items are transparent with `on_surface_variant` text.
+pub fn m3_drawer_pill(theme: Memo<Theme>, label: impl Into<String>, active: bool) -> Column {
+    let label = label.into();
+    Column::new()
+        .gap(0)
+        .padding(0, 10)
+        .style(move || {
+            let t = theme.get();
+            Style::new()
+                .width(TAB_CONTENT_W)
+                .height(36.0)
+                .radius(RADIUS_PILL)
+                .background(if active {
+                    t.secondary_container()
+                } else {
+                    Color::rgba(0, 0, 0, 0)
+                })
+                .border(0.0, Color::rgba(0, 0, 0, 0))
+                .color(if active {
+                    t.on_secondary_container()
+                } else {
+                    t.palette.text_muted
+                })
+                .font(type_body_small())
+                .padding(0, 12)
+        })
+        .child(Text::new(label))
+}
+
+/// M3 Filled Text Field: `surface_container_highest` fill, no border,
+/// 12dp rounded container, label-safe padding. The child input itself has
+/// no border so the field never shows a double outline.
+pub fn m3_filled_input(
+    theme: Memo<Theme>,
+    value: Signal<String>,
+    placeholder: &'static str,
+    password: impl Fn() -> bool + 'static + Clone,
+) -> TextInput {
+    TextInput::new(value)
+        .placeholder(placeholder)
+        .password(password)
+        .style(move || {
+            let t = theme.get();
+            Style::new()
+                .height(36.0)
+                .padding(0, 10)
+                .background(t.surface_container_highest())
+                .border(0.0, Color::rgba(0, 0, 0, 0))
+                .radius(RADIUS_MD)
+                .color(t.palette.text)
+                .font(type_body_small())
+        })
+}
+
+/// Labeled filled text input row used by Network/Clipboard/Settings.
+pub fn m3_input_row(
+    theme: Memo<Theme>,
+    label: &'static str,
+    value: Signal<String>,
+    placeholder: &'static str,
+    password: impl Fn() -> bool + 'static + Clone,
+) -> Row {
+    Row::new()
+        .gap(8)
+        .align(Align::Center)
+        .style(Style::new().height(36.0))
+        .child(
+            Text::new(label).style(
+                Style::new()
+                    .color(theme.get().palette.text_muted)
+                    .font(type_label_small())
+                    .width(86.0),
+            ),
+        )
+        .child(m3_filled_input(theme, value, placeholder, password))
 }
 
 // ---------------------------------------------------------------------------
@@ -207,38 +315,38 @@ pub fn m3_well(theme: Memo<Theme>) -> Column {
 
 /// M3 overline: 10px bold uppercase `text_muted`.
 pub fn m3_overline(theme: Memo<Theme>, label: impl Into<String>) -> Text {
-	Text::new(label.into())
-		.style(move || {
-			let t = theme.get();
-			Style::new().color(t.palette.text_muted).font(type_label_small())
-		})
+    Text::new(label.into()).style(move || {
+        let t = theme.get();
+        Style::new()
+            .color(t.palette.text_muted)
+            .font(type_label_small())
+    })
 }
 
 /// M3 title: 14px bold `text`.
 pub fn m3_title(theme: Memo<Theme>, label: impl Into<String>) -> Text {
-	Text::new(label.into())
-		.style(move || {
-			let t = theme.get();
-			Style::new().color(t.palette.text).font(type_title_medium())
-		})
+    Text::new(label.into()).style(move || {
+        let t = theme.get();
+        Style::new().color(t.palette.text).font(type_title_medium())
+    })
 }
 
 /// M3 row title: 12px bold `text`.
 pub fn m3_row_title(theme: Memo<Theme>, label: impl Into<String>) -> Text {
-	Text::new(label.into())
-		.style(move || {
-			let t = theme.get();
-			Style::new().color(t.palette.text).font(type_label_large())
-		})
+    Text::new(label.into()).style(move || {
+        let t = theme.get();
+        Style::new().color(t.palette.text).font(type_label_large())
+    })
 }
 
 /// M3 subtitle: 11px regular `text_muted`.
 pub fn m3_subtitle(theme: Memo<Theme>, label: impl Into<String>) -> Text {
-	Text::new(label.into())
-		.style(move || {
-			let t = theme.get();
-			Style::new().color(t.palette.text_muted).font(type_body_small())
-		})
+    Text::new(label.into()).style(move || {
+        let t = theme.get();
+        Style::new()
+            .color(t.palette.text_muted)
+            .font(type_body_small())
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -256,131 +364,133 @@ pub fn m3_subtitle(theme: Memo<Theme>, label: impl Into<String>) -> Text {
 /// `on_change(new_val)` on every change. The theme is read reactively so
 /// repaints follow palette changes.
 pub fn m3_slider_colored(
-	theme: Memo<Theme>,
-	value: Signal<f32>,
-	min: f32,
-	max: f32,
-	width: f32,
-	accent: impl Fn() -> Color + 'static + Clone,
-	on_change: impl Fn(f32) + 'static + Clone,
+    theme: Memo<Theme>,
+    value: Signal<f32>,
+    min: f32,
+    max: f32,
+    width: f32,
+    accent: impl Fn() -> Color + 'static + Clone,
+    on_change: impl Fn(f32) + 'static + Clone,
 ) -> Stack {
-	let track_w = width;
-	let track_h = 14.0;            // thick M3 Expressive pill track
-	let thumb_w = 4.0;             // vertical expressive pill handle
-	let thumb_h = 20.0;            // taller than the track (expressive look)
-	let gap = 2.0;                 // separation between handle and track segments
-	let stack_h = thumb_h;         // stack tall enough for the handle
-	let span = (max - min).max(0.001);
+    let track_w = width;
+    let track_h = 14.0; // thick M3 Expressive pill track
+    let thumb_w = 4.0; // vertical expressive pill handle
+    let thumb_h = 20.0; // taller than the track (expressive look)
+    let gap = 2.0; // separation between handle and track segments
+    let stack_h = thumb_h; // stack tall enough for the handle
+    let span = (max - min).max(0.001);
 
-	let ratio = move || ((value.get().clamp(min, max) - min) / span).clamp(0.0, 1.0);
-	// Handle centre, clamped so the handle stays fully inside the track.
-	let thumb_x = move || {
-		let p = ratio() * track_w;
-		p.clamp(thumb_w / 2.0, track_w - thumb_w / 2.0)
-	};
-	// Active fill stops `gap` before the handle's left edge; inactive resumes
-	// `gap` after its right edge, leaving a subtle separation.
-	let fill_width = move || (thumb_x() - gap - thumb_w / 2.0).max(0.0);
-	let inactive_start = move || (thumb_x() + gap + thumb_w / 2.0).min(track_w);
-	let inactive_w = move || (track_w - inactive_start()).max(0.0);
+    let ratio = move || ((value.get().clamp(min, max) - min) / span).clamp(0.0, 1.0);
+    // Handle centre, clamped so the handle stays fully inside the track.
+    let thumb_x = move || {
+        let p = ratio() * track_w;
+        p.clamp(thumb_w / 2.0, track_w - thumb_w / 2.0)
+    };
+    // Active fill stops `gap` before the handle's left edge; inactive resumes
+    // `gap` after its right edge, leaving a subtle separation.
+    let fill_width = move || (thumb_x() - gap - thumb_w / 2.0).max(0.0);
+    let inactive_start = move || (thumb_x() + gap + thumb_w / 2.0).min(track_w);
+    let inactive_w = move || (track_w - inactive_start()).max(0.0);
 
-	let on_change = Rc::new(on_change);
-	let fill_accent = accent.clone();
+    let on_change = Rc::new(on_change);
+    let fill_accent = accent.clone();
 
-	let track_y = (stack_h - track_h) / 2.0;
+    let track_y = (stack_h - track_h) / 2.0;
 
-	// Inactive background track — full-width pill; active fill paints over its left.
-	let track = Column::new()
-		.style(
-			move || {
-				let t = theme.get();
-				Style::new()
-					.left(0.0)
-					.top(track_y)
-					.width(track_w)
-					.height(track_h)
-					.radius(RADIUS_PILL)
-					.background(t.surface_container_highest())
-			},
-		);
+    // Inactive background track — full-width pill; active fill paints over its left.
+    let track = Column::new().style(move || {
+        let t = theme.get();
+        Style::new()
+            .left(0.0)
+            .top(track_y)
+            .width(track_w)
+            .height(track_h)
+            .radius(RADIUS_PILL)
+            .background(t.surface_container_highest())
+    });
 
-	// Active filled portion — pill on the left end, ending before the handle gap.
-	let fill = Column::new()
-		.style(move || {
-			Style::new()
-				.left(0.0)
-				.top(track_y)
-				.width(fill_width())
-				.height(track_h)
-				.radius(RADIUS_PILL)
-				.background(fill_accent())
-		});
+    // Active filled portion — pill on the left end, ending before the handle gap.
+    let fill = Column::new().style(move || {
+        Style::new()
+            .left(0.0)
+            .top(track_y)
+            .width(fill_width())
+            .height(track_h)
+            .radius(RADIUS_PILL)
+            .background(fill_accent())
+    });
 
-	// Inactive tail — pill on the right end, resuming after the handle gap.
-	let tail = Column::new()
-		.style(move || {
-			let t = theme.get();
-			Style::new()
-				.left(inactive_start())
-				.top(track_y)
-				.width(inactive_w())
-				.height(track_h)
-				.radius(RADIUS_PILL)
-				.background(t.surface_container_highest())
-		});
+    // Inactive tail — pill on the right end, resuming after the handle gap.
+    let tail = Column::new().style(move || {
+        let t = theme.get();
+        Style::new()
+            .left(inactive_start())
+            .top(track_y)
+            .width(inactive_w())
+            .height(track_h)
+            .radius(RADIUS_PILL)
+            .background(t.surface_container_highest())
+    });
 
-	// M3 Expressive handle: a vertical `4x20` pill with `2px` radius, on-surface
-	// colour, floating in the gap between the active and inactive track segments.
-	let thumb = Column::new()
-		.style(move || {
-			let t = theme.get();
-			Style::new()
-				.left(thumb_x() - thumb_w / 2.0)
-				.top((stack_h - thumb_h) / 2.0)
-				.width(thumb_w)
-				.height(thumb_h)
-				.radius(2.0)
-				.background(t.palette.text)
-		});
+    // M3 Expressive handle: a vertical `4x20` pill with `2px` radius, on-surface
+    // colour, floating in the gap between the active and inactive track segments.
+    let thumb = Column::new().style(move || {
+        let t = theme.get();
+        Style::new()
+            .left(thumb_x() - thumb_w / 2.0)
+            .top((stack_h - thumb_h) / 2.0)
+            .width(thumb_w)
+            .height(thumb_h)
+            .radius(2.0)
+            .background(t.palette.text)
+    });
 
-	let on_change_drag = on_change.clone();
-	let hit = Button::new(Spacer::new().style(Style::new().width(1.0).height(1.0)))
-		.style(
-			Style::new()
-				.width(track_w)
-				.height(stack_h)
-				.background(Color::rgba(0, 0, 0, 0))
-				.border(0.0, Color::rgba(0, 0, 0, 0))
-				.color(theme.get().palette.text),
-		)
-		.cursor(CursorShape::Pointer)
-		.on_drag(move |_cx, drag: Drag| {
-			let x = drag.position.x.clamp(0.0, track_w);
-			let ratio = (x / track_w).clamp(0.0, 1.0);
-			let new_val = min + ratio * (max - min);
-			value.set(new_val);
-			on_change_drag(new_val);
-		});
+    let on_change_drag = on_change.clone();
+    let hit = Button::new(Spacer::new().style(Style::new().width(1.0).height(1.0)))
+        .style(
+            Style::new()
+                .width(track_w)
+                .height(stack_h)
+                .background(Color::rgba(0, 0, 0, 0))
+                .border(0.0, Color::rgba(0, 0, 0, 0))
+                .color(theme.get().palette.text),
+        )
+        .cursor(CursorShape::Pointer)
+        .on_drag(move |_cx, drag: Drag| {
+            let x = drag.position.x.clamp(0.0, track_w);
+            let ratio = (x / track_w).clamp(0.0, 1.0);
+            let new_val = min + ratio * (max - min);
+            value.set(new_val);
+            on_change_drag(new_val);
+        });
 
-	Stack::new()
-		.style(Style::new().width(width).height(stack_h))
-		.child(track)
-		.child(fill)
-		.child(tail)
-		.child(thumb)
-		.child(hit)
+    Stack::new()
+        .style(Style::new().width(width).height(stack_h))
+        .child(track)
+        .child(fill)
+        .child(tail)
+        .child(thumb)
+        .child(hit)
 }
 
 /// Standard M3 slider using the theme accent for the active fill/handle.
 pub fn m3_slider(
-	theme: Memo<Theme>,
-	value: Signal<f32>,
-	min: f32,
-	max: f32,
-	width: f32,
-	on_change: impl Fn(f32) + 'static + Clone,
+    theme: Memo<Theme>,
+    value: Signal<f32>,
+    min: f32,
+    max: f32,
+    width: f32,
+    on_change: impl Fn(f32) + 'static + Clone,
 ) -> Stack {
-	m3_slider_colored(theme, value, min, max, width, move || theme.get().palette.accent, on_change)
+    m3_slider_colored(
+        theme,
+        value,
+        min,
+        max,
+        width,
+        move || theme.get().palette.accent,
+        on_change,
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -388,9 +498,11 @@ pub fn m3_slider(
 // ---------------------------------------------------------------------------
 
 fn dropdown_divider(theme: &Theme) -> Color {
-	let border = theme.palette.border;
-	let alpha = ((border.a as f32 / 255.0) * 0.7 * 255.0).round().clamp(0.0, 255.0) as u8;
-	Color::rgba(border.r, border.g, border.b, alpha)
+    let border = theme.palette.border;
+    let alpha = ((border.a as f32 / 255.0) * 0.7 * 255.0)
+        .round()
+        .clamp(0.0, 255.0) as u8;
+    Color::rgba(border.r, border.g, border.b, alpha)
 }
 
 /// True toggleable M3 dropdown whose menu floats on top of the UI via
@@ -401,167 +513,180 @@ fn dropdown_divider(theme: &Theme) -> Color {
 /// The trigger, popup and items use the active palette; selected/hovered
 /// items use the accent background with `on_accent` text.
 pub fn m3_dropdown(
-	theme: Memo<Theme>,
-	is_open: Signal<bool>,
-	current_label: impl Fn() -> String + 'static,
-	items: impl Fn() -> Vec<(String, String)> + 'static,
-	width: f32,
-	height: f32,
-	font: impl Fn() -> Font + 'static,
-	on_select: impl Fn(String) + 'static + Clone,
+    theme: Memo<Theme>,
+    is_open: Signal<bool>,
+    current_label: impl Fn() -> String + 'static,
+    items: impl Fn() -> Vec<(String, String)> + 'static,
+    width: f32,
+    height: f32,
+    font: impl Fn() -> Font + 'static,
+    on_select: impl Fn(String) + 'static + Clone,
 ) -> Column {
-	let on_select = Rc::new(on_select);
-	let items = Rc::new(items);
-	let current_label = Rc::new(current_label);
+    let on_select = Rc::new(on_select);
+    let items = Rc::new(items);
+    let current_label = Rc::new(current_label);
 
-	let trigger = {
-		let trigger_label = current_label.clone();
+    let trigger = {
+        let trigger_label = current_label.clone();
 
-		Button::new(
-			Row::new()
-				.gap(8)
-				.align(Align::Center)
-				.style(Style::new().height(height))
-				.child(
-					Text::new(move || trigger_label())
-						.elide(Elide::End)
-						.style(move || {
-							let t = theme.get();
-							Style::new().color(t.palette.text).font(font())
-						}),
-				)
-				.child(Spacer::new().style(Style::new().grow(1.0)))
-				.child(
-					m3_icon_fn(
-						move || if is_open.get() { Icon::ChevronUp } else { Icon::ChevronDown },
-						move || is_open.get(),
-						move || theme.get().palette.text_muted,
-						10.0,
-					),
-				),
-		)
-		.style(move || {
-			let t = theme.get();
-			Style::new()
-				.width(width)
-				.height(height)
-				.padding(0, 10)
-				.radius(RADIUS_SM)
-				.background(t.surface_container_highest())
-				.border(0.0, Color::rgba(0, 0, 0, 0))
-				.color(t.palette.text)
-		})
-		.cursor(CursorShape::Pointer)
-		.on_click(move |cx| {
-			if is_open.get() {
-				is_open.set(false);
-			} else {
-				is_open.set(true);
-				let on_select = on_select.clone();
-				let items = items.clone();
-				let is_open_for_close = is_open;
-				let popup_label = current_label.clone();
-				cx.open_popup(move |_| {
-					let menu_items = move || {
-						let all = items();
-						let count = all.len();
-						all.into_iter()
-							.enumerate()
-							.map(|(index, (name, desc))| (name, desc, index + 1 < count))
-							.collect::<Vec<(String, String, bool)>>()
-					};
-					let menu = Column::new()
-						.gap(0)
-						.style(Style::new().width(width))
-						.children_keyed(
-							menu_items,
-							|(name, _, _)| name.clone(),
-							move |_cx, item| {
-								let current_label = popup_label.clone();
-								let (name, desc, divider_after) = item.get();
-								let selected = current_label() == desc;
-								let on_select = on_select.clone();
-								let is_open_for_close = is_open_for_close;
-								// Clone _cx into owned Cxs so the effect is 'static and
-								// can close the popup when is_open is toggled off externally.
-								let cx_effect = _cx.clone();
-								_cx.effect(move || {
-									if !is_open_for_close.get() {
-										cx_effect.close_popup();
-									}
-								});
-								let button = Button::new(
-									Text::new(desc)
-										.elide(Elide::End)
-										.style(Style::new().text_align(TextAlign::Center).width(width - 16.0).font(type_body_small())),
-								)
-								.hover_style(move || {
-									let t = theme.get();
-									Style::new()
-										.background(t.palette.accent)
-										.color(t.on_accent())
-								})
-								.style(move || {
-									let t = theme.get();
-									Style::new()
-										.width(width - 16.0)
-										.height(28.0)
-										.radius(RADIUS_SM)
-										.background(if selected { t.secondary_container() } else { Color::rgba(0, 0, 0, 0) })
-										.color(if selected { t.on_secondary_container() } else { t.palette.text })
-										.border(0.0, Color::rgba(0, 0, 0, 0))
-								})
-								.cursor(CursorShape::Pointer)
-								.on_click(move |cx| {
-									on_select(name.clone());
-									is_open_for_close.set(false);
-									cx.close_popup();
-								});
-								let mut option = Column::new()
-									.gap(0)
-									.align(Align::Center)
-									.style(Style::new().width(width))
-									.child(button);
-								if divider_after {
-									option = option.child(
-										Column::new().style(move || {
-											let t = theme.get();
-											Style::new()
-												.width(width - 8.0)
-												.height(1.0)
-												.background(dropdown_divider(&t))
-										}),
-									);
-								}
-								option
-							},
-						);
-					PopupWindow::new()
-						.style(move || {
-							let t = theme.get();
-							Style::new()
-								.background(t.surface_container_highest())
-								.border(0.0, Color::rgba(0, 0, 0, 0))
-								.radius(RADIUS_SM)
-								.padding(4, 4)
-						})
-						.adjustment(Adjust::FLIP | Adjust::SLIDE)
-						.on_close(move || {
-							is_open_for_close.set(false);
-						})
-						.child(
-							ScrollView::new(menu)
-								.style(Style::new().width(width).max_height(140.0).clip(true)),
-						)
-				});
-			}
-		})
-	};
+        Button::new(
+            Row::new()
+                .gap(8)
+                .align(Align::Center)
+                .style(Style::new().height(height))
+                .child(
+                    Text::new(move || trigger_label())
+                        .elide(Elide::End)
+                        .style(move || {
+                            let t = theme.get();
+                            Style::new().color(t.palette.text).font(font())
+                        }),
+                )
+                .child(Spacer::new().style(Style::new().grow(1.0)))
+                .child(m3_icon_fn(
+                    move || {
+                        if is_open.get() {
+                            Icon::ChevronUp
+                        } else {
+                            Icon::ChevronDown
+                        }
+                    },
+                    move || is_open.get(),
+                    move || theme.get().palette.text_muted,
+                    10.0,
+                )),
+        )
+        .style(move || {
+            let t = theme.get();
+            Style::new()
+                .width(width)
+                .height(height)
+                .padding(0, 10)
+                .radius(RADIUS_SM)
+                .background(t.surface_container_highest())
+                .border(0.0, Color::rgba(0, 0, 0, 0))
+                .color(t.palette.text)
+        })
+        .cursor(CursorShape::Pointer)
+        .on_click(move |cx| {
+            if is_open.get() {
+                is_open.set(false);
+            } else {
+                is_open.set(true);
+                let on_select = on_select.clone();
+                let items = items.clone();
+                let is_open_for_close = is_open;
+                let popup_label = current_label.clone();
+                cx.open_popup(move |_| {
+                    let menu_items = move || {
+                        let all = items();
+                        let count = all.len();
+                        all.into_iter()
+                            .enumerate()
+                            .map(|(index, (name, desc))| (name, desc, index + 1 < count))
+                            .collect::<Vec<(String, String, bool)>>()
+                    };
+                    let menu = Column::new()
+                        .gap(0)
+                        .style(Style::new().width(width))
+                        .children_keyed(
+                            menu_items,
+                            |(name, _, _)| name.clone(),
+                            move |_cx, item| {
+                                let current_label = popup_label.clone();
+                                let (name, desc, divider_after) = item.get();
+                                let selected = current_label() == desc;
+                                let on_select = on_select.clone();
+                                let is_open_for_close = is_open_for_close;
+                                // Clone _cx into owned Cxs so the effect is 'static and
+                                // can close the popup when is_open is toggled off externally.
+                                let cx_effect = _cx.clone();
+                                _cx.effect(move || {
+                                    if !is_open_for_close.get() {
+                                        cx_effect.close_popup();
+                                    }
+                                });
+                                let button = Button::new(
+                                    Text::new(desc).elide(Elide::End).style(
+                                        Style::new()
+                                            .text_align(TextAlign::Center)
+                                            .width(width - 16.0)
+                                            .font(type_body_small()),
+                                    ),
+                                )
+                                .hover_style(move || {
+                                    let t = theme.get();
+                                    Style::new()
+                                        .background(t.palette.accent)
+                                        .color(t.on_accent())
+                                })
+                                .style(move || {
+                                    let t = theme.get();
+                                    Style::new()
+                                        .width(width - 16.0)
+                                        .height(28.0)
+                                        .radius(RADIUS_SM)
+                                        .background(if selected {
+                                            t.secondary_container()
+                                        } else {
+                                            Color::rgba(0, 0, 0, 0)
+                                        })
+                                        .color(if selected {
+                                            t.on_secondary_container()
+                                        } else {
+                                            t.palette.text
+                                        })
+                                        .border(0.0, Color::rgba(0, 0, 0, 0))
+                                })
+                                .cursor(CursorShape::Pointer)
+                                .on_click(move |cx| {
+                                    on_select(name.clone());
+                                    is_open_for_close.set(false);
+                                    cx.close_popup();
+                                });
+                                let mut option = Column::new()
+                                    .gap(0)
+                                    .align(Align::Center)
+                                    .style(Style::new().width(width))
+                                    .child(button);
+                                if divider_after {
+                                    option = option.child(Column::new().style(move || {
+                                        let t = theme.get();
+                                        Style::new()
+                                            .width(width - 8.0)
+                                            .height(1.0)
+                                            .background(dropdown_divider(&t))
+                                    }));
+                                }
+                                option
+                            },
+                        );
+                    PopupWindow::new()
+                        .style(move || {
+                            let t = theme.get();
+                            Style::new()
+                                .background(t.surface_container_highest())
+                                .border(0.0, Color::rgba(0, 0, 0, 0))
+                                .radius(RADIUS_SM)
+                                .padding(4, 4)
+                        })
+                        .adjustment(Adjust::FLIP | Adjust::SLIDE)
+                        .on_close(move || {
+                            is_open_for_close.set(false);
+                        })
+                        .child(
+                            ScrollView::new(menu)
+                                .style(Style::new().width(width).max_height(140.0).clip(true)),
+                        )
+                });
+            }
+        })
+    };
 
-	Column::new()
-		.gap(SPACE_XS as u32)
-		.style(Style::new().width(width))
-		.child(trigger)
+    Column::new()
+        .gap(SPACE_XS as u32)
+        .style(Style::new().width(width))
+        .child(trigger)
 }
 
 // ---------------------------------------------------------------------------
@@ -573,65 +698,66 @@ pub fn m3_dropdown(
 /// `off`) and reactive thumb position (`left` when `off`, `right` when
 /// `on`). The thumb uses the palette text.
 pub fn m3_switch(
-	cx: &Cx,
-	theme: Memo<Theme>,
-	value: Signal<bool>,
-	on_change: impl Fn(bool) + 'static + Clone,
+    cx: &Cx,
+    theme: Memo<Theme>,
+    value: Signal<bool>,
+    on_change: impl Fn(bool) + 'static + Clone,
 ) -> Button {
-	let on_change = Rc::new(on_change);
+    let on_change = Rc::new(on_change);
 
-	let track_w = 40.0;
-	let track_h = 22.0;
-	let thumb_size = 18.0;
-	let thumb_margin = 2.0;
+    let track_w = 40.0;
+    let track_h = 22.0;
+    let thumb_size = 18.0;
+    let thumb_margin = 2.0;
 
-	let thumb_x = cx.memo(move || {
-		if value.get() {
-			track_w - thumb_size - thumb_margin
-		} else {
-			thumb_margin
-		}
-	});
+    let thumb_x = cx.memo(move || {
+        if value.get() {
+            track_w - thumb_size - thumb_margin
+        } else {
+            thumb_margin
+        }
+    });
 
-	let track_style = move || {
-		let t = theme.get();
-		Style::new()
-			.width(track_w)
-			.height(track_h)
-			.radius(RADIUS_PILL)
-			.background(if value.get() { t.palette.accent } else { muted_track(&t.palette) })
-			.border(0.0, Color::rgba(0, 0, 0, 0))
-	};
+    let track_style = move || {
+        let t = theme.get();
+        Style::new()
+            .width(track_w)
+            .height(track_h)
+            .radius(RADIUS_PILL)
+            .background(if value.get() {
+                t.palette.accent
+            } else {
+                muted_track(&t.palette)
+            })
+            .border(0.0, Color::rgba(0, 0, 0, 0))
+    };
 
-	let thumb_style = move || {
-		let t = theme.get();
-		let thumb_bg = ensure_contrast(t.palette.text, t.palette.bg, 4.5);
-		Style::new()
-			.width(thumb_size)
-			.height(thumb_size)
-			.radius(RADIUS_PILL)
-			.background(thumb_bg)
-			.border(0.0, Color::rgba(0, 0, 0, 0))
-			.left(thumb_x.get())
-			.top((track_h - thumb_size) / 2.0)
-	};
+    let thumb_style = move || {
+        let t = theme.get();
+        let thumb_bg = ensure_contrast(t.palette.text, t.palette.bg, 4.5);
+        Style::new()
+            .width(thumb_size)
+            .height(thumb_size)
+            .radius(RADIUS_PILL)
+            .background(thumb_bg)
+            .border(0.0, Color::rgba(0, 0, 0, 0))
+            .left(thumb_x.get())
+            .top((track_h - thumb_size) / 2.0)
+    };
 
-	Button::new(
-		Stack::new()
-			.style(track_style)
-			.child(
-				Stack::new()
-					.style(thumb_style)
-			),
-	)
-	.style(move || {
-		let t = theme.get();
-		Style::new().color(t.palette.text)
-	})
-	.cursor(CursorShape::Pointer)
-	.on_click(move |_: &Cx| {
-		let new_val = !value.get();
-		value.set(new_val);
-		on_change(new_val);
-	})
+    Button::new(
+        Stack::new()
+            .style(track_style)
+            .child(Stack::new().style(thumb_style)),
+    )
+    .style(move || {
+        let t = theme.get();
+        Style::new().color(t.palette.text)
+    })
+    .cursor(CursorShape::Pointer)
+    .on_click(move |_: &Cx| {
+        let new_val = !value.get();
+        value.set(new_val);
+        on_change(new_val);
+    })
 }

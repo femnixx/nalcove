@@ -72,7 +72,11 @@ impl OsdEvent {
                 }
             }
             OsdEvent::MicMute { muted } => {
-                if *muted { "Muted".to_string() } else { "Unmuted".to_string() }
+                if *muted {
+                    "Muted".to_string()
+                } else {
+                    "Unmuted".to_string()
+                }
             }
             OsdEvent::MicVolume { percent } => format!("{percent}%"),
             OsdEvent::Brightness { percent } => format!("{percent}%"),
@@ -86,15 +90,27 @@ impl OsdEvent {
     fn status_color(&self, t: &Theme) -> Color {
         match self {
             OsdEvent::SpeakerVolume { muted, .. } => {
-                if *muted { t.palette.danger } else { t.palette.accent }
+                if *muted {
+                    t.palette.danger
+                } else {
+                    t.palette.accent
+                }
             }
             OsdEvent::SpeakerMute { muted } => {
-                if *muted { t.palette.danger } else { t.palette.accent }
+                if *muted {
+                    t.palette.danger
+                } else {
+                    t.palette.accent
+                }
             }
             OsdEvent::MicVolume { .. } => t.palette.accent,
             OsdEvent::Brightness { .. } => t.palette.accent,
             OsdEvent::MicMute { muted } => {
-                if *muted { t.palette.danger } else { t.palette.accent }
+                if *muted {
+                    t.palette.danger
+                } else {
+                    t.palette.accent
+                }
             }
             OsdEvent::RecordingStarted { .. } => t.palette.danger,
             OsdEvent::RecordingSaved { .. } | OsdEvent::ScreenshotSaved { .. } => t.palette.accent,
@@ -113,10 +129,18 @@ impl OsdEvent {
                 }
             }
             OsdEvent::SpeakerMute { muted } => {
-                if *muted { Icon::VolumeMute } else { Icon::VolumeHigh }
+                if *muted {
+                    Icon::VolumeMute
+                } else {
+                    Icon::VolumeHigh
+                }
             }
             OsdEvent::MicMute { muted } => {
-                if *muted { Icon::MicOff } else { Icon::Mic }
+                if *muted {
+                    Icon::MicOff
+                } else {
+                    Icon::Mic
+                }
             }
             OsdEvent::MicVolume { .. } => Icon::Mic,
             OsdEvent::Brightness { .. } => Icon::Brightness,
@@ -138,12 +162,20 @@ impl OsdEvent {
     fn icon_color(&self, t: &Theme) -> Color {
         match self {
             OsdEvent::SpeakerVolume { muted, .. } | OsdEvent::SpeakerMute { muted } => {
-                if *muted { t.palette.danger } else { t.palette.accent }
+                if *muted {
+                    t.palette.danger
+                } else {
+                    t.palette.accent
+                }
             }
             OsdEvent::MicVolume { .. } => t.palette.accent,
             OsdEvent::Brightness { .. } => t.palette.accent,
             OsdEvent::MicMute { muted } => {
-                if *muted { t.palette.danger } else { t.palette.accent }
+                if *muted {
+                    t.palette.danger
+                } else {
+                    t.palette.accent
+                }
             }
             OsdEvent::RecordingStarted { .. } => t.palette.danger,
             OsdEvent::RecordingSaved { .. } | OsdEvent::ScreenshotSaved { .. } => t.palette.accent,
@@ -170,20 +202,22 @@ impl OsdEvent {
                 }
             }),
             OsdEvent::RecordingStarted { filename } => Some(filename.clone()),
-            OsdEvent::RecordingSaved { filename, dir } | OsdEvent::ScreenshotSaved { filename, dir } => {
-                Some(if dir.is_empty() {
-                    filename.clone()
-                } else {
-                    format!("{filename} \u{b7} {dir}")
-                })
-            }
-            OsdEvent::SpeakerVolume { .. } | OsdEvent::MicVolume { .. } | OsdEvent::Brightness { .. } => None,
+            OsdEvent::RecordingSaved { filename, dir }
+            | OsdEvent::ScreenshotSaved { filename, dir } => Some(if dir.is_empty() {
+                filename.clone()
+            } else {
+                format!("{filename} \u{b7} {dir}")
+            }),
+            OsdEvent::SpeakerVolume { .. }
+            | OsdEvent::MicVolume { .. }
+            | OsdEvent::Brightness { .. } => None,
         }
     }
 
     fn open_path(&self) -> Option<PathBuf> {
         match self {
-            OsdEvent::RecordingSaved { filename, dir } | OsdEvent::ScreenshotSaved { filename, dir } => {
+            OsdEvent::RecordingSaved { filename, dir }
+            | OsdEvent::ScreenshotSaved { filename, dir } => {
                 let dir = expand_tilde(dir);
                 let path = if dir.as_os_str().is_empty() {
                     expand_tilde(filename)
@@ -289,7 +323,9 @@ impl Osd {
         let output = osd.clone();
         let output_cx = cx.clone();
         cx.effect(move || {
-            let Some(sink) = out_default.get() else { return };
+            let Some(sink) = out_default.get() else {
+                return;
+            };
             let now = (sink.volume_percent, sink.muted);
             if let Some(prev) = last_out {
                 if let Some(event) = speaker_event(prev, now) {
@@ -301,7 +337,9 @@ impl Osd {
         let input = osd.clone();
         let input_cx = cx.clone();
         cx.effect(move || {
-            let Some(source) = in_default.get() else { return };
+            let Some(source) = in_default.get() else {
+                return;
+            };
             let now = (source.volume_percent, source.muted);
             if let Some(prev) = last_in {
                 if now.1 != prev.1 {
@@ -340,7 +378,10 @@ impl Osd {
                     *slot = Some(now);
                 }
             }
-            let in_name = audio_for_poll.default_source().get().map(|s| s.name.clone());
+            let in_name = audio_for_poll
+                .default_source()
+                .get()
+                .map(|s| s.name.clone());
             let in_now = sources
                 .get()
                 .iter()
@@ -394,7 +435,9 @@ impl Osd {
                     }
                 }
                 "recording_saved" | "screenshot_saved" => {
-                    let Some(filename) = payload.filename else { return };
+                    let Some(filename) = payload.filename else {
+                        return;
+                    };
                     let dir = payload.dir.unwrap_or_default();
                     if payload.kind == "recording_saved" {
                         watcher.show(&file_cx, OsdEvent::RecordingSaved { filename, dir });
@@ -411,13 +454,10 @@ impl Osd {
         let brightness_osd = osd.clone();
         let brightness_cx = cx.clone();
         cx.effect(move || {
-            let current = brightness_devices
-                .get()
-                .first()
-                .map(|device| {
-                    (device.brightness as f32 * 100.0 / device.max_brightness.max(1) as f32)
-                        .round() as u32
-                });
+            let current = brightness_devices.get().first().map(|device| {
+                (device.brightness as f32 * 100.0 / device.max_brightness.max(1) as f32).round()
+                    as u32
+            });
             match brightness_last {
                 None => brightness_last = Some(current),
                 Some(previous) => {
@@ -497,36 +537,37 @@ fn pill_content(osd: Osd) -> impl Widget {
     let click_osd = osd.clone();
 
     let badge = Stack::new()
-        .style(
-            move || {
-                let t = theme.get();
-                Style::new()
-                    .width(BADGE)
-                    .height(BADGE)
-                    .background(t.palette.surface)
-                    .border(1.0, t.palette.border)
-                    .radius(RADIUS_MD)
-            },
-        )
+        .style(move || {
+            let t = theme.get();
+            Style::new()
+                .width(BADGE)
+                .height(BADGE)
+                .background(t.palette.surface)
+                .border(1.0, t.palette.border)
+                .radius(RADIUS_MD)
+        })
         .child(
             Column::new()
                 .align(Align::Center)
                 .justify(Justify::Center)
                 .style(Style::new().width(BADGE).height(BADGE))
-                .child(
-                    m3_icon_fn(
-                        move || active_osd.get().map(|e| e.icon()).unwrap_or(Icon::VolumeHigh),
-                        move || active_osd.get().map(|e| e.filled()).unwrap_or(false),
-                        move || {
-                            let t = theme.get();
-                            active_osd
-                                .get()
-                                .map(|e| e.icon_color(&t))
-                                .unwrap_or(t.palette.accent)
-                        },
-                        18.0,
-                    ),
-                ),
+                .child(m3_icon_fn(
+                    move || {
+                        active_osd
+                            .get()
+                            .map(|e| e.icon())
+                            .unwrap_or(Icon::VolumeHigh)
+                    },
+                    move || active_osd.get().map(|e| e.filled()).unwrap_or(false),
+                    move || {
+                        let t = theme.get();
+                        active_osd
+                            .get()
+                            .map(|e| e.icon_color(&t))
+                            .unwrap_or(t.palette.accent)
+                    },
+                    18.0,
+                )),
         );
 
     let top = Row::new()
@@ -542,71 +583,57 @@ fn pill_content(osd: Osd) -> impl Widget {
                     .unwrap_or_default()
             })
             .elide(Elide::End)
-            .style(
-                move || {
-                    let t = theme.get();
-                    Style::new()
-                        .font(type_title_small())
-                        .color(t.palette.text)
-                        .grow(1.0)
-                },
-            ),
-        )
-        .child(Text::new(move || {
-            active_osd
-                .get()
-                .map(|e| e.status())
-                .unwrap_or_default()
-        })
-        .style(move || {
+            .style(move || {
                 let t = theme.get();
                 Style::new()
-                    .font(type_label_small())
-                    .color(
+                    .font(type_title_small())
+                    .color(t.palette.text)
+                    .grow(1.0)
+            }),
+        )
+        .child(
+            Text::new(move || active_osd.get().map(|e| e.status()).unwrap_or_default()).style(
+                move || {
+                    let t = theme.get();
+                    Style::new().font(type_label_small()).color(
                         active_osd
                             .get()
                             .map(|e| e.status_color(&t))
                             .unwrap_or(t.palette.accent),
                     )
-            }),
+                },
+            ),
         );
 
     let progress = move |_cx: &Cx| {
         Stack::new()
             .style(Style::new().width(TRACK_W).height(5.0))
-            .child(
-                Stack::new()
-                    .style(
-                        move || {
-                            let t = theme.get();
-                            Style::new()
-                                .left(0.0)
-                                .top(0.0)
-                                .width(TRACK_W)
-                                .height(5.0)
-                                .radius(RADIUS_PILL)
-                                .background(muted_track(&t.palette))
-                        },
-                    ),
-            )
-            .child(
-                Stack::new().style(move || {
-                    let t = theme.get();
-                    let percent = active_osd
-                        .get()
-                        .and_then(|e| e.percent())
-                        .unwrap_or(0)
-                        .clamp(0, 100) as f32;
-                    let fill = percent / 100.0 * TRACK_W;
-                    Style::new()
-                        .left(0.0)
-                        .top(0.0)
-                        .width(fill)
-                        .height(5.0)
-                        .radius(RADIUS_PILL)
-                        .background(t.palette.accent)
-                }),
-            )
+            .child(Stack::new().style(move || {
+                let t = theme.get();
+                Style::new()
+                    .left(0.0)
+                    .top(0.0)
+                    .width(TRACK_W)
+                    .height(5.0)
+                    .radius(RADIUS_PILL)
+                    .background(muted_track(&t.palette))
+            }))
+            .child(Stack::new().style(move || {
+                let t = theme.get();
+                let percent = active_osd
+                    .get()
+                    .and_then(|e| e.percent())
+                    .unwrap_or(0)
+                    .clamp(0, 100) as f32;
+                let fill = percent / 100.0 * TRACK_W;
+                Style::new()
+                    .left(0.0)
+                    .top(0.0)
+                    .width(fill)
+                    .height(5.0)
+                    .radius(RADIUS_PILL)
+                    .background(t.palette.accent)
+            }))
     };
 
     let subtitle = move |_cx: &Cx| {
@@ -617,21 +644,23 @@ fn pill_content(osd: Osd) -> impl Widget {
                 .unwrap_or_default()
         })
         .elide(Elide::Middle)
-        .style(
-            move || {
-                let t = theme.get();
-                Style::new()
-                    .font(type_body_small())
-                    .color(t.palette.text_muted)
-                    .width(CONTENT_W)
-            },
-        )
+        .style(move || {
+            let t = theme.get();
+            Style::new()
+                .font(type_body_small())
+                .color(t.palette.text_muted)
+                .width(CONTENT_W)
+        })
     };
 
     let row = Row::new()
         .gap(10)
         .align(Align::Center)
-        .style(Style::new().width(CONTENT_W + BADGE + ROW_GAP).height(CONTENT_H))
+        .style(
+            Style::new()
+                .width(CONTENT_W + BADGE + ROW_GAP)
+                .height(CONTENT_H),
+        )
         .child(badge)
         .child(
             Column::new()
@@ -652,8 +681,12 @@ fn pill_content(osd: Osd) -> impl Widget {
     Button::new(row)
         .cursor(CursorShape::Pointer)
         .on_click(move |_cx| {
-            let Some(event) = click_osd.active_osd.get() else { return };
-            let Some(path) = event.open_path() else { return };
+            let Some(event) = click_osd.active_osd.get() else {
+                return;
+            };
+            let Some(path) = event.open_path() else {
+                return;
+            };
             open_path(&path);
         })
 }

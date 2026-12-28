@@ -6,10 +6,13 @@
 
 use std::path::PathBuf;
 
+use crabshell::prelude::{BatteryState, Precision, ServicesExt};
 use crabshell_reactive::{Memo, Signal};
 use crabshell_ui::{Color, Cx, Spring, Transition};
 
-use crate::theme::{build_theme, Palette, Polarity, Tone, Theme, WallpaperMode, spring as base_spring};
+use crate::theme::{
+    Palette, Polarity, Theme, Tone, WallpaperMode, build_theme, spring as base_spring,
+};
 
 /// `~/.config/notch-niri/wallpaper`: the path last applied by the wallpaper
 /// tab or by `swww`/`swaybg` directly. The settings wallpaper-path field
@@ -17,10 +20,7 @@ use crate::theme::{build_theme, Palette, Polarity, Tone, Theme, WallpaperMode, s
 fn wallpaper_state_path() -> PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME")
-                .map(|h| format!("{}/.config", h.display()).into())
-        })
+        .or_else(|| std::env::var_os("HOME").map(|h| format!("{}/.config", h.display()).into()))
         .unwrap_or_else(|| PathBuf::from(".config"));
     base.join("notch-niri/wallpaper")
 }
@@ -41,6 +41,14 @@ pub(crate) fn persist_wallpaper_path(path: &str) {
     let _ = std::fs::write(wallpaper_state_path(), path);
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
+pub enum ShellMode {
+    #[default]
+    Notch,
+    Bar,
+    Taskbar,
+}
+
 /// All appearance signals, one per control. Created at root and never
 /// recreated, so effects on them never accumulate.
 #[derive(Clone)]
@@ -54,6 +62,10 @@ pub struct AppearanceSignals {
     pub blur: Signal<f32>,
     /// Notch/window opacity (0.0 = fully transparent, 1.0 = opaque).
     pub opacity: Signal<f32>,
+    /// Native background opacity for notch/bar/taskbar/flyout fills (0.55-1.00).
+    pub background_opacity: Signal<f32>,
+    /// Active shell layout mode.
+    pub shell_mode: Signal<ShellMode>,
     pub high_contrast: Signal<bool>,
     pub reduce_motion: Signal<bool>,
     pub use_wallpaper: Signal<bool>,
@@ -61,6 +73,21 @@ pub struct AppearanceSignals {
     /// a warmer amber tone at night. `blue_light_temp` is the intensity (0-1).
     pub blue_light: Signal<bool>,
     pub blue_light_temp: Signal<f32>,
+    /// Live clock text (`%H:%M`) shared by the notch header and floating bars.
+    /// Live clock/date text (`08:57 AM · Mon, 28 Dec`) for the Bar.
+    pub clock_date: Memo<String>,
+    /// Battery percentage and charging state.
+    pub battery: Memo<(u32, bool)>,
+    /// Default output volume percent (0-100).
+    pub volume: Memo<f32>,
+    /// Live Wi-Fi status text.
+    pub network: Memo<String>,
+    /// Whether the Bluetooth adapter is powered.
+    pub bluetooth: Memo<bool>,
+    /// Active MPRIS track title, or "Nothing playing".
+    pub media_title: Memo<String>,
+    /// Active MPRIS primary artist, or an empty string.
+    pub media_artist: Memo<String>,
 }
 
 /// The root appearance handle: every signal plus the derived `Theme` memo
@@ -75,7 +102,7 @@ pub struct AppearanceGlobals {
     /// The extracted wallpaper palette (or `None`), cached by
     /// `wallpaper_palette`'s disk cache so the image is not re-decoded on
     /// every re-render.
-#[allow(dead_code)]
+    #[allow(dead_code)]
     pub wallpaper_palette: Memo<Option<Palette>>,
 }
 
@@ -92,6 +119,8 @@ impl AppearanceGlobals {
         accent: Option<&str>,
         blur: f32,
         notch_opacity: f32,
+        background_opacity: f32,
+        shell_mode: ShellMode,
         high_contrast: bool,
         reduce_motion: bool,
     ) -> Self {
@@ -99,6 +128,81 @@ impl AppearanceGlobals {
             persisted_wallpaper_path()
         } else {
             wallpaper_path.to_owned()
+        };
+
+        let clock = cx.clock(Precision::Minute);
+        let clock_date = {
+            let clock = clock.clone();
+            cx.memo(move || clock.with(|c| c.strftime("%I:%M %p · %a, %-d %b").to_string()))
+        };
+
+        let upower = cx.upower();
+        let battery_device = upower.display_device();
+        let battery = cx.memo(move || {
+            battery_device.with(|device| match device {
+                Some(device) if device.present => (
+                    device.percent.round().clamp(0.0, 100.0) as u32,
+                    device.state == BatteryState::Charging,
+                ),
+                _ => (80, false),
+            })
+        });
+
+        let audio = cx.audio();
+        let output = audio.default_sink();
+        let volume = cx.memo(move || {
+            output.with(|sink| {
+                sink.as_ref()
+                    .map_or(50.0, |sink| sink.volume_percent as f32)
+            })
+        });
+
+        let network = cx.network();
+        let wifi_networks = network.wifi_networks();
+        let wifi_enabled = network.wifi_enabled();
+        let network_status = cx.memo(move || {
+            if !wifi_enabled.get() {
+                return "Wi-Fi Off".to_string();
+            }
+            wifi_networks
+                .get()
+                .iter()
+                .find(|network| network.connected)
+                .map(|network| network.ssid.clone())
+                .unwrap_or_else(|| "No Wi-Fi".to_string())
+        });
+
+        let bluetooth = cx.bluetooth();
+        let adapters = bluetooth.adapters();
+        let bluetooth_on = cx.memo(move || {
+            adapters
+                .get()
+                .first()
+                .is_some_and(|adapter| adapter.powered)
+        });
+
+        let mpris = cx.mpris();
+        let players = mpris.players();
+        let media_title = {
+            let players = players.clone();
+            cx.memo(move || {
+                players.with(|list| {
+                    crate::tabs::media::select_display_player(list)
+                        .map(|player| player.title.clone())
+                        .filter(|title| !title.is_empty())
+                        .unwrap_or_else(|| "Nothing playing".to_string())
+                })
+            })
+        };
+        let media_artist = {
+            let players = players.clone();
+            cx.memo(move || {
+                players.with(|list| {
+                    crate::tabs::media::select_display_player(list)
+                        .and_then(|player| player.artists.first().cloned())
+                        .unwrap_or_default()
+                })
+            })
         };
 
         let signals = AppearanceSignals {
@@ -110,20 +214,27 @@ impl AppearanceGlobals {
             accent: cx.signal(accent.map(|s| s.to_owned())),
             blur: cx.signal(blur),
             opacity: cx.signal(notch_opacity),
+            background_opacity: cx.signal(background_opacity),
+            shell_mode: cx.signal(shell_mode),
             high_contrast: cx.signal(high_contrast),
             reduce_motion: cx.signal(reduce_motion),
             use_wallpaper: cx.signal(wallpaper_mode == WallpaperMode::Extract),
             blue_light: cx.signal(false),
             blue_light_temp: cx.signal(0.5),
+            clock_date,
+            battery,
+            volume,
+            network: network_status,
+            bluetooth: bluetooth_on,
+            media_title,
+            media_artist,
         };
 
         let wallpaper_palette = cx.memo(move || {
             if signals.wallpaper_mode.get() == WallpaperMode::Extract
                 && !signals.wallpaper_path.get().is_empty()
             {
-                crate::theme::wallpaper_palette(std::path::Path::new(
-                    &signals.wallpaper_path.get(),
-                ))
+                crate::theme::wallpaper_palette(std::path::Path::new(&signals.wallpaper_path.get()))
             } else {
                 None
             }
@@ -141,6 +252,10 @@ impl AppearanceGlobals {
             );
             theme.reduced_motion = signals.reduce_motion.get();
             theme.blur = signals.blur.get();
+            // Native background opacity. High contrast is applied as a floor
+            // inside the theme so the fill can never drop below 0.95.
+            theme.background_opacity = signals.background_opacity.get();
+            theme.notch_opacity = signals.opacity.get();
             // Blue light protection: when enabled, shift the palette toward a
             // warmer amber tone by reducing blue and lifting red/green based
             // on intensity (0 = off, 1 = strong amber).
@@ -179,7 +294,7 @@ impl AppearanceGlobals {
     }
 
     /// A transition that is instant when `reduce_motion` is on.
-#[allow(dead_code)]
+    #[allow(dead_code)]
     pub fn transition(&self, ms: u32) -> Transition {
         if self.signals.reduce_motion.get() {
             Transition::new(0)

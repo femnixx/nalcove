@@ -3,6 +3,7 @@
 //! `cx.notifications()` (D-Bus notification server via crabshell-services).
 //! No session-lock or screen-lock APIs.
 
+use crate::shell::TabLayout;
 use crate::tabs::settings::{config_path, load_config, save_config_at};
 use crate::theme::*;
 use crate::ui::*;
@@ -42,7 +43,7 @@ fn time_ago(ts: u64) -> String {
     }
 }
 
-pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
+pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     let notifications = cx.notifications();
     let list = notifications.list();
     let dnd = cx.signal(load_config().general.do_not_disturb);
@@ -180,10 +181,8 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
     let header = Row::new()
         .gap(PANE_GAP as u32)
         .align(Align::Center)
-        .style(Style::new().width(TAB_CONTENT_W).height(32.0))
-        .child(
-            m3_title(theme, "Notifications")
-        )
+        .style(Style::new().width(layout.content_width).height(32.0))
+        .child(m3_title(theme, "Notifications"))
         .child(
             Column::new()
                 .align(Align::Center)
@@ -218,13 +217,13 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
                                 "notifications".to_string()
                             }
                         })
-                        .style(
-                            Style::new().font(icon(10.0)).color(if dnd.get() {
+                        .style(Style::new().font(icon(10.0)).color(
+                            if dnd.get() {
                                 theme.get().palette.accent
                             } else {
                                 theme.get().palette.text_muted
-                            }),
-                        ),
+                            },
+                        )),
                     )
                     .child(
                         Text::new(move || {
@@ -236,7 +235,11 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
                         })
                         .style(
                             Style::new()
-                                .color(if dnd.get() { theme.get().palette.accent } else { theme.get().palette.text_muted })
+                                .color(if dnd.get() {
+                                    theme.get().palette.accent
+                                } else {
+                                    theme.get().palette.text_muted
+                                })
                                 .font(type_label_small()),
                         ),
                     ),
@@ -247,37 +250,57 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
                     .padding(0, 12)
                     .radius(RADIUS_PILL)
                     .background(if dnd.get() {
-                        Color::rgba(theme.get().palette.accent.r, theme.get().palette.accent.g, theme.get().palette.accent.b, 0x2D)
+                        Color::rgba(
+                            theme.get().palette.accent.r,
+                            theme.get().palette.accent.g,
+                            theme.get().palette.accent.b,
+                            0x2D,
+                        )
                     } else {
                         theme.get().palette.surface_alt
                     })
                     .border(
                         1.0,
                         if dnd.get() {
-                            Color::rgba(theme.get().palette.accent.r, theme.get().palette.accent.g, theme.get().palette.accent.b, 0x73)
+                            Color::rgba(
+                                theme.get().palette.accent.r,
+                                theme.get().palette.accent.g,
+                                theme.get().palette.accent.b,
+                                0x73,
+                            )
                         } else {
                             theme.get().palette.border
                         },
-                    ).color(theme.get().palette.text)
+                    )
+                    .color(theme.get().palette.text)
             })
             .cursor(CursorShape::Pointer)
             .on_click(move |_| dnd_toggle()),
         )
         .child(
-            Button::new(
-                crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 11.0),
-            )
+            Button::new(crate::ui::icon_text_fn(
+                move || crate::icons::Icon::Settings,
+                move || false,
+                move || theme.get().palette.text_muted,
+                11.0,
+            ))
             .style(
                 Style::new()
                     .width(28.0)
                     .height(26.0)
                     .radius(RADIUS_LG)
                     .background(theme.get().palette.surface_alt)
-                    .border(1.0, theme.get().palette.border).color(theme.get().palette.text),
+                    .border(1.0, theme.get().palette.border)
+                    .color(theme.get().palette.text),
             )
             .hover_style(
                 Style::new()
-                    .background(Color::rgba(theme.get().palette.danger.r, theme.get().palette.danger.g, theme.get().palette.danger.b, 0x3A))
+                    .background(Color::rgba(
+                        theme.get().palette.danger.r,
+                        theme.get().palette.danger.g,
+                        theme.get().palette.danger.b,
+                        0x3A,
+                    ))
                     .border(1.0, theme.get().palette.danger)
                     .color(theme.get().palette.danger),
             )
@@ -292,7 +315,7 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
         .padding(3, 3)
         .style(
             Style::new()
-                .width(TAB_CONTENT_W)
+                .width(layout.content_width)
                 .height(34.0)
                 .radius(RADIUS_MD)
                 .background(theme.get().palette.surface_alt)
@@ -333,7 +356,8 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
                             } else {
                                 Color::rgba(0, 0, 0, 0)
                             },
-                        ).color(theme.get().palette.text)
+                        )
+                        .color(theme.get().palette.text)
                 })
                 .cursor(CursorShape::Pointer)
                 .on_click(move |_| time_filter.set(label.clone()))
@@ -344,7 +368,7 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
         .gap(PANE_GAP as u32)
         .justify(Justify::Center)
         .align(Align::Center)
-        .style(Style::new().width(TAB_CONTENT_W).grow(1.0))
+        .style(Style::new().width(layout.content_width).grow(1.0))
         .child(
             Column::new()
                 .align(Align::Center)
@@ -382,7 +406,11 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
                     "No New Notifications".to_string()
                 }
             })
-            .style(Style::new().color(theme.get().palette.text).font(type_title_medium())),
+            .style(
+                Style::new()
+                    .color(theme.get().palette.text)
+                    .font(type_title_medium()),
+            ),
         )
         .child(
             Text::new(move || {
@@ -404,7 +432,7 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
     let list_view = Column::new()
         .gap(8)
         .align(Align::Stretch)
-        .style(Style::new().width(TAB_CONTENT_W))
+        .style(Style::new().width(layout.content_width))
         .children_keyed(
             move || grouped.get(),
             |g| g.app_name.clone(),
@@ -433,7 +461,12 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
                                             .background(theme.get().palette.surface_alt)
                                             .border(1.0, theme.get().palette.border),
                                     )
-                                    .child(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.accent, 13.0)),
+                                    .child(crate::ui::icon_text_fn(
+                                        move || crate::icons::Icon::Settings,
+                                        move || false,
+                                        move || theme.get().palette.accent,
+                                        13.0,
+                                    )),
                             )
                             .child(
                                 Column::new()
@@ -522,11 +555,7 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
                                             })
                                             .max_lines(move || {
                                                 let g = group.clone();
-                                                if g.get().expanded {
-                                                    8
-                                                } else {
-                                                    2
-                                                }
+                                                if g.get().expanded { 8 } else { 2 }
                                             })
                                             .elide(Elide::End)
                                         },
@@ -584,16 +613,21 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
                                                         .font(type_label_small()),
                                                 ),
                                             )
-                                            .child(Text::new(arrow).style(
-                                                Style::new().font(icon(8.0)).color(theme.get().palette.text_muted),
-                                            )),
+                                            .child(
+                                                Text::new(arrow).style(
+                                                    Style::new()
+                                                        .font(icon(8.0))
+                                                        .color(theme.get().palette.text_muted),
+                                                ),
+                                            ),
                                     )
                                     .style(
                                         Style::new()
                                             .height(20.0)
                                             .radius(RADIUS_SM)
                                             .background(theme.get().palette.surface_alt)
-                                            .border(1.0, theme.get().palette.border).color(theme.get().palette.text),
+                                            .border(1.0, theme.get().palette.border)
+                                            .color(theme.get().palette.text),
                                     )
                                     .cursor(CursorShape::Pointer)
                                     .on_click(move |_| toggle_group_btn())
@@ -608,7 +642,12 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
                                 ),
                             )
                             .child(
-                                Button::new(crate::ui::icon_text_fn(move || crate::icons::Icon::Settings, move || false, move || theme.get().palette.text_muted, 10.0))
+                                Button::new(crate::ui::icon_text_fn(
+                                    move || crate::icons::Icon::Settings,
+                                    move || false,
+                                    move || theme.get().palette.text_muted,
+                                    10.0,
+                                ))
                                 .style(
                                     Style::new()
                                         .width(22.0)
@@ -618,7 +657,12 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
                                 )
                                 .hover_style(
                                     Style::new()
-                                        .background(Color::rgba(theme.get().palette.danger.r, theme.get().palette.danger.g, theme.get().palette.danger.b, 0x3A))
+                                        .background(Color::rgba(
+                                            theme.get().palette.danger.r,
+                                            theme.get().palette.danger.g,
+                                            theme.get().palette.danger.b,
+                                            0x3A,
+                                        ))
                                         .border(1.0, theme.get().palette.danger)
                                         .color(theme.get().palette.danger),
                                 )
@@ -636,9 +680,13 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
                             let group = group.clone();
                             Column::new()
                                 .gap(4)
-                                .child(Row::new().style(
-                                    Style::new().height(1.0).background(theme.get().palette.border),
-                                ))
+                                .child(
+                                    Row::new().style(
+                                        Style::new()
+                                            .height(1.0)
+                                            .background(theme.get().palette.border),
+                                    ),
+                                )
                                 .children_keyed(
                                     move || group.get().items[1..].to_vec(),
                                     |i| i.id.to_string(),
@@ -675,7 +723,12 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
                                                         Text::new(move || time_ago(timestamp))
                                                             .style(
                                                                 Style::new()
-                                                                    .color(theme.get().palette.text_muted)
+                                                                    .color(
+                                                                        theme
+                                                                            .get()
+                                                                            .palette
+                                                                            .text_muted,
+                                                                    )
                                                                     .font(type_label_small()),
                                                             ),
                                                     ),
@@ -702,8 +755,8 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
         .gap(PANE_GAP as u32)
         .style(
             Style::new()
-                .width(EXPANDED_W)
-                .height(EXPANDED_H)
+                .width(layout.content_width)
+                .height(layout.content_height)
                 .padding_top(TAB_MARGIN_TOP as u32)
                 .padding_bottom(TAB_MARGIN_BOTTOM as u32)
                 .padding_left(TAB_MARGIN_X as u32)
@@ -714,11 +767,11 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>) -> Column {
         .child(filter_row)
         .child(
             Column::new()
-                .style(Style::new().width(TAB_CONTENT_W).grow(1.0))
+                .style(Style::new().width(layout.content_width).grow(1.0))
                 .child(empty_state)
                 .child(
                     ScrollView::new(list_view)
-                        .style(Style::new().width(TAB_CONTENT_W).grow(1.0))
+                        .style(Style::new().width(layout.content_width).grow(1.0))
                         .visible(move || !grouped.get().is_empty()),
                 ),
         )

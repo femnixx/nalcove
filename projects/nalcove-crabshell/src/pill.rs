@@ -1,171 +1,184 @@
 //! The collapsed pill (state 0): audio thumbnail, title, and visualizer
 //! while playing; date/time when idle.
 
-use crabshell::prelude::*;
 use crate::icons::Icon;
 use crate::theme::*;
+use crabshell::prelude::*;
 
 /// The album-art thumbnail is a square; one size for the frame and the image
 /// so the artwork can't be laid out at a different aspect.
 const THUMB: f32 = 32.0;
 
 pub fn pill(cx: &Cx, theme: Memo<Theme>) -> Stack {
-	let mpris = cx.mpris();
-	let players = mpris.players();
-	let active_player = cx.memo(move || players.with(|list| crate::tabs::media::select_display_player(list)));
-	let title = cx.memo(move || {
-		active_player.with(|p| {
-			p.as_ref().map_or_else(|| "Nothing playing".to_string(), |p| p.title.clone())
-		})
-	});
-	let art_path = cx.memo(move || {
-		active_player.with(|p| {
-			p.as_ref().and_then(|p| {
-				let url = p.art_url.trim();
-				if url.is_empty() {
-					None
-				} else {
-					url.strip_prefix("file://").map(std::path::PathBuf::from)
-				}
-			})
-		})
-	});
-	let playing = cx.memo(move || {
-		active_player.with(|p| p.as_ref().is_some_and(|p| p.status == PlaybackStatus::Playing))
-	});
-	// Show the track (playing or paused) so the pill agrees with the peek Nook
-	// and home mini player; only a fully idle state falls back to the clock.
-	let has_media = cx.memo(move || active_player.with(|p| p.is_some()));
-	// Ticks a signal every frame while playing, so the bars below re-run
-	// their styles. A plain clock read here is not reactive and would freeze.
-	let time = cx.frames(move || playing.get());
-	let bar = move |phase: f32, amp: f32, freq: f32| {
-		let time = time;
-		let playing = playing;
-		let theme = theme;
-		Stack::new().style(move || {
-			let t = theme.get();
-			let time = time.get().as_secs_f32();
-			let h = if playing.get() {
-				4.0 + amp * (time * freq + phase).sin().abs()
-			} else {
-				4.0
-			};
-			Style::new().width(4.0).height(h).radius(RADIUS_XS).background(t.palette.accent)
-		})
-	};
+    let mpris = cx.mpris();
+    let players = mpris.players();
+    let active_player =
+        cx.memo(move || players.with(|list| crate::tabs::media::select_display_player(list)));
+    let title = cx.memo(move || {
+        active_player.with(|p| {
+            p.as_ref()
+                .map_or_else(|| "Nothing playing".to_string(), |p| p.title.clone())
+        })
+    });
+    let art_path = cx.memo(move || {
+        active_player.with(|p| {
+            p.as_ref().and_then(|p| {
+                let url = p.art_url.trim();
+                if url.is_empty() {
+                    None
+                } else {
+                    url.strip_prefix("file://").map(std::path::PathBuf::from)
+                }
+            })
+        })
+    });
+    let playing = cx.memo(move || {
+        active_player.with(|p| {
+            p.as_ref()
+                .is_some_and(|p| p.status == PlaybackStatus::Playing)
+        })
+    });
+    // Show the track (playing or paused) so the pill agrees with the peek Nook
+    // and home mini player; only a fully idle state falls back to the clock.
+    let has_media = cx.memo(move || active_player.with(|p| p.is_some()));
+    // Ticks a signal every frame while playing, so the bars below re-run
+    // their styles. A plain clock read here is not reactive and would freeze.
+    let time = cx.frames(move || playing.get());
+    let bar = move |phase: f32, amp: f32, freq: f32| {
+        let time = time;
+        let playing = playing;
+        let theme = theme;
+        Stack::new().style(move || {
+            let t = theme.get();
+            let time = time.get().as_secs_f32();
+            let h = if playing.get() {
+                4.0 + amp * (time * freq + phase).sin().abs()
+            } else {
+                4.0
+            };
+            Style::new()
+                .width(4.0)
+                .height(h)
+                .radius(RADIUS_XS)
+                .background(t.palette.accent)
+        })
+    };
 
-	// Idle behavior: show the track (playing or paused) so the pill agrees with
-	// the peek Nook and home mini player; only a fully idle state falls back
-	// to the date/time view.
-	let show_media = has_media;
+    // Idle behavior: show the track (playing or paused) so the pill agrees with
+    // the peek Nook and home mini player; only a fully idle state falls back
+    // to the date/time view.
+    let show_media = has_media;
 
-	// Clock (date/time) view for the idle state.
-	let clock = cx.clock(Precision::Minute);
-	let clock_time = move || clock.with(|c| c.strftime("%H:%M").to_string());
-	let clock_date = move || clock.with(|c| c.strftime("%a %-d").to_string());
+    // Clock (date/time) view for the idle state.
+    let clock = cx.clock(Precision::Minute);
+    let clock_time = move || clock.with(|c| c.strftime("%H:%M").to_string());
+    let clock_date = move || clock.with(|c| c.strftime("%a %-d").to_string());
 
-	let media = Row::new()
-		.gap(8)
-		.padding(SPACE_XS as u32, CARD_PADDING_COMPACT as u32)
-		.align(Align::Center)
-		.style(Style::new().width(PILL_W).height(PILL_H))
-		.child(
-			// Thumbnail
-			Stack::new()
-				.style(
-					move || {
-						let t = theme.get();
-						Style::new()
-							.width(THUMB)
-							.height(THUMB)
-							.background(t.palette.surface_alt)
-							.border(1.0, t.palette.border)
-							.radius(RADIUS_SM)
-							.clip(true)
-					},
-				)
-				.child_when(
-					move || art_path.get().is_some(),
-					move |_cx| {
-						let path = art_path.get().unwrap();
-						Image::new(path)
-							.fit(Fit::Cover)
-							.width(THUMB as u32)
-							.height(THUMB as u32)
-					},
-				)
-				.child_when(
-					move || art_path.get().is_none(),
-					move |_cx| {
-						Column::new()
-							.align(Align::Center)
-							.justify(Justify::Center)
-							.style(Style::new().width(THUMB).height(THUMB))
-								.child(
-									Text::new(Icon::Media.as_str())
-										.style(move || {
-											let t = theme.get();
-											Style::new()
-												.font(icon(18.0))
-												.line_height(0.85)
-												.color(t.palette.accent)
-										}),
-								)
-					},
-				),
-		)
-		.child(
-			Text::new(move || {
-				let t = title.get();
-				let a = active_player.with(|p| p.as_ref().map(|p| if p.artists.is_empty() { "Unknown Artist".to_string() } else { p.artists.join(", ") }).unwrap_or_default());
-				format!("{}  •  {}", t, a)
-			})
-				.elide(Elide::End)
-				.style(move || {
-					let t = theme.get();
-					Style::new().color(t.palette.text).font(type_title_small()).grow(1.0)
-				}),
-		)
-		.child(
-			// Visualizer
-			Row::new()
-				.gap(2)
-				.align(Align::Center)
-				.style(Style::new().width(40.0).height(22.0))
-				.child(bar(0.0, 14.0, 2.0))
-				.child(bar(1.3, 9.0, 2.3))
-				.child(bar(2.6, 16.0, 1.9))
-				.child(bar(3.9, 7.0, 2.1))
-				.child(bar(5.2, 12.0, 2.4))
-				.child(bar(6.5, 10.0, 2.0)),
-		)
-		.visible(move || show_media.get());
+    let media = Row::new()
+        .gap(8)
+        .padding(SPACE_XS as u32, CARD_PADDING_COMPACT as u32)
+        .align(Align::Center)
+        .style(Style::new().width(PILL_W).height(PILL_H))
+        .child(
+            // Thumbnail
+            Stack::new()
+                .style(move || {
+                    let t = theme.get();
+                    Style::new()
+                        .width(THUMB)
+                        .height(THUMB)
+                        .background(t.palette.surface_alt)
+                        .border(1.0, t.palette.border)
+                        .radius(RADIUS_SM)
+                        .clip(true)
+                })
+                .child_when(
+                    move || art_path.get().is_some(),
+                    move |_cx| {
+                        let path = art_path.get().unwrap();
+                        Image::new(path)
+                            .fit(Fit::Cover)
+                            .width(THUMB as u32)
+                            .height(THUMB as u32)
+                    },
+                )
+                .child_when(
+                    move || art_path.get().is_none(),
+                    move |_cx| {
+                        Column::new()
+                            .align(Align::Center)
+                            .justify(Justify::Center)
+                            .style(Style::new().width(THUMB).height(THUMB))
+                            .child(Text::new(Icon::Media.as_str()).style(move || {
+                                let t = theme.get();
+                                Style::new()
+                                    .font(icon(18.0))
+                                    .line_height(0.85)
+                                    .color(t.palette.accent)
+                            }))
+                    },
+                ),
+        )
+        .child(
+            Text::new(move || {
+                let t = title.get();
+                let a = active_player.with(|p| {
+                    p.as_ref()
+                        .map(|p| {
+                            if p.artists.is_empty() {
+                                "Unknown Artist".to_string()
+                            } else {
+                                p.artists.join(", ")
+                            }
+                        })
+                        .unwrap_or_default()
+                });
+                format!("{}  •  {}", t, a)
+            })
+            .elide(Elide::End)
+            .style(move || {
+                let t = theme.get();
+                Style::new()
+                    .color(t.palette.text)
+                    .font(type_title_small())
+                    .grow(1.0)
+            }),
+        )
+        .child(
+            // Visualizer
+            Row::new()
+                .gap(2)
+                .align(Align::Center)
+                .style(Style::new().width(40.0).height(22.0))
+                .child(bar(0.0, 14.0, 2.0))
+                .child(bar(1.3, 9.0, 2.3))
+                .child(bar(2.6, 16.0, 1.9))
+                .child(bar(3.9, 7.0, 2.1))
+                .child(bar(5.2, 12.0, 2.4))
+                .child(bar(6.5, 10.0, 2.0)),
+        )
+        .visible(move || show_media.get());
 
-	let clock_view = Row::new()
-		.gap(10)
-		.padding(SPACE_SM as u32, CARD_PADDING as u32)
-		.align(Align::Center)
-		.style(Style::new().width(PILL_W - 32.0).height(PILL_H - 8.0))
-		.child(Text::new(clock_time).style(
-			move || {
-				let t = theme.get();
-				Style::new().color(t.palette.text).font(type_title_medium())
-			},
-		))
-		.child(Spacer::new())
-		.child(
-			Text::new(clock_date).style(
-				move || {
-					let t = theme.get();
-					Style::new().color(t.palette.text_muted).font(type_body_small())
-				},
-			),
-		)
-		.visible(move || !show_media.get());
+    let clock_view = Row::new()
+        .gap(10)
+        .padding(SPACE_SM as u32, CARD_PADDING as u32)
+        .align(Align::Center)
+        .style(Style::new().width(PILL_W - 32.0).height(PILL_H - 8.0))
+        .child(Text::new(clock_time).style(move || {
+            let t = theme.get();
+            Style::new().color(t.palette.text).font(type_title_medium())
+        }))
+        .child(Spacer::new())
+        .child(Text::new(clock_date).style(move || {
+            let t = theme.get();
+            Style::new()
+                .color(t.palette.text_muted)
+                .font(type_body_small())
+        }))
+        .visible(move || !show_media.get());
 
-	Stack::new()
-		.style(Style::new().width(PILL_W).height(PILL_H))
-		.child(media)
-		.child(clock_view)
+    Stack::new()
+        .style(Style::new().width(PILL_W).height(PILL_H))
+        .child(media)
+        .child(clock_view)
 }
