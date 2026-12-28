@@ -796,6 +796,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     Row::new()
                         .gap(PANE_GAP as u32)
                         .align(Align::Center)
+                        .justify(Justify::Center)
                         .child(abox((
                             power_actions[0].0,
                             power_actions[0].1,
@@ -817,6 +818,7 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     Row::new()
                         .gap(PANE_GAP as u32)
                         .align(Align::Center)
+                        .justify(Justify::Center)
                         .child(abox((
                             power_actions[2].0,
                             power_actions[2].1,
