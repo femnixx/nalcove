@@ -718,13 +718,24 @@ pub fn window(
                         let theme = globals.current_theme;
                         let globals = globals.clone();
                         let opacity_signal = globals.signals.opacity;
-                        let tab_layout = cx.memo(move || TabLayout {
-                            // Subtract the Notch's exact horizontal outer padding (24px total) so no
-                            // tab control touches or clips the right edge, plus a
-                            // 12px bottom margin so content never clips at the
-                            // hub's bottom border.
-                            content_width: w_now.get() - 24.0,
-                            content_height: (h_now.get() - header_h.get()).max(0.0) - 12.0,
+                        // The expanded hub is a fixed HUB_W wide with a fixed body height
+                        // (header_h + HUB_BODY_H), so its tab budget is stable
+                        // while the shape springs open. Deriving it from the
+                        // animated w_now/h_now made the first frames compact
+                        // (<820px) and the keyed tab kept that stale layout
+                        // until a tab switch rebuilt it.
+                        let tab_layout = cx.memo(move || {
+                            if state() == 2 {
+                                TabLayout {
+                                    content_width: HUB_W - 24.0,
+                                    content_height: HUB_BODY_H - 12.0,
+                                }
+                            } else {
+                                TabLayout {
+                                    content_width: w_now.get() - 24.0,
+                                    content_height: (h_now.get() - header_h.get()).max(0.0) - 12.0,
+                                }
+                            }
                         });
                         let collapse_to_peek_header = make_collapse_to_peek();
                         let header = header_widget(
@@ -783,11 +794,12 @@ pub fn window(
                                     .padding_bottom(12)
                             })
                             .children_keyed(
-                                move || vec![current_tab.get()],
-                                |tab| tab.clone(),
-                                move |cx, tab| {
-                                    let tab = tab.get();
-                                    match tab.as_str() {
+                                move || vec![(current_tab.get(), state() == 2)],
+                                |(tab, expanded)| (tab.clone(), *expanded),
+                                move |cx, item| {
+                                    let (tab, _expanded) = item.get();
+                                    let tab = tab.as_str();
+                                    match tab {
                                         "Home" => home_tab(
                                             cx,
                                             globals.clone(),
@@ -881,7 +893,7 @@ pub fn window(
                                             globals.clone(),
                                             tab_layout.get(),
                                         )),
-                                        _ => Column::new().child(placeholder(cx, &tab)),
+                                        _ => Column::new().child(placeholder(cx, tab)),
                                     }
                                 },
                             );
