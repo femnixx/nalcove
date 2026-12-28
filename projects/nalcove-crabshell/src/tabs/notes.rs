@@ -317,7 +317,6 @@ pub fn notes_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         .align(Align::Start)
         .justify(Justify::Start)
         .gap(8)
-        .padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
         .style(
             Style::new()
                 .width(layout.content_width)

@@ -2987,7 +2987,17 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     // Use m3_tab_shell as the outer wrapper so nothing can overflow layout.content_width x layout.content_height.
     // m3_split_two gives the canvas ~58% of the width and lets the inspector
     // fill the remaining columns flush to the right edge.
-    m3_tab_shell(m3_split_two(left_w, left_card, right_card))
+    m3_tab_shell(
+        m3_split_two(
+            layout.content_width,
+            layout.content_height,
+            left_w,
+            left_card,
+            right_card,
+        ),
+        layout.content_width,
+        layout.content_height,
+    )
 }
 
 #[cfg(test)]

@@ -757,10 +757,6 @@ pub fn notifs_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             Style::new()
                 .width(layout.content_width)
                 .height(layout.content_height)
-                .padding_top(TAB_MARGIN_TOP as u32)
-                .padding_bottom(TAB_MARGIN_BOTTOM as u32)
-                .padding_left(TAB_MARGIN_X as u32)
-                .padding_right(TAB_MARGIN_X as u32)
                 .color(theme.get().palette.text),
         )
         .child(header)

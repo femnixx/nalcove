@@ -1012,7 +1012,6 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
                 .style(
                     Style::new()
                         .height(layout.content_height)
-                        .padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
                         .color(theme.get().palette.text),
                 )
                 .child(left)

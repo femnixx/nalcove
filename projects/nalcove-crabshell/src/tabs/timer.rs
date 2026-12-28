@@ -950,8 +950,10 @@ pub fn timer_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     // ---- Right column: 7-day stats card ----
 
     // The right card stretches to fill the remaining width; derive its
-    // content width so the chart and bar reach the container edges.
-    let right_w = layout.content_width - (TAB_MARGIN_X * 2.0) - ROW_GAP - LEFT_W;
+    // content width so the chart and bar reach the container edges. The
+    // envelope (notch body padding + content_width) already provides the
+    // outer margins, so no additional inset is subtracted here.
+    let right_w = layout.content_width - ROW_GAP - LEFT_W;
     let chart_w = (right_w - (CARD_PADDING * 2.0)).max(0.0);
     let chart_col_w = ((chart_w - (8.0 * 6.0)) / 7.0).max(0.0);
     let chart = Row::new()
@@ -1141,8 +1143,6 @@ pub fn timer_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 Column::new()
                     .style(
                         Style::new()
-                            .padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
-                            .padding_bottom(TAB_MARGIN_BOTTOM as u32)
                             .width(layout.content_width)
                             .height(layout.content_height)
                             .color(theme.get().palette.text),

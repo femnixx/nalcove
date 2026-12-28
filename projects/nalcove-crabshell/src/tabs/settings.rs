@@ -31,9 +31,6 @@ use crate::theme::{
     Polarity,
     RADIUS_MD,
     RADIUS_SM,
-    TAB_MARGIN_BOTTOM,
-    TAB_MARGIN_TOP,
-    TAB_MARGIN_X,
     Theme,
     Tone,
     WallpaperMode,
@@ -3540,8 +3537,6 @@ pub fn settings_tab(
             Style::new()
                 .width(layout.content_width)
                 .height(layout.content_height)
-                .padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
-                .padding_bottom(TAB_MARGIN_BOTTOM as u32)
                 .color(t.palette.text)
         })
         .child(

@@ -719,11 +719,12 @@ pub fn window(
                         let globals = globals.clone();
                         let opacity_signal = globals.signals.opacity;
                         let tab_layout = cx.memo(move || TabLayout {
-                            // Subtract the Notch's exact horizontal outer
-                            // padding (24px total) so no tab control touches
-                            // or clips the right edge.
+                            // Subtract the Notch's exact horizontal outer padding (24px total) so no
+                            // tab control touches or clips the right edge, plus a
+                            // 12px bottom margin so content never clips at the
+                            // hub's bottom border.
                             content_width: w_now.get() - 24.0,
-                            content_height: (h_now.get() - header_h.get()).max(0.0),
+                            content_height: (h_now.get() - header_h.get()).max(0.0) - 12.0,
                         });
                         let collapse_to_peek_header = make_collapse_to_peek();
                         let header = header_widget(
@@ -778,6 +779,8 @@ pub fn window(
                                 Style::new()
                                     .width(w_now.get())
                                     .height((h_now.get() - header_h.get()).max(0.0))
+                                    .padding(0, 12)
+                                    .padding_bottom(12)
                             })
                             .children_keyed(
                                 move || vec![current_tab.get()],

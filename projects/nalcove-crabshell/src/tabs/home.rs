@@ -1455,6 +1455,8 @@ pub fn home_tab(
                 )
                 .child(left_col)
                 .child(right_col),
+            layout.content_width,
+            layout.content_height,
         )
     } else {
         let right_column = Column::new()
@@ -1482,6 +1484,8 @@ pub fn home_tab(
                 .child(notes_card)
                 .child(bt_card)
                 .child(right_column),
+            layout.content_width,
+            layout.content_height,
         )
     }
 }

@@ -458,8 +458,6 @@ pub fn bluetooth_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         .gap(PANE_GAP as u32)
         .style(
             Style::new()
-                .padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
-                .padding_bottom(TAB_MARGIN_BOTTOM as u32)
                 .width(layout.content_width)
                 .height(layout.content_height)
                 .color(theme.get().palette.text),

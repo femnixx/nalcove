@@ -1329,6 +1329,8 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     ),
             )
             .child(if show_empty { empty_col } else { list_col }),
+        layout.content_width,
+        layout.content_height,
     )
 }
 

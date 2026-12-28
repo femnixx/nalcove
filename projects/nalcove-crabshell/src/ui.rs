@@ -71,48 +71,49 @@ pub fn icon_text_fn(
 // Layout enforcers
 // ---------------------------------------------------------------------------
 
-/// Wraps every tab's content in `EXPANDED_W` × `EXPANDED_H` with symmetric
-/// padding, constraining the inner slot strictly to `TAB_CONTENT_W` ×
-/// `TAB_CONTENT_H` with `.clip(true)` so no child element can ever spill
-/// past the notch border.
-pub fn m3_tab_shell(content: impl Widget + 'static) -> Column {
+/// Clip-wraps tab content to the exact `content_width × content_height` budget
+/// handed down by the Notch layout, so no child can spill past the notch
+/// edges. Horizontal/vertical margins come from the envelope (the notch body
+/// padding + the 24px/12px content budget), not from this wrapper — the
+/// content already arrives sized to `content_width × content_height`.
+pub fn m3_tab_shell(
+    content: impl Widget + 'static,
+    content_width: f32,
+    content_height: f32,
+) -> Column {
     Column::new()
         .style(
             Style::new()
-                .width(EXPANDED_W)
-                .height(EXPANDED_H)
-                .padding(TAB_MARGIN_TOP as u32, TAB_MARGIN_X as u32)
-                .padding_bottom(TAB_MARGIN_BOTTOM as u32),
+                .width(content_width)
+                .height(content_height)
+                .clip(true),
         )
-        .child(
-            Column::new()
-                .style(
-                    Style::new()
-                        .width(TAB_CONTENT_W)
-                        .height(TAB_CONTENT_H)
-                        .clip(true),
-                )
-                .child(content),
-        )
+        .child(content)
 }
 
 /// Two-column split inside the tab content bounds. The left column takes
 /// `left_w`; the right column fills the remaining width. Both columns are
 /// constrained to `TAB_CONTENT_H`.
-pub fn m3_split_two(left_w: f32, left: impl Widget + 'static, right: impl Widget + 'static) -> Row {
+pub fn m3_split_two(
+    content_width: f32,
+    content_height: f32,
+    left_w: f32,
+    left: impl Widget + 'static,
+    right: impl Widget + 'static,
+) -> Row {
     let gap = PANE_GAP;
-    let right_w = (TAB_CONTENT_W - left_w - gap).max(0.0);
+    let right_w = (content_width - left_w - gap).max(0.0);
     Row::new()
         .gap(gap as u32)
-        .style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H))
+        .style(Style::new().width(content_width).height(content_height))
         .child(
             Column::new()
-                .style(Style::new().width(left_w).height(TAB_CONTENT_H))
+                .style(Style::new().width(left_w).height(content_height))
                 .child(left),
         )
         .child(
             Column::new()
-                .style(Style::new().width(right_w).height(TAB_CONTENT_H))
+                .style(Style::new().width(right_w).height(content_height))
                 .child(right),
         )
 }
@@ -121,6 +122,8 @@ pub fn m3_split_two(left_w: f32, left: impl Widget + 'static, right: impl Widget
 /// `w1` and `w2`; column 3 fills the remaining width. All columns are
 /// constrained to `TAB_CONTENT_H`.
 pub fn m3_split_three(
+    content_width: f32,
+    content_height: f32,
     w1: f32,
     w2: f32,
     c1: impl Widget + 'static,
@@ -128,23 +131,23 @@ pub fn m3_split_three(
     c3: impl Widget + 'static,
 ) -> Row {
     let gap = PANE_GAP * 2.0;
-    let w3 = (TAB_CONTENT_W - w1 - w2 - gap).max(0.0);
+    let w3 = (content_width - w1 - w2 - gap).max(0.0);
     Row::new()
         .gap(gap as u32)
-        .style(Style::new().width(TAB_CONTENT_W).height(TAB_CONTENT_H))
+        .style(Style::new().width(content_width).height(content_height))
         .child(
             Column::new()
-                .style(Style::new().width(w1).height(TAB_CONTENT_H))
+                .style(Style::new().width(w1).height(content_height))
                 .child(c1),
         )
         .child(
             Column::new()
-                .style(Style::new().width(w2).height(TAB_CONTENT_H))
+                .style(Style::new().width(w2).height(content_height))
                 .child(c2),
         )
         .child(
             Column::new()
-                .style(Style::new().width(w3).height(TAB_CONTENT_H))
+                .style(Style::new().width(w3).height(content_height))
                 .child(c3),
         )
 }
