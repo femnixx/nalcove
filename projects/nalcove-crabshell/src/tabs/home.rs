@@ -294,19 +294,27 @@ pub fn home_tab(
         let lon = value.get("lon")?.as_f64()?;
         Some((lat, lon))
     });
-    let weather = cx.weather(
-        weather_location.map_or(
-            Location::Coordinates {
-                latitude: 52.52,
-                longitude: 13.40,
-            },
-            |(lat, lon)| Location::Coordinates {
-                latitude: lat,
-                longitude: lon,
-            },
-        ),
-        Units::Metric,
-    );
+    let weather_http = {
+        let (lat, lon) = weather_location.unwrap_or((52.52, 13.40));
+        let url = format!(
+            "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}\
+             &current=temperature_2m,weather_code&timezone=auto"
+        );
+        cx.http_get(url).stopped()
+    };
+    let weather_now = cx.memo(move || {
+        let body = weather_http.body().get()?;
+        let value: serde_json::Value = serde_json::from_str(&body).ok()?;
+        let current = value.get("current")?;
+        let temperature = current.get("temperature_2m")?.as_f64()?;
+        let code = current.get("weather_code")?.as_u64()? as u16;
+        Some((temperature, Condition::from_wmo(code)))
+    });
+    weather_http.refresh();
+    let refresh_weather = move || weather_http.refresh();
+    let _weather_interval = cx.interval(Duration::from_secs(60), move || {
+        weather_http.refresh();
+    });
 
     // MPRIS media signals for mini player.
     let mpris = cx.mpris();
@@ -363,6 +371,22 @@ pub fn home_tab(
                 }
             })
         })
+    });
+
+    let art_reload = cx.signal(0u32);
+    let art_last_path = cx.signal(Option::<std::path::PathBuf>::None);
+    let art_last_present = cx.signal(false);
+    let _art_poll = cx.interval(Duration::from_secs(2), move || {
+        let path = mpris_art.get();
+        let present = path.as_ref().map(|p| p.exists()).unwrap_or(false);
+        let changed = path.as_ref() != art_last_path.get().as_ref();
+        let appeared = !art_last_present.get() && present;
+        let disappeared = art_last_present.get() && !present;
+        if changed || appeared || disappeared {
+            art_last_path.set(path.clone());
+            art_last_present.set(present);
+            art_reload.set(art_reload.get() + 1);
+        }
     });
 
     let clock_card = m3_card(theme)
@@ -473,14 +497,13 @@ pub fn home_tab(
                 .padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
                 .child(
                     Row::new()
-                        .gap(6)
+                        .gap(4)
                         .align(Align::Center)
                         .style(Style::new().height(20.0))
                         .child(m3_icon_fn(
                             move || {
                                 weather_icon(
-                                    weather
-                                        .with(|w| w.current.as_ref().map(|c| c.condition.clone())),
+                                    weather_now.with(|now| now.as_ref().map(|(_, cond)| *cond)),
                                 )
                             },
                             move || true,
@@ -489,10 +512,10 @@ pub fn home_tab(
                         ))
                         .child(
                             Text::new(move || {
-                                weather.with(|w| {
-                                    w.current.as_ref().map_or_else(
+                                weather_now.with(|now| {
+                                    now.as_ref().map_or_else(
                                         || "--°".to_string(),
-                                        |c| format!("{:.0}°", c.temperature),
+                                        |(temp, _)| format!("{:.0}°", temp),
                                     )
                                 })
                             })
@@ -504,10 +527,10 @@ pub fn home_tab(
                         )
                         .child(
                             Text::new(move || {
-                                weather.with(|w| {
-                                    w.current.as_ref().map_or_else(
+                                weather_now.with(|now| {
+                                    now.as_ref().map_or_else(
                                         || "--".to_string(),
-                                        |c| condition_label(c.condition).to_string(),
+                                        |(_, cond)| condition_label(*cond).to_string(),
                                     )
                                 })
                             })
@@ -517,7 +540,8 @@ pub fn home_tab(
                                     .color(theme.get().palette.text_muted)
                                     .font(text(10.0)),
                             ),
-                        ),
+                        )
+                        .child(small_icon_button(Icon::Refresh, refresh_weather, theme)),
                 ),
         )
         .child(
@@ -550,26 +574,39 @@ pub fn home_tab(
                                         .radius(6.0)
                                         .background(theme.get().secondary_container()),
                                 )
-                                .child_when(
-                                    move || mpris_art.get().is_some(),
-                                    move |_cx| {
-                                        let path = mpris_art.get().unwrap();
-                                        Image::new(path)
-                                            .decode_size((28, 28))
-                                            .fit(Fit::Cover)
-                                            .width(28)
-                                            .height(28)
+                                .children_keyed(
+                                    move || {
+                                        let path = mpris_art.get();
+                                        let reload = art_reload.get();
+                                        match path.as_ref().filter(|p| p.exists()) {
+                                            Some(p) => vec![(Some(p.clone()), reload)],
+                                            None => vec![(None, u32::MAX)],
+                                        }
                                     },
-                                )
-                                .child_when(
-                                    move || mpris_art.get().is_none(),
-                                    move |_cx| {
-                                        m3_icon_fn(
-                                            move || Icon::Media,
-                                            move || true,
-                                            move || theme.get().on_secondary_container(),
-                                            14.0,
-                                        )
+                                    |(path, reload)| (path.clone(), *reload),
+                                    move |_cx, item| {
+                                        let (path, _reload) = item.get();
+                                        Column::new().child(match path {
+                                            Some(p) => Column::new()
+                                                .align(Align::Center)
+                                                .justify(Justify::Center)
+                                                .child(
+                                                    Image::new(p.clone())
+                                                        .decode_size((28, 28))
+                                                        .fit(Fit::Cover)
+                                                        .width(28)
+                                                        .height(28),
+                                                ),
+                                            None => Column::new()
+                                                .align(Align::Center)
+                                                .justify(Justify::Center)
+                                                .child(m3_icon_fn(
+                                                    move || Icon::Media,
+                                                    move || true,
+                                                    move || theme.get().on_secondary_container(),
+                                                    14.0,
+                                                )),
+                                        })
                                     },
                                 ),
                         )
