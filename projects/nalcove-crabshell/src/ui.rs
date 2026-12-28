@@ -183,9 +183,9 @@ impl TonalElevation {
 }
 
 /// Borderless M3 surface card with explicit tonal elevation, padding, radius
-/// and optional size constraints. `width`/`height` of `None` allow the
-/// layout to size the card; the card is clipped so nested content cannot
-/// spill past its rounded edge.
+/// `width`/`height` of `None` let the card fill its parent bounds (no
+/// hard-coded size), so cards inside narrow columns or short rows cannot
+/// spill past their container or clip at the tab envelope.
 pub fn surface_card(
     theme: Memo<Theme>,
     level: TonalElevation,
@@ -194,30 +194,33 @@ pub fn surface_card(
     width: Option<f32>,
     height: Option<f32>,
 ) -> Column {
-    let width = width.unwrap_or(TAB_CONTENT_W);
-    let height = height.unwrap_or(TAB_CONTENT_H);
     Column::new().padding(padding, padding).style(move || {
         let t = theme.get();
-        Style::new()
-            .width(width)
-            .height(height)
+        let mut style = Style::new()
             .background(level.color(&t))
             .border(0.0, Color::rgba(0, 0, 0, 0))
             .radius(radius)
-            .clip(true)
+            .clip(true);
+        if let Some(w) = width {
+            style = style.width(w);
+        }
+        if let Some(h) = height {
+            style = style.height(h);
+        }
+        style
     })
 }
 
 /// Default M3 card: `surface_container_high`, 16dp radius, 16dp padding,
-/// full content bounds. Borderless by design; elevation is tonal.
+/// fills its parent bounds. Borderless by design; elevation is tonal.
 pub fn m3_card(theme: Memo<Theme>) -> Column {
     surface_card(
         theme,
         TonalElevation::High,
         CARD_PADDING as u32,
         RADIUS_LG,
-        Some(TAB_CONTENT_W),
-        Some(TAB_CONTENT_H),
+        None,
+        None,
     )
 }
 
@@ -228,8 +231,8 @@ pub fn m3_card_compact(theme: Memo<Theme>) -> Column {
         TonalElevation::High,
         CARD_PADDING_COMPACT as u32,
         RADIUS_LG,
-        Some(TAB_CONTENT_W),
-        Some(TAB_CONTENT_H),
+        None,
+        None,
     )
 }
 

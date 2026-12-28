@@ -657,6 +657,90 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     let actions_w = (layout.content_width - 2.0 * PANE_GAP as f32) / 3.0;
     let stack_actions = layout.is_compact() || actions_w < 240.0;
 
+    // Renderers + divider bars for the session action list, so each of the
+    // four options is visually separated (compact stack: horizontal rules
+    // between rows; 2x2 grid: a rule between rows and between columns).
+    let row = |t: (
+        &'static str,
+        &'static str,
+        &'static str,
+        Vec<&'static str>,
+        Color,
+    )| {
+        let (label, glyph, cmd, args, color) = t;
+        let cmd = cmd.to_string();
+        Button::new(
+            Row::new()
+                .gap(12)
+                .align(Align::Center)
+                .child(Text::new(glyph).style(Style::new().font(icon(18.0)).color(color)))
+                .child(
+                    Text::new(label).style(
+                        Style::new()
+                            .color(theme.get().palette.text)
+                            .font(type_title_small()),
+                    ),
+                )
+                .child(Spacer::new().style(Style::new().grow(1.0))),
+        )
+        .style(
+            Style::new()
+                .height(56.0)
+                .radius(RADIUS_MD)
+                .background(theme.get().surface_container_high())
+                .color(theme.get().palette.text),
+        )
+        .cursor(CursorShape::Pointer)
+        .on_click(move |_| run(&cmd, &args))
+    };
+    let abox = |t: (
+        &'static str,
+        &'static str,
+        &'static str,
+        Vec<&'static str>,
+        Color,
+    )| {
+        let (label, glyph, cmd, args, color) = t;
+        let cmd = cmd.to_string();
+        Button::new(
+            Column::new()
+                .align(Align::Center)
+                .justify(Justify::Center)
+                .gap(8)
+                .child(Text::new(glyph).style(Style::new().font(icon(16.0)).color(color)))
+                .child(
+                    Text::new(label).style(
+                        Style::new()
+                            .color(theme.get().palette.text)
+                            .font(type_title_small()),
+                    ),
+                ),
+        )
+        .style(
+            Style::new()
+                .height(92.0)
+                .radius(RADIUS_MD)
+                .background(theme.get().surface_container_high())
+                .color(theme.get().palette.text),
+        )
+        .cursor(CursorShape::Pointer)
+        .on_click(move |_| run(&cmd, &args))
+    };
+    let hdiv = || {
+        Row::new().style(
+            Style::new()
+                .height(1.0)
+                .background(theme.get().palette.border),
+        )
+    };
+    let vdiv = || {
+        Column::new().style(
+            Style::new()
+                .width(1.0)
+                .background(theme.get().palette.border),
+        )
+    };
+
     let actions_card = m3_card(theme)
         .style(Style::new().grow(1.0).height(layout.content_height))
         .gap(PANE_GAP as u32)
@@ -672,83 +756,82 @@ pub fn power_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             Column::new()
                 .gap(PANE_GAP as u32)
                 .align(Align::Stretch)
-                .children_keyed(
-                    move || power_actions.to_vec(),
-                    |a| a.0.to_string(),
-                    move |_cx, action| {
-                        let (label, glyph, cmd, args, color) = action.get();
-                        let cmd = cmd.to_string();
-                        let args: Vec<&str> = args.iter().map(|s| *s).collect();
-                        Button::new(
-                            Row::new()
-                                .gap(12)
-                                .align(Align::Center)
-                                .child(
-                                    Text::new(glyph)
-                                        .style(Style::new().font(icon(18.0)).color(color)),
-                                )
-                                .child(
-                                    Text::new(label).style(
-                                        Style::new()
-                                            .color(theme.get().palette.text)
-                                            .font(type_title_small()),
-                                    ),
-                                )
-                                .child(Spacer::new().style(Style::new().grow(1.0))),
-                        )
-                        .style(
-                            Style::new()
-                                .height(56.0)
-                                .radius(RADIUS_MD)
-                                .background(theme.get().surface_container_high())
-                                .color(theme.get().palette.text),
-                        )
-                        .cursor(CursorShape::Pointer)
-                        .on_click(move |_| run(&cmd, &args))
-                    },
-                )
+                .child(row((
+                    power_actions[0].0,
+                    power_actions[0].1,
+                    power_actions[0].2,
+                    power_actions[0].3.clone(),
+                    power_actions[0].4,
+                )))
+                .child(hdiv())
+                .child(row((
+                    power_actions[1].0,
+                    power_actions[1].1,
+                    power_actions[1].2,
+                    power_actions[1].3.clone(),
+                    power_actions[1].4,
+                )))
+                .child(hdiv())
+                .child(row((
+                    power_actions[2].0,
+                    power_actions[2].1,
+                    power_actions[2].2,
+                    power_actions[2].3.clone(),
+                    power_actions[2].4,
+                )))
+                .child(hdiv())
+                .child(row((
+                    power_actions[3].0,
+                    power_actions[3].1,
+                    power_actions[3].2,
+                    power_actions[3].3.clone(),
+                    power_actions[3].4,
+                )))
         } else {
-            Column::new().child(
-                Grid::new()
-                    .columns(2)
-                    .gap(8)
-                    .style(Style::new().grow(1.0))
-                    .children_keyed(
-                        move || power_actions.to_vec(),
-                        |a| a.0.to_string(),
-                        move |_cx, action| {
-                            let (label, glyph, cmd, args, color) = action.get();
-                            let cmd = cmd.to_string();
-                            let args: Vec<&str> = args.iter().map(|s| *s).collect();
-                            Button::new(
-                                Column::new()
-                                    .align(Align::Center)
-                                    .justify(Justify::Center)
-                                    .gap(8)
-                                    .child(
-                                        Text::new(glyph)
-                                            .style(Style::new().font(icon(16.0)).color(color)),
-                                    )
-                                    .child(
-                                        Text::new(label).style(
-                                            Style::new()
-                                                .color(theme.get().palette.text)
-                                                .font(type_title_small()),
-                                        ),
-                                    ),
-                            )
-                            .style(
-                                Style::new()
-                                    .height(92.0)
-                                    .radius(RADIUS_MD)
-                                    .background(theme.get().surface_container_high())
-                                    .color(theme.get().palette.text),
-                            )
-                            .cursor(CursorShape::Pointer)
-                            .on_click(move |_| run(&cmd, &args))
-                        },
-                    ),
-            )
+            Column::new()
+                .gap(PANE_GAP as u32)
+                .align(Align::Stretch)
+                .child(
+                    Row::new()
+                        .gap(PANE_GAP as u32)
+                        .align(Align::Stretch)
+                        .child(abox((
+                            power_actions[0].0,
+                            power_actions[0].1,
+                            power_actions[0].2,
+                            power_actions[0].3.clone(),
+                            power_actions[0].4,
+                        )))
+                        .child(vdiv())
+                        .child(abox((
+                            power_actions[1].0,
+                            power_actions[1].1,
+                            power_actions[1].2,
+                            power_actions[1].3.clone(),
+                            power_actions[1].4,
+                        ))),
+                )
+                .child(hdiv())
+                .child(
+                    Row::new()
+                        .gap(PANE_GAP as u32)
+                        .align(Align::Stretch)
+                        .child(abox((
+                            power_actions[2].0,
+                            power_actions[2].1,
+                            power_actions[2].2,
+                            power_actions[2].3.clone(),
+                            power_actions[2].4,
+                        )))
+                        .child(vdiv())
+                        .child(abox((
+                            power_actions[3].0,
+                            power_actions[3].1,
+                            power_actions[3].2,
+                            power_actions[3].3.clone(),
+                            power_actions[3].4,
+                        ))),
+                )
         });
 
     Column::new()
