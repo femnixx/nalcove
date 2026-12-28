@@ -1007,6 +1007,29 @@ pub fn home_tab(
 
     // Bluetooth card.
     let bt_devices = bluetooth.devices();
+    // Keep the default adapter scanning so the list shows real devices and
+    // tracks their state, and let the refresh button force a fresh scan.
+    let _ = bluetooth.discovery();
+    let bluetooth_scan = bluetooth.clone();
+    let adapter_path = cx.memo(move || {
+        bluetooth_scan
+            .adapters()
+            .get()
+            .first()
+            .map(|adapter| adapter.path.clone())
+            .unwrap_or_default()
+    });
+    let refresh_bluetooth = {
+        let bluetooth = bluetooth.clone();
+        move || {
+            let path = adapter_path.get();
+            if path.is_empty() {
+                let _ = bluetooth.discovery();
+            } else {
+                bluetooth.start_discovery(&path);
+            }
+        }
+    };
     let bt_card = m3_card(theme)
         .style(
             Style::new()
@@ -1028,7 +1051,7 @@ pub fn home_tab(
                     ),
                 )
                 .child(Spacer::new().style(Style::new().grow(1.0)))
-                .child(small_icon_button(Icon::Refresh, || {}, theme))
+                .child(small_icon_button(Icon::Refresh, refresh_bluetooth, theme))
                 .child(small_icon_button(
                     Icon::Bluetooth,
                     || run("blueman-manager", &[]),
