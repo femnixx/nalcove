@@ -504,10 +504,22 @@ fn ddc_display_for(outputs: &[Output], name: &str) -> Option<i32> {
         .map(|i| (i + 1) as i32)
 }
 
+/// Resolve the actual backlight device name for brightnessctl. The output
+/// name (e.g. `eDP-1`) is not a brightnessctl device; the real device lives
+/// under `/sys/class/backlight` (e.g. `nvidia_0`, `intel_backlight`).
+fn backlight_device() -> Option<String> {
+    std::fs::read_dir("/sys/class/backlight")
+        .ok()?
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .find(|n| !n.is_empty())
+}
+
 /// Read current brightness percent (0..100) for an output using `brightnessctl`.
-fn brightnessctl_percent(name: &str) -> Option<f32> {
+fn brightnessctl_percent(_name: &str) -> Option<f32> {
+    let dev = backlight_device()?;
     let output = Command::new("brightnessctl")
-        .args(["-m", "-d", name, "b"])
+        .args(["-m", "-d", &dev, "b"])
         .output()
         .ok()?;
     if !output.status.success() {
@@ -528,11 +540,12 @@ fn brightnessctl_percent(name: &str) -> Option<f32> {
 }
 
 /// Apply brightness percent via `brightnessctl set <pct>%`.
-fn brightnessctl_set(name: &str, percent: f32) {
+fn brightnessctl_set(_name: &str, percent: f32) {
+    let Some(dev) = backlight_device() else { return; };
     let _ = Command::new("brightnessctl")
         .args([
             "-d",
-            name,
+            &dev,
             "set",
             &format!("{:.0}%", percent.clamp(0.0, 100.0)),
         ])
