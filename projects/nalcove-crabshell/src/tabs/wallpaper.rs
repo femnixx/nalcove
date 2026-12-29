@@ -171,6 +171,19 @@ pub fn wallpaper_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         let name = entry.name.clone();
         let choose = choose;
         let select_path = path.clone();
+        let pop_path = path.clone();
+        let pop_scale = _cx
+            .animation(
+                move || {
+                    if selected.get().as_deref() == Some(pop_path.as_str()) {
+                        1.0_f32
+                    } else {
+                        0.0_f32
+                    }
+                },
+                move || Transition::spring(expressive_spring(theme.get().reduced_motion)),
+            )
+            .value();
         let content = if is_dir {
             Column::new()
                 .align(Align::Center)
@@ -197,15 +210,28 @@ pub fn wallpaper_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 .gap(2)
                 .style(Style::new().width(140.0))
                 .child(
-                    Image::new(PathBuf::from(&path))
-                        .decode_size((140, 100))
-                        .fit(Fit::Cover)
+                    Column::new()
                         .style(
                             Style::new()
                                 .width(140.0)
                                 .height(100.0)
+                                .clip(true)
                                 .radius(RADIUS_SM)
                                 .background(theme.get().palette.surface_alt),
+                        )
+                        .child(
+                            Image::new(PathBuf::from(&path))
+                                .decode_size((140, 100))
+                                .fit(Fit::Cover)
+                                .style(move || {
+                                    Style::new()
+                                        .width(140.0)
+                                        .height(100.0)
+                                        .radius(RADIUS_SM)
+                                        .origin(0.5, 0.5)
+                                        .scale(1.0 + 0.045 * pop_scale.get())
+                                        .background(theme.get().palette.surface_alt)
+                                }),
                         ),
                 )
                 .child(Text::new(name).elide(Elide::End).style(move || {
@@ -220,22 +246,40 @@ pub fn wallpaper_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         };
         let memo_path = path.clone();
         let is_applying = _cx.memo(move || applying.get().as_deref() == Some(memo_path.as_str()));
-        let style_path = path.clone();
         let glow = fade(_cx, move || is_applying.get());
+        let ring_path = path.clone();
+        let ring = _cx
+            .animation(
+                move || {
+                    if selected.get().as_deref() == Some(ring_path.as_str()) {
+                        1.0_f32
+                    } else {
+                        0.0_f32
+                    }
+                },
+                move || Transition::new(120).easing(Easing::OutCubic),
+            )
+            .value();
         Button::new(content)
             .style(move || {
-                let selected = selected.get().as_deref() == Some(style_path.as_str());
-                let active = selected || is_applying.get();
+                let applying_now = is_applying.get();
                 let g = glow.get();
+                let ring_a = ring.get();
+                let primary = theme.get().primary();
+                let accent = theme.get().palette.accent;
                 Style::new()
                     .padding(0, 0)
                     .background(Color::rgba(0, 0, 0, 0))
                     .border(
-                        if active { 1.5 + g * 2.0 } else { 0.0 },
-                        if active {
-                            theme.get().palette.accent
+                        if applying_now {
+                            1.5 + g * 2.0
                         } else {
-                            Color::rgba(0, 0, 0, 0)
+                            2.0 * ring_a
+                        },
+                        if applying_now {
+                            accent
+                        } else {
+                            primary.with_alpha(ring_a)
                         },
                     )
                     .radius(RADIUS_SM)
@@ -405,6 +449,7 @@ pub fn wallpaper_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         .child(ScrollView::new(
             Column::new()
                 .gap(0)
+                .padding(10, 10)
                 .style(Style::new().width(layout.content_width).grow(1.0))
                 .child(grid.visible(move || !filtered.get().is_empty()))
                 .child(empty.visible(move || filtered.get().is_empty())),

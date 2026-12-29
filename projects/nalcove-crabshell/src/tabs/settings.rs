@@ -31,6 +31,7 @@ use crate::theme::{
     PANE_GAP,
     Polarity,
     RADIUS_MD,
+    RADIUS_PILL,
     RADIUS_SM,
     Theme,
     Tone,
@@ -1571,48 +1572,41 @@ fn category_pill(cat: Category, category: Signal<String>, theme_signal: Memo<The
             .align(Align::Center)
             .child(Text::new(cat.icon).style(move || {
                 let active = category.get() == cat.id;
-                let palette = theme_signal.get().palette;
+                let t = theme_signal.get();
                 Style::new().font(icon(12.0)).color(if active {
-                    palette.accent
+                    t.on_secondary_container()
                 } else {
-                    palette.text_muted
+                    t.palette.text_muted
                 })
             }))
             .child(Text::new(cat.label).style(move || {
                 let active = category.get() == cat.id;
-                let palette = theme_signal.get().palette;
+                let t = theme_signal.get();
                 Style::new().font(type_body_small()).color(if active {
-                    palette.accent
+                    t.on_secondary_container()
                 } else {
-                    palette.text_muted
+                    t.palette.text_muted
                 })
             })),
     )
     .style(move || {
         let active = category.get() == cat.id;
-        let palette = theme_signal.get().palette;
+        let t = theme_signal.get();
         Style::new()
             .width(186.0)
             .height(32.0)
             .padding(8, 8)
-            .radius(RADIUS_SM)
+            .radius(RADIUS_PILL)
             .background(if active {
-                palette.surface_alt
+                t.secondary_container()
             } else {
-                palette.surface
+                Color::rgba(0, 0, 0, 0)
             })
-            .border(
-                1.0,
-                if active {
-                    palette.accent
-                } else {
-                    palette.border
-                },
-            )
+            .border(0.0, Color::rgba(0, 0, 0, 0))
             .color(if active {
-                palette.accent
+                t.on_secondary_container()
             } else {
-                palette.text_muted
+                t.palette.text_muted
             })
     })
     .cursor(CursorShape::Pointer)
@@ -2133,7 +2127,6 @@ fn row_shell(
                 .padding(10, 12)
                 .radius(RADIUS_MD)
                 .background(palette.surface_alt)
-                .border(1.0, palette.border)
         })
         .child(
             Column::new()
@@ -3381,7 +3374,6 @@ fn setting_row_in(
                 .padding(0, 12)
                 .radius(RADIUS_MD)
                 .background(palette.surface_alt)
-                .border(1.0, palette.border)
         })
         .child(
             Column::new()

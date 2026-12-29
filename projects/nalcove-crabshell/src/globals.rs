@@ -133,42 +133,47 @@ fn is_executable(_metadata: &std::fs::Metadata) -> bool {
 /// Spawns (or one-shots) a gamma daemon for `kelvin`, or returns `None` when
 /// no daemon is installed. Never panics: a missing or failing binary is
 /// reported by returning `None`.
-fn spawn_gamma(_kelvin: f32) -> Option<NightLightDaemon> {
+fn spawn_gamma(kelvin: f32) -> Option<NightLightDaemon> {
     // hyprsunset is the Niri/Hyprland companion and runs as a resident daemon.
     if let Some(binary) = find_on_path("hyprsunset") {
-        if let Ok(child) = Command::new(binary)
-            .args(["-t", "3800"])
+        match Command::new(binary)
+            .args(["-t", &format!("{:.0}", kelvin)])
             .stdin(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
         {
-            return Some(NightLightDaemon::Child(child));
+            Ok(child) => return Some(NightLightDaemon::Child(child)),
+            Err(err) => eprintln!("crabshell: hyprsunset spawn failed: {err}"),
         }
     }
 
     // gammastep one-shot manual mode: apply and exit, clearing old ramps first.
     if let Some(binary) = find_on_path("gammastep") {
-        let applied = Command::new(binary)
-            .args(["-P", "-O", "3800"])
+        let output = Command::new(binary)
+            .args(["-P", "-O", &format!("{:.0}", kelvin)])
             .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map(|status| status.success())
-            .unwrap_or(false);
-        if applied {
-            return Some(NightLightDaemon::OneShot);
+            .stderr(Stdio::piped())
+            .output();
+        match output {
+            Ok(out) if out.status.success() => return Some(NightLightDaemon::OneShot),
+            Ok(out) => eprintln!(
+                "crabshell: gammastep failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            ),
+            Err(err) => eprintln!("crabshell: gammastep spawn failed: {err}"),
         }
     }
 
     // wlsunset sets day/night temperatures; passing both keeps a fixed value.
     if let Some(binary) = find_on_path("wlsunset") {
-        if let Ok(child) = Command::new(binary)
-            .args(["-T", "4000", "-t", "3800"])
+        match Command::new(binary)
+            .args(["-T", "6500", "-t", &format!("{:.0}", kelvin)])
             .stdin(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
         {
-            return Some(NightLightDaemon::Child(child));
+            Ok(child) => return Some(NightLightDaemon::Child(child)),
+            Err(err) => eprintln!("crabshell: wlsunset spawn failed: {err}"),
         }
     }
 

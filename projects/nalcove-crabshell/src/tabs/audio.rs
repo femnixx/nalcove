@@ -146,6 +146,94 @@ fn mute_btn(
     })
 }
 
+/// Find the first source-output (the app's microphone stream) whose
+/// `application.name` matches `app`, returning its id, volume percent and
+/// mute state. The audio service only tracks sink inputs (playback), so per-app
+/// capture streams are resolved from `pactl` the same way the input dropdown
+/// resolves them.
+fn pactl_source_output(app: &str) -> Option<(String, u32, bool)> {
+    let output = std::process::Command::new("pactl")
+        .arg("list")
+        .arg("source-outputs")
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    for block in text.split("Source Output #").skip(1) {
+        let mut lines = block.lines();
+        let Some(id_line) = lines.next() else {
+            continue;
+        };
+        let id = id_line.trim();
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let mut volume = None;
+        let mut muted = false;
+        let mut matches = false;
+        for line in lines {
+            let line = line.trim();
+            if let Some((_, value)) = line.split_once('=') {
+                if line.contains("application.name") && value.trim().trim_matches('"') == app {
+                    matches = true;
+                }
+                if line.contains("Volume:")
+                    && let Some(rest) = line.split_once("Volume:").map(|(_, r)| r)
+                {
+                    volume = rest
+                        .split('%')
+                        .next()
+                        .and_then(|p| p.trim().parse::<u32>().ok());
+                }
+            }
+            if line.contains("Mute:") {
+                muted = line.contains("yes");
+            }
+        }
+        if matches {
+            return Some((id.to_string(), volume.unwrap_or(100), muted));
+        }
+    }
+    None
+}
+
+/// Current volume percent of `app`'s source-output, if it is capturing.
+fn app_source_volume(app: &str) -> Option<u32> {
+    pactl_source_output(app).map(|(_, volume, _)| volume)
+}
+
+/// Current mute state of `app`'s source-output, if it is capturing.
+fn app_source_muted(app: &str) -> bool {
+    pactl_source_output(app)
+        .map(|(_, _, muted)| muted)
+        .unwrap_or(false)
+}
+
+/// Set the volume of `app`'s source-output. No-op when the app is not
+/// capturing (there is no per-app capture stream to change).
+fn set_app_source_volume(app: &str, percent: u32) -> bool {
+    let Some((id, _, _)) = pactl_source_output(app) else {
+        return false;
+    };
+    std::process::Command::new("pactl")
+        .args(["set-source-output-volume", &id, &format!("{percent}%")])
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+/// Set the mute state of `app`'s source-output. No-op when the app is not
+/// capturing.
+fn set_app_source_mute(app: &str, muted: bool) -> bool {
+    let Some((id, _, _)) = pactl_source_output(app) else {
+        return false;
+    };
+    std::process::Command::new("pactl")
+        .args(["set-source-output-mute", &id, if muted { "1" } else { "0" }])
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
 pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     let audio = cx.audio();
     let sinks = audio.sinks();
@@ -514,7 +602,8 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             let streams = group.streams.clone();
             let streams_collapsed_src = streams.clone();
             let out_vol = row_cx.signal(group.out_vol as f32);
-            let group_in_vol = row_cx.signal(group.out_vol as f32);
+            let group_in_vol =
+                row_cx.signal(app_source_volume(&name).map(|v| v as f32).unwrap_or(100.0));
             let sink = group
                 .streams
                 .first()
@@ -595,6 +684,9 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             };
 
             // Per-stream rows, shown when the group is expanded (or directly for single-instance apps).
+            // Captured once so the per-stream mic control targets this app's
+            // source-output rather than the sink input it would otherwise share.
+            let mic_app = app_name.clone();
             let source_items_list = source_items_vec.clone();
             let stream_list = Column::new()
                 .gap(8)
@@ -608,7 +700,11 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                         let title = s.title.clone();
                         let _stream_sink = s.sink.clone();
                         let stream_vol = _row_cx.signal(s.volume as f32);
-                        let stream_vol_in = _row_cx.signal(s.volume as f32);
+                        let stream_vol_in = _row_cx.signal(
+                            app_source_volume(&mic_app)
+                                .map(|v| v as f32)
+                                .unwrap_or(100.0),
+                        );
                         let stream_muted = _row_cx.signal(s.muted as u32 as f32);
                         let audio_m = audio_for_streams.clone();
                         let sink_items_inner = sink_items_vec.clone();
@@ -620,10 +716,9 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                             audio_s_vol.set_stream_volume(index, v as u32);
                         });
 
-                        let audio_si_vol = audio_for_streams.clone();
-                        let audio_si_slider = audio_for_streams.clone();
+                        let mic_app_si = mic_app.clone();
                         watch_change(_row_cx, stream_vol_in, move |v| {
-                            audio_si_vol.set_stream_volume(index, v as u32);
+                            set_app_source_volume(&mic_app_si, v as u32);
                         });
 
                         _row_cx.effect(move || {
@@ -631,14 +726,10 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                             audio_m.set_stream_mute(index, muted);
                         });
 
-                        let stream_in_muted = _row_cx.signal(false);
-                        let audio_im = audio_for_streams.clone();
-                        let in_name_im = audio_for_streams.default_source();
+                        let stream_in_muted = _row_cx.signal(app_source_muted(&mic_app));
+                        let mic_app_im = mic_app.clone();
                         _row_cx.effect(move || {
-                            let muted = stream_in_muted.get();
-                            if let Some(source) = in_name_im.with(|s| s.clone()) {
-                                audio_im.set_source_mute(&source.name, muted);
-                            }
+                            set_app_source_mute(&mic_app_im, stream_in_muted.get());
                         });
 
                         let sink_open = _row_cx.signal(false);
@@ -789,18 +880,21 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                 muted_track(&theme.get().palette),
                                 18.0,
                             ))
-                            .child(m3_slider_colored(
-                                _row_cx,
-                                theme,
-                                stream_vol_in,
-                                0.0,
-                                100.0,
-                                slider_w,
-                                move || theme.get().palette.success,
-                                move |v| {
-                                    audio_si_slider.set_stream_volume(index, v as u32);
-                                },
-                            ))
+                            .child({
+                                let mic_app_slider = mic_app.clone();
+                                m3_slider_colored(
+                                    _row_cx,
+                                    theme,
+                                    stream_vol_in,
+                                    0.0,
+                                    100.0,
+                                    slider_w,
+                                    move || theme.get().palette.success,
+                                    move |v| {
+                                        set_app_source_volume(&mic_app_slider, v as u32);
+                                    },
+                                )
+                            })
                             .child(
                                 Text::new(move || {
                                     format!("{}%", stream_vol_in.get().round() as u32)
@@ -842,7 +936,8 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 let title = s.title.clone();
                 let _stream_sink = s.sink.clone();
                 let stream_vol = row_cx.signal(s.volume as f32);
-                let stream_vol_in = row_cx.signal(s.volume as f32);
+                let stream_vol_in =
+                    row_cx.signal(app_source_volume(&name).map(|v| v as f32).unwrap_or(100.0));
                 let stream_muted = row_cx.signal(s.muted as u32 as f32);
                 let audio_m = audio_single.clone();
                 let sink_items_inner = sink_items_single.clone();
@@ -855,26 +950,17 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
 
                 let audio_s_slider = audio_single.clone();
 
-                let audio_si_watch = audio_single.clone();
-                watch_change(row_cx, stream_vol_in, move |v| {
-                    audio_si_watch.set_stream_volume(index, v as u32);
-                });
-
-                let audio_si_slider = audio_single.clone();
+                let mic_app = name.clone();
 
                 row_cx.effect(move || {
                     let muted = stream_muted.get() > 0.5;
                     audio_m.set_stream_mute(index, muted);
                 });
 
-                let stream_in_muted = row_cx.signal(false);
-                let audio_im = audio_single.clone();
-                let in_name_im = audio_single.default_source();
+                let stream_in_muted = row_cx.signal(app_source_muted(&name));
+                let mic_app_im = name.clone();
                 row_cx.effect(move || {
-                    let muted = stream_in_muted.get();
-                    if let Some(source) = in_name_im.with(|s| s.clone()) {
-                        audio_im.set_source_mute(&source.name, muted);
-                    }
+                    set_app_source_mute(&mic_app_im, stream_in_muted.get());
                 });
 
                 let current_sink = row_cx.signal(s.sink.clone());
@@ -1054,18 +1140,21 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                 muted_track(&theme.get().palette),
                                 18.0,
                             ))
-                            .child(m3_slider_colored(
-                                row_cx,
-                                theme,
-                                stream_vol_in,
-                                0.0,
-                                100.0,
-                                slider_w,
-                                move || theme.get().palette.success,
-                                move |v| {
-                                    audio_si_slider.set_stream_volume(index, v as u32);
-                                },
-                            ))
+                            .child({
+                                let mic_app_slider = mic_app.clone();
+                                m3_slider_colored(
+                                    row_cx,
+                                    theme,
+                                    stream_vol_in,
+                                    0.0,
+                                    100.0,
+                                    slider_w,
+                                    move || theme.get().palette.success,
+                                    move |v| {
+                                        set_app_source_volume(&mic_app_slider, v as u32);
+                                    },
+                                )
+                            })
                             .child(
                                 Text::new(move || {
                                     format!("{}%", stream_vol_in.get().round() as u32)
@@ -1098,9 +1187,6 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     if (out_vol.get() - avg).abs() > 0.5 {
                         out_vol.set(avg);
                     }
-                    if (group_in_vol.get() - avg).abs() > 0.5 {
-                        group_in_vol.set(avg);
-                    }
                 });
                 let group_out_muted = row_cx.signal(false);
                 let audio_go = audio_group.clone();
@@ -1112,14 +1198,10 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     }
                 });
 
-                let group_in_muted = row_cx.signal(false);
-                let audio_gi = audio_group.clone();
-                let in_name_gi = audio_group.default_source();
+                let group_in_muted = row_cx.signal(app_source_muted(&name));
+                let mic_app_gi = name.clone();
                 row_cx.effect(move || {
-                    let muted = group_in_muted.get();
-                    if let Some(source) = in_name_gi.with(|s| s.clone()) {
-                        audio_gi.set_source_mute(&source.name, muted);
-                    }
+                    set_app_source_mute(&mic_app_gi, group_in_muted.get());
                 });
 
                 // Multi-instance app: group header + expandable per-stream rows.
@@ -1305,8 +1387,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                         24.0,
                                     ))
                                     .child({
-                                        let audio_in_collapsed = audio.clone();
-                                        let default_source_collapsed = default_source.clone();
+                                        let name_mic = name.clone();
                                         m3_slider_colored(
                                             row_cx,
                                             theme,
@@ -1316,12 +1397,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                             header_slider_w,
                                             move || theme.get().palette.success,
                                             move |v| {
-                                                if let Some(source) =
-                                                    default_source_collapsed.with(|s| s.clone())
-                                                {
-                                                    audio_in_collapsed
-                                                        .set_source_volume(&source.name, v as u32);
-                                                }
+                                                set_app_source_volume(&name_mic, v as u32);
                                             },
                                         )
                                     })

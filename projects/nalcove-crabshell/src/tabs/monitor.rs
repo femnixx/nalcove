@@ -101,15 +101,6 @@ impl Output {
     fn is_internal(&self) -> bool {
         self.name.starts_with("eDP-") || self.name.starts_with("LVDS-")
     }
-
-    /// The ddcutil display bus index for external displays, or `None` for
-    /// internal panels. Derived from the output index (1-based).
-    fn ddc_display(&self) -> Option<i32> {
-        if self.is_internal() {
-            return None;
-        }
-        Some(self.index as i32)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -502,6 +493,17 @@ fn query_outputs_wlr() -> Option<Vec<Output>> {
     Some(parse_wlr_outputs(&text))
 }
 
+/// Map an external output to its 1-based ddcutil display index. ddcutil numbers
+/// displays in detection order, which we approximate by the output's position
+/// among the external outputs in the current output list.
+fn ddc_display_for(outputs: &[Output], name: &str) -> Option<i32> {
+    let externals: Vec<&Output> = outputs.iter().filter(|o| !o.is_internal()).collect();
+    externals
+        .iter()
+        .position(|o| o.name == name)
+        .map(|i| (i + 1) as i32)
+}
+
 /// Read current brightness percent (0..100) for an output using `brightnessctl`.
 fn brightnessctl_percent(name: &str) -> Option<f32> {
     let output = Command::new("brightnessctl")
@@ -539,19 +541,31 @@ fn brightnessctl_set(name: &str, percent: f32) {
 
 /// Read current brightness percent for an external display via `ddcutil`.
 fn ddcutil_percent(display: i32) -> Option<f32> {
-    let output = Command::new("ddcutil")
+    let output = match Command::new("ddcutil")
         .args(["--display", &display.to_string(), "getvcp", "10"])
         .output()
-        .ok()?;
+    {
+        Ok(o) => o,
+        Err(err) => {
+            eprintln!("crabshell: ddcutil unavailable: {err}");
+            return None;
+        }
+    };
     if !output.status.success() {
+        eprintln!(
+            "crabshell: ddcutil getvcp failed (i2c-dev/permissions?): {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         return None;
     }
     let text = String::from_utf8_lossy(&output.stdout);
-    // Output like: `VCP code 0x10 (Luminance): ... current = 75 ...`
-    for token in text.split_whitespace() {
-        if let Ok(v) = token.trim_end_matches(',').parse::<f32>() {
-            if v >= 0.0 && v <= 100.0 {
-                return Some(v);
+    // Output like: `VCP code 0x10 (Luminance): ... current = 75, max = 100`
+    if let Some(rest) = text.split("current =").nth(1) {
+        if let Some(num) = rest.split(',').next() {
+            if let Ok(v) = num.trim().parse::<f32>() {
+                if v >= 0.0 && v <= 100.0 {
+                    return Some(v);
+                }
             }
         }
     }
@@ -1004,7 +1018,7 @@ fn install_outputs(
         let entry = map.entry(output.name.clone()).or_insert(100.0);
         let pct = if output.is_internal() {
             brightnessctl_percent(&output.name).unwrap_or(*entry)
-        } else if let Some(display) = output.ddc_display() {
+        } else if let Some(display) = ddc_display_for(&found, &output.name) {
             ddcutil_percent(display).unwrap_or(*entry)
         } else {
             *entry
@@ -1332,7 +1346,7 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
 
         if output.is_internal() {
             brightnessctl_set(&name, percent);
-        } else if let Some(display) = output.ddc_display() {
+        } else if let Some(display) = ddc_display_for(&outputs, &name) {
             debounce(display, percent);
         }
     });
@@ -3315,19 +3329,19 @@ mod tests {
 
     #[test]
     fn ddc_display_for_external() {
-        let output = Output {
-            name: "DP-1".to_string(),
-            index: 2,
-            ..Default::default()
-        };
-        assert_eq!(output.ddc_display(), Some(2));
-
         let internal = Output {
             name: "eDP-1".to_string(),
+            index: 0,
+            ..Default::default()
+        };
+        let external = Output {
+            name: "DP-1".to_string(),
             index: 1,
             ..Default::default()
         };
-        assert_eq!(internal.ddc_display(), None);
+        let outputs = vec![internal.clone(), external.clone()];
+        assert_eq!(ddc_display_for(&outputs, "DP-1"), Some(1));
+        assert_eq!(ddc_display_for(&outputs, "eDP-1"), None);
     }
 }
 
