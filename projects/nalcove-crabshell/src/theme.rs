@@ -277,6 +277,264 @@ pub enum WallpaperMode {
     Extract,
 }
 
+// ---------------------------------------------------------------------------
+// Material You HCT / perceptual tonal ladder.
+//
+// M3's dynamic color is built on HCT: a hue (h), a chroma budget (c) and a
+// perceptual tone (t, CIE L* 0..100). Every role below is produced at an
+// exact tone from one seed colour, so adjacent surface containers never collapse
+// into muddy slate-on-slate and every on-role is computed against its own fill.
+// Lab->sRGB clips by reducing chroma at fixed L* and hue (never by darkening),
+// which keeps the ladder's tonal separation intact even for vivid accents.
+// ---------------------------------------------------------------------------
+
+const D65_X: f32 = 0.95047;
+const D65_Z: f32 = 1.08883;
+
+pub fn srgb_to_lab(color: Color) -> (f32, f32, f32) {
+    let linear = |v: u8| -> f32 {
+        let c = v as f32 / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let (r, g, b) = (linear(color.r), linear(color.g), linear(color.b));
+    let x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / D65_X;
+    let y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
+    let z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / D65_Z;
+    let f = |t: f32| -> f32 {
+        if t > 0.008856451679 {
+            t.cbrt()
+        } else {
+            7.787037 * t + 16.0 / 116.0
+        }
+    };
+    let (fx, fy, fz) = (f(x), f(y), f(z));
+    (116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz))
+}
+
+/// Lab -> sRGB with gamut-preserving chroma reduction: lowers chroma (keeping
+/// L* and hue) until all three channels are in `[0, 255]`, so the tone of a
+/// swatch never drifts when its hue is out of sRGB gamut at that lightness.
+fn lab_to_srgb(l: f32, a: f32, b: f32) -> Color {
+    let fy = (l + 16.0) / 116.0;
+    let finv = |t: f32| -> f32 {
+        if t.powi(3) > 0.008856451679 {
+            t.powi(3)
+        } else {
+            (t - 16.0 / 116.0) / 7.787037
+        }
+    };
+    // Linear sRGB at L*=`l` and Lab `(ca, cb)`, before gamma encoding.
+    let linear_rgb = |ca: f32, cb: f32| -> (f32, f32, f32) {
+        let fx = fy + ca / 500.0;
+        let fz = fy - cb / 200.0;
+        let (x, y, z) = (finv(fx) * D65_X, finv(fy), finv(fz) * D65_Z);
+        (
+            3.2404542 * x - 1.5371385 * y - 0.4985314 * z,
+            -0.9692660 * x + 1.8760108 * y + 0.0415560 * z,
+            0.0556434 * x - 0.2040259 * y + 1.0572252 * z,
+        )
+    };
+    let in_gamut = |(r, g, bl): (f32, f32, f32)| -> bool {
+        (0.0..=1.0).contains(&r) && (0.0..=1.0).contains(&g) && (0.0..=1.0).contains(&bl)
+    };
+    // Reduce chroma at fixed L* and hue until the linear channels fit sRGB.
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..20 {
+        let mid = (lo + hi) * 0.5;
+        if in_gamut(linear_rgb(a * mid, b * mid)) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let (r, g, b) = linear_rgb(a * lo, b * lo);
+    let enc = |c: f32| -> f32 {
+        let c = c.clamp(0.0, 1.0);
+        if c <= 0.0031308 {
+            12.92 * c
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        }
+    };
+    Color::rgb(
+        (enc(r) * 255.0).round() as u8,
+        (enc(g) * 255.0).round() as u8,
+        (enc(b) * 255.0).round() as u8,
+    )
+}
+
+/// Builds a colour at HCT tone `tone` (CIE L* 0..100) with `hue` (degrees) and
+/// `chroma` (Lab radius), reducing chroma only as needed to stay in sRGB.
+pub fn hct(hue: f32, chroma: f32, tone: f32) -> Color {
+    let rad = hue.to_radians();
+    let (a, b) = (chroma * rad.cos(), chroma * rad.sin());
+    lab_to_srgb(tone.clamp(0.0, 100.0), a, b)
+}
+
+/// Extracts the perceptual hue/chroma of `color`, used as the seed for a
+/// Material You tonal palette.
+pub fn hue_chroma(color: Color) -> (f32, f32) {
+    let (_, a, b) = srgb_to_lab(color);
+    let chroma = a.hypot(b);
+    let hue = if chroma < 0.5 {
+        260.0 // neutral seed: a gentle violet-tinted gray ladder
+    } else {
+        b.atan2(a).rem_euclid(std::f32::consts::TAU).to_degrees()
+    };
+    (hue, chroma)
+}
+
+/// Complete M3 tonal role set generated from one HCT seed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TonalRoles {
+    pub surface_container_lowest: Color,
+    pub surface: Color,
+    pub surface_container_low: Color,
+    pub surface_container: Color,
+    pub surface_container_high: Color,
+    pub surface_container_highest: Color,
+    pub on_surface: Color,
+    pub on_surface_variant: Color,
+    pub outline: Color,
+    pub outline_variant: Color,
+    pub primary: Color,
+    pub on_primary: Color,
+    pub primary_container: Color,
+    pub on_primary_container: Color,
+    pub secondary: Color,
+    pub on_secondary: Color,
+    pub secondary_container: Color,
+    pub on_secondary_container: Color,
+    pub tertiary: Color,
+    pub on_tertiary: Color,
+    pub tertiary_container: Color,
+    pub on_tertiary_container: Color,
+    pub error: Color,
+    pub on_error: Color,
+    pub error_container: Color,
+    pub on_error_container: Color,
+    pub success: Color,
+    pub warning: Color,
+}
+
+impl Default for TonalRoles {
+    fn default() -> Self {
+        Self::generate(Color::hex("#a78bfa"), true)
+    }
+}
+
+impl TonalRoles {
+    /// Generates dark or light tonal roles at the exact M3 ladder tones.
+    pub fn generate(seed: Color, dark: bool) -> Self {
+        let (hue, seed_chroma) = hue_chroma(seed);
+        // Low-chroma neutral surfaces: enough seed hue to feel personal, never
+        // muddy. Accents keep a expressive but bounded Lab chroma budget.
+        let surface_c = (seed_chroma * 0.10).clamp(0.0, 6.0);
+        let accent_c = seed_chroma.clamp(18.0, 52.0);
+        let secondary_c = (accent_c * 0.45).clamp(8.0, 26.0);
+        let tertiary_hue = (hue + 60.0) % 360.0;
+        let tertiary_c = (accent_c * 0.72).clamp(18.0, 42.0);
+        let pair =
+            |h: f32, c: f32, container: f32, on_container: f32| -> (Color, Color, Color, Color) {
+                let fill = hct(h, c, if dark { 80.0 } else { 40.0 });
+                let on_fill = hct(h, c * 0.2, if dark { 20.0 } else { 100.0 });
+                let cont = hct(h, c * 0.55, container);
+                let on_cont = hct(h, c * 0.35, on_container);
+                (
+                    fill,
+                    ensure_contrast(on_fill, fill, 4.5),
+                    cont,
+                    ensure_contrast(on_cont, cont, 4.5),
+                )
+            };
+        let (primary, on_primary, primary_container, on_primary_container) = pair(
+            hue,
+            accent_c,
+            if dark { 30.0 } else { 90.0 },
+            if dark { 90.0 } else { 10.0 },
+        );
+        let (secondary, on_secondary, secondary_container, on_secondary_container) = pair(
+            hue,
+            secondary_c,
+            if dark { 30.0 } else { 90.0 },
+            if dark { 90.0 } else { 10.0 },
+        );
+        let (tertiary, on_tertiary, tertiary_container, on_tertiary_container) = pair(
+            tertiary_hue,
+            tertiary_c,
+            if dark { 30.0 } else { 90.0 },
+            if dark { 90.0 } else { 10.0 },
+        );
+        let (error, on_error, error_container, on_error_container) = pair(
+            25.0,
+            42.0,
+            if dark { 30.0 } else { 90.0 },
+            if dark { 90.0 } else { 10.0 },
+        );
+        let s = |tone: f32| hct(hue, surface_c, tone);
+        let (surface, on_surface, on_surface_variant, outline, outline_variant) = if dark {
+            (s(6.0), s(90.0), s(80.0), s(60.0), s(30.0))
+        } else {
+            (s(98.0), s(10.0), s(30.0), s(50.0), s(80.0))
+        };
+        TonalRoles {
+            surface_container_lowest: s(if dark { 4.0 } else { 100.0 }),
+            surface,
+            surface_container_low: s(if dark { 10.0 } else { 96.0 }),
+            surface_container: s(if dark { 12.0 } else { 94.0 }),
+            surface_container_high: s(if dark { 17.0 } else { 92.0 }),
+            surface_container_highest: s(if dark { 22.0 } else { 90.0 }),
+            on_surface,
+            on_surface_variant,
+            outline,
+            outline_variant,
+            primary,
+            on_primary,
+            primary_container,
+            on_primary_container,
+            secondary,
+            on_secondary,
+            secondary_container,
+            on_secondary_container,
+            tertiary,
+            on_tertiary,
+            tertiary_container,
+            on_tertiary_container,
+            error,
+            on_error,
+            error_container,
+            on_error_container,
+            success: hct(150.0, 38.0, if dark { 80.0 } else { 40.0 }),
+            warning: hct(85.0, 42.0, if dark { 80.0 } else { 40.0 }),
+        }
+    }
+
+    /// Mirrors every tonal role back onto the compact legacy `Palette` slots
+    /// so all tabs and the lock screen consume the same ladder.
+    fn into_palette(self, id: String, name: String) -> Palette {
+        Palette {
+            id,
+            name,
+            bg: self.surface,
+            surface: self.surface_container_low,
+            surface_alt: self.surface_container_high,
+            border: self.outline_variant,
+            text: self.on_surface,
+            text_muted: self.on_surface_variant,
+            accent: self.primary,
+            accent_text: self.on_primary,
+            success: self.success,
+            warning: self.warning,
+            danger: self.error,
+            tonal: self,
+        }
+    }
+}
+
 /// A semantic color set. `accent_text` is always chosen by
 /// [`pick_text_on`] so labels stay legible on the accent.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -294,36 +552,30 @@ pub struct Palette {
     pub success: Color,
     pub warning: Color,
     pub danger: Color,
+    /// Full M3 tonal ladder derived from this palette's HCT seed.
+    #[serde(default)]
+    pub tonal: TonalRoles,
 }
 
 impl Palette {
     fn new(id: String, name: String, colors: [&'static str; 10]) -> Self {
-        let bg = Color::parse(colors[0]).expect("palette bg");
-        let surface = Color::parse(colors[1]).expect("palette surface");
-        let surface_alt = Color::parse(colors[2]).expect("palette surface_alt");
-        let border = Color::parse(colors[3]).expect("palette border");
-        let text = Color::parse(colors[4]).expect("palette text");
-        let text_muted = Color::parse(colors[5]).expect("palette text_muted");
         let accent = Color::parse(colors[6]).expect("palette accent");
-        let accent_text = pick_text_on(accent);
-        let success = Color::parse(colors[7]).expect("palette success");
-        let warning = Color::parse(colors[8]).expect("palette warning");
-        let danger = Color::parse(colors[9]).expect("palette danger");
-        Palette {
-            id,
-            name,
-            bg,
-            surface,
-            surface_alt,
-            border,
-            text,
-            text_muted,
-            accent,
-            accent_text,
-            success,
-            warning,
-            danger,
-        }
+        let dark = relative_luminance(Color::parse(colors[0]).expect("palette bg")) < 0.40;
+        // Presets keep their identity but every surface/semantic role is
+        // regenerated through the shared HCT ladder from the preset's accent.
+        TonalRoles::generate(accent, dark).into_palette(id, name)
+    }
+
+    /// Generates a complete Material You palette from a single seed color.
+    pub fn from_seed(id: &str, name: &str, seed: Color, dark: bool) -> Self {
+        TonalRoles::generate(seed, dark).into_palette(id.to_owned(), name.to_owned())
+    }
+
+    /// Regenerates the same palette for the opposite polarity, preserving its
+    /// HCT hue/chroma instead of crude channel inversion.
+    pub fn retone(&self, dark: bool) -> Self {
+        TonalRoles::generate(self.tonal.primary, dark)
+            .into_palette(self.id.clone(), self.name.clone())
     }
 }
 
@@ -660,45 +912,29 @@ impl Theme {
         }
     }
 
-    /// Replaces the accent and recomputes `accent_text` for legibility.
+    /// Replaces the HCT seed (custom accent) and regenerates the entire tonal
+    /// ladder so surfaces, containers and accents stay harmoniously separated.
     pub fn with_accent(mut self, accent: Color) -> Self {
-        let mut palette = self.palette;
-        palette.accent = accent;
-        palette.accent_text = pick_text_on(accent);
-        self.palette = palette;
+        let dark = self.is_dark();
+        self.palette = Palette::from_seed(&self.palette.id, &self.palette.name, accent, dark);
         self
     }
 
-    /// Applies the user's tone/polarity choice. When `Light` is requested,
-    /// prefers a light preset from the registry over inverting a dark one, so
-    /// light mode uses properly designed light palettes rather than a crude
-    /// inversion. Falls back to inversion when no light preset matches.
+    /// Applies the user's tone/polarity choice by regenerating the tonal
+    /// ladder for the wanted polarity (never crude channel inversion).
     pub fn with_tone(mut self, tone: Tone, polarity: Polarity) -> Self {
-        let mut palette = self.palette;
-        let dark = relative_luminance(palette.bg) < 0.40;
-        let want_dark = match tone {
+        let dark = self.is_dark();
+        let mut want_dark = match tone {
             Tone::Auto => dark,
             Tone::Dark => true,
             Tone::Light => false,
         };
-        if tone == Tone::Light && dark {
-            // Prefer a light preset from the registry over inverting a dark palette.
-            if let Some(light) = PALETTES
-                .iter()
-                .find(|spec| {
-                    relative_luminance(Color::parse(spec.colors[0]).unwrap_or(Color::rgb(0, 0, 0)))
-                        >= 0.40
-                })
-                .map(|spec| Palette::new(spec.id.to_owned(), spec.name.to_owned(), spec.colors))
-            {
-                palette = light;
-            } else if polarity == Polarity::Inverted || dark != want_dark {
-                palette = invert_palette(&palette);
-            }
-        } else if dark != want_dark || polarity == Polarity::Inverted {
-            palette = invert_palette(&palette);
+        if polarity == Polarity::Inverted {
+            want_dark = !want_dark;
         }
-        self.palette = palette;
+        if want_dark != dark {
+            self.palette = self.palette.retone(want_dark);
+        }
         self
     }
 
@@ -707,11 +943,11 @@ impl Theme {
             return self;
         }
         let mut palette = self.palette;
-        palette.text = pick_text_on(palette.bg);
-        palette.text_muted = ensure_contrast(mix(palette.text, palette.bg, 0.45), palette.bg, 4.5);
-        palette.border = ensure_contrast(mix(palette.text, palette.bg, 0.70), palette.bg, 3.0);
+        palette.text = ensure_contrast(palette.tonal.on_surface, palette.bg, 4.5);
+        palette.text_muted = ensure_contrast(palette.tonal.on_surface_variant, palette.bg, 4.5);
+        palette.border = ensure_contrast(palette.tonal.outline, palette.bg, 3.0);
         palette.surface = palette.bg;
-        palette.surface_alt = mix(palette.bg, palette.text, 0.06);
+        palette.surface_alt = palette.tonal.surface_container_high;
         self.palette = palette;
         self
     }
@@ -746,77 +982,120 @@ impl Theme {
 // Material 3 tonal surface roles + glassy chrome
 // ---------------------------------------------------------------------------
 //
-// The palette is a compact 10-slot set, so the higher M3 tonal roles are
-// derived from it (mixing toward `text` for surface containers, toward
-// `accent` for the secondary container) and the on-colors are picked for
-// contrast. `notch_fill` and the specular rim keep the outer chrome translucent
-// so Niri's `background-effect` blur shows through.
+// All roles come straight from `Palette::tonal`, generated once per seed/polarity
+// at fixed HCT tones. `notch_fill` and the specular rim keep the outer chrome
+// translucent so Niri's `background-effect` blur shows through.
 
 impl Theme {
-    /// `surface_container_lowest`: lowest-emphasis container.
+    /// `surface_container_lowest`: tone 4 (dark) / 100 (light).
     pub fn surface_container_lowest(&self) -> Color {
-        mix(self.palette.surface, self.palette.text, 0.02)
+        self.palette.tonal.surface_container_lowest
     }
 
-    /// `surface_container_low`: low-emphasis container.
+    /// `surface_container_low`: tone 10 (dark) / 96 (light).
     pub fn surface_container_low(&self) -> Color {
-        mix(self.palette.surface, self.palette.text, 0.04)
+        self.palette.tonal.surface_container_low
     }
 
-    /// `surface_container`: tonal surface one step above `surface`.
+    /// `surface_container`: tone 12 (dark) / 94 (light).
     pub fn surface_container(&self) -> Color {
-        mix(self.palette.surface, self.palette.text, 0.06)
+        self.palette.tonal.surface_container
     }
 
-    /// `surface_container_high`: elevated surface for dashboard/tab cards.
+    /// `surface_container_high`: tone 17 (dark) / 92 (light).
     pub fn surface_container_high(&self) -> Color {
-        mix(self.palette.surface, self.palette.text, 0.11)
+        self.palette.tonal.surface_container_high
     }
 
-    /// `surface_container_highest`: recessed controls, sliders, inputs.
+    /// `surface_container_highest`: tone 22 (dark) / 90 (light).
     pub fn surface_container_highest(&self) -> Color {
-        mix(self.palette.surface, self.palette.text, 0.17)
+        self.palette.tonal.surface_container_highest
+    }
+
+    /// M3 `on_surface` (tone 90 dark / 10 light).
+    pub fn on_surface(&self) -> Color {
+        self.palette.tonal.on_surface
+    }
+
+    /// M3 `on_surface_variant` (tone 80 dark / 30 light).
+    pub fn on_surface_variant(&self) -> Color {
+        self.palette.tonal.on_surface_variant
+    }
+
+    /// M3 `outline` / `outline_variant`.
+    pub fn outline(&self) -> Color {
+        self.palette.tonal.outline
+    }
+
+    pub fn outline_variant(&self) -> Color {
+        self.palette.tonal.outline_variant
     }
 
     /// `secondary_container`: tonal accent container for active pills/items.
     pub fn secondary_container(&self) -> Color {
-        mix(self.palette.bg, self.palette.accent, 0.22)
+        self.palette.tonal.secondary_container
     }
 
     /// `on_secondary_container`: text/icons on [`Theme::secondary_container`].
     pub fn on_secondary_container(&self) -> Color {
-        ensure_contrast(self.palette.text, self.secondary_container(), 4.5)
+        self.palette.tonal.on_secondary_container
     }
 
-    /// `primary`: the M3 primary color, aliased to the accent for tonal
-    /// pill buttons and active fills.
+    /// `secondary` and its on-color (muted chroma, same hue).
+    pub fn secondary(&self) -> Color {
+        self.palette.tonal.secondary
+    }
+
+    pub fn on_secondary(&self) -> Color {
+        self.palette.tonal.on_secondary
+    }
+
+    /// `primary`: tone 80 (dark) / 40 (light).
     pub fn primary(&self) -> Color {
-        self.palette.accent
+        self.palette.tonal.primary
     }
 
-    /// `on_primary`: text/icons on [`Theme::primary`].
+    /// `on_primary`: tone 20 (dark) / 100 (light).
     pub fn on_primary(&self) -> Color {
-        ensure_contrast(self.palette.text, self.primary(), 4.5)
+        self.palette.tonal.on_primary
     }
 
-    /// `primary_container`: tonal container for primary emphasis.
+    /// `primary_container`: tone 30 (dark) / 90 (light).
     pub fn primary_container(&self) -> Color {
-        mix(self.palette.bg, self.palette.accent, 0.14)
+        self.palette.tonal.primary_container
     }
 
-    /// `on_primary_container`: text/icons on [`Theme::primary_container`].
+    /// `on_primary_container`: tone 90 (dark) / 10 (light).
     pub fn on_primary_container(&self) -> Color {
-        ensure_contrast(self.palette.text, self.primary_container(), 4.5)
+        self.palette.tonal.on_primary_container
+    }
+
+    /// `tertiary`: analogous hue-shifted role for secondary accents such as
+    /// microphone/input sliders.
+    pub fn tertiary(&self) -> Color {
+        self.palette.tonal.tertiary
+    }
+
+    pub fn on_tertiary(&self) -> Color {
+        self.palette.tonal.on_tertiary
+    }
+
+    pub fn tertiary_container(&self) -> Color {
+        self.palette.tonal.tertiary_container
+    }
+
+    pub fn on_tertiary_container(&self) -> Color {
+        self.palette.tonal.on_tertiary_container
     }
 
     /// `error_container`: tonal container for destructive actions and errors.
     pub fn error_container(&self) -> Color {
-        mix(self.palette.bg, self.palette.danger, 0.22)
+        self.palette.tonal.error_container
     }
 
     /// `on_error_container`: text/icons on [`Theme::error_container`].
     pub fn on_error_container(&self) -> Color {
-        ensure_contrast(self.palette.text, self.error_container(), 4.5)
+        self.palette.tonal.on_error_container
     }
 
     /// Muted text lifted to at least 4.5:1 on `bg`, for unselected pills and
@@ -869,16 +1148,6 @@ impl Theme {
     pub fn is_dark(&self) -> bool {
         relative_luminance(self.palette.bg) < 0.40
     }
-}
-
-fn invert_palette(palette: &Palette) -> Palette {
-    let mut inverted = palette.clone();
-    std::mem::swap(&mut inverted.bg, &mut inverted.text);
-    std::mem::swap(&mut inverted.surface, &mut inverted.surface_alt);
-    inverted.border = palette.text_muted;
-    inverted.text_muted = ensure_contrast(mix(inverted.bg, inverted.text, 0.45), inverted.bg, 4.5);
-    inverted.accent_text = pick_text_on(inverted.accent);
-    inverted
 }
 
 /// Builds a theme from a preset id, optional wallpaper palette, accent
@@ -1083,44 +1352,12 @@ pub(crate) fn palette_from_rgba(rgba: &[u8], width: u32, height: u32) -> Option<
         (g / 255).min(255) as u8,
         (b / 255).min(255) as u8,
     );
-    let dominant = mix(dominant, Color::rgb(0, 0, 0), 0.0);
-    let raw_accent = accent.map(|(_, color)| color).unwrap_or(dominant);
-    let bg = if relative_luminance(dominant) > 0.45 {
-        shade(dominant, -0.55)
-    } else {
-        dominant
-    };
-    let surface = mix(bg, Color::rgb(255, 255, 255), 0.06);
-    let surface_alt = mix(bg, Color::rgb(255, 255, 255), 0.13);
-    let text = pick_text_on(bg);
-    let text_muted = ensure_contrast(mix(text, bg, 0.42), bg, 4.5);
-    let accent = if relative_luminance(raw_accent) < 0.12 || relative_luminance(raw_accent) > 0.85 {
-        let target = if relative_luminance(dominant) > 0.45 {
-            Color::rgb(0, 0, 0)
-        } else {
-            Color::rgb(255, 255, 255)
-        };
-        mix(raw_accent, target, 0.35)
-    } else {
-        raw_accent
-    };
-    let accent_text = pick_text_on(accent);
-    let border = ensure_contrast(mix(text, bg, 0.68), bg, 1.5);
-    Some(Palette {
-        id: "wallpaper".to_owned(),
-        name: "Wallpaper".to_owned(),
-        bg,
-        surface,
-        surface_alt,
-        border,
-        text,
-        text_muted,
-        accent,
-        accent_text,
-        success: Color::rgb(0, 200, 120),
-        warning: Color::rgb(250, 190, 80),
-        danger: Color::rgb(240, 110, 120),
-    })
+    // The most saturated representative pixel supplies the HCT hue/chroma
+    // seed; the wallpaper's dominant lightness decides dark vs light polarity.
+    // Both feed the exact same tonal generator as presets and custom accents.
+    let seed = accent.map(|(_, color)| color).unwrap_or(dominant);
+    let dark = relative_luminance(dominant) <= 0.45;
+    Some(Palette::from_seed("wallpaper", "Wallpaper", seed, dark))
 }
 
 /// Extracts a harmonious palette from a wallpaper, returning `None` when the
@@ -1160,6 +1397,69 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
 }
 
+/// CSS custom properties matching Matugen/GTK4 `--md-sys-color-*` naming, so
+/// external wallpaper-sync consumers can reuse the exact same tonal ladder.
+pub fn m3_css_tokens(theme: &Theme) -> String {
+    let t = &theme.palette.tonal;
+    let color = |c: Color| format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b);
+    format!(
+        ":root {{\n\
+         \x20 --md-sys-color-surface-container-lowest: {};\n\
+         \x20 --md-sys-color-surface: {};\n\
+         \x20 --md-sys-color-surface-container-low: {};\n\
+         \x20 --md-sys-color-surface-container: {};\n\
+         \x20 --md-sys-color-surface-container-high: {};\n\
+         \x20 --md-sys-color-surface-container-highest: {};\n\
+         \x20 --md-sys-color-on-surface: {};\n\
+         \x20 --md-sys-color-on-surface-variant: {};\n\
+         \x20 --md-sys-color-outline: {};\n\
+         \x20 --md-sys-color-outline-variant: {};\n\
+         \x20 --md-sys-color-primary: {};\n\
+         \x20 --md-sys-color-on-primary: {};\n\
+         \x20 --md-sys-color-primary-container: {};\n\
+         \x20 --md-sys-color-on-primary-container: {};\n\
+         \x20 --md-sys-color-secondary: {};\n\
+         \x20 --md-sys-color-on-secondary: {};\n\
+         \x20 --md-sys-color-secondary-container: {};\n\
+         \x20 --md-sys-color-on-secondary-container: {};\n\
+         \x20 --md-sys-color-tertiary: {};\n\
+         \x20 --md-sys-color-on-tertiary: {};\n\
+         \x20 --md-sys-color-tertiary-container: {};\n\
+         \x20 --md-sys-color-on-tertiary-container: {};\n\
+         \x20 --md-sys-color-error: {};\n\
+         \x20 --md-sys-color-on-error: {};\n\
+         \x20 --md-sys-color-error-container: {};\n\
+         \x20 --md-sys-color-on-error-container: {};\n\
+         }}\n",
+        color(t.surface_container_lowest),
+        color(t.surface),
+        color(t.surface_container_low),
+        color(t.surface_container),
+        color(t.surface_container_high),
+        color(t.surface_container_highest),
+        color(t.on_surface),
+        color(t.on_surface_variant),
+        color(t.outline),
+        color(t.outline_variant),
+        color(t.primary),
+        color(t.on_primary),
+        color(t.primary_container),
+        color(t.on_primary_container),
+        color(t.secondary),
+        color(t.on_secondary),
+        color(t.secondary_container),
+        color(t.on_secondary_container),
+        color(t.tertiary),
+        color(t.on_tertiary),
+        color(t.tertiary_container),
+        color(t.on_tertiary_container),
+        color(t.error),
+        color(t.on_error),
+        color(t.error_container),
+        color(t.on_error_container),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1176,5 +1476,96 @@ mod tests {
                 spec.id
             );
         }
+    }
+
+    #[test]
+    fn hct_preserves_exact_tone_steps_for_dark_and_light_ladders() {
+        for dark in [true, false] {
+            let roles = TonalRoles::generate(Color::hex("#7aa2f7"), dark);
+            let expected = if dark {
+                [
+                    (roles.surface_container_lowest, 4.0),
+                    (roles.surface, 6.0),
+                    (roles.surface_container_low, 10.0),
+                    (roles.surface_container, 12.0),
+                    (roles.surface_container_high, 17.0),
+                    (roles.surface_container_highest, 22.0),
+                    (roles.on_surface, 90.0),
+                    (roles.on_surface_variant, 80.0),
+                    (roles.primary, 80.0),
+                    (roles.on_primary, 20.0),
+                    (roles.primary_container, 30.0),
+                    (roles.on_primary_container, 90.0),
+                ]
+            } else {
+                [
+                    (roles.surface_container_lowest, 100.0),
+                    (roles.surface, 98.0),
+                    (roles.surface_container_low, 96.0),
+                    (roles.surface_container, 94.0),
+                    (roles.surface_container_high, 92.0),
+                    (roles.surface_container_highest, 90.0),
+                    (roles.on_surface, 10.0),
+                    (roles.on_surface_variant, 30.0),
+                    (roles.primary, 40.0),
+                    (roles.on_primary, 100.0),
+                    (roles.primary_container, 90.0),
+                    (roles.on_primary_container, 10.0),
+                ]
+            };
+            for (color, tone) in expected {
+                let actual = srgb_to_lab(color).0;
+                assert!(
+                    (actual - tone).abs() < 1.5,
+                    "dark={dark}: expected tone {tone}, got {actual:.1}"
+                );
+            }
+            // Adjacent surface steps must stay visually distinct.
+            let ladder = [
+                roles.surface_container_lowest,
+                roles.surface,
+                roles.surface_container_low,
+                roles.surface_container,
+                roles.surface_container_high,
+                roles.surface_container_highest,
+            ];
+            for pair in ladder.windows(2) {
+                let delta = (srgb_to_lab(pair[0]).0 - srgb_to_lab(pair[1]).0).abs();
+                assert!(delta >= 1.5, "adjacent surface steps collapsed: {delta:.2}");
+            }
+            assert!(contrast_ratio(roles.on_surface, roles.surface) >= 4.5);
+            assert!(contrast_ratio(roles.on_surface_variant, roles.surface) >= 4.5);
+            assert!(contrast_ratio(roles.on_primary, roles.primary) >= 4.5);
+            assert!(contrast_ratio(roles.on_secondary_container, roles.secondary_container) >= 4.5);
+            assert!(contrast_ratio(roles.on_tertiary_container, roles.tertiary_container) >= 4.5);
+            assert!(contrast_ratio(roles.on_error_container, roles.error_container) >= 4.5);
+        }
+    }
+
+    #[test]
+    fn presets_custom_accents_and_wallpapers_share_the_tonal_generator() {
+        for spec in PALETTES {
+            let p = Palette::new(spec.id.to_owned(), spec.name.to_owned(), spec.colors);
+            assert_eq!(p.bg, p.tonal.surface);
+            assert_eq!(p.text, p.tonal.on_surface);
+            assert_eq!(p.accent, p.tonal.primary);
+            assert!(contrast_ratio(p.text, p.bg) >= 4.5, "{}", spec.id);
+            assert!(contrast_ratio(p.text_muted, p.bg) >= 4.5, "{}", spec.id);
+            assert!(
+                contrast_ratio(p.accent_text, p.accent) >= 4.5,
+                "{}",
+                spec.id
+            );
+            let light = p.retone(false);
+            assert!(Theme::with_palette(light).is_dark() == false, "{}", spec.id);
+        }
+        let custom = Theme::default().with_accent(Color::hex("#ff5722"));
+        assert!(
+            custom.palette.tonal.on_tertiary_container
+                != Theme::default().palette.tonal.on_tertiary_container
+        );
+        assert!(contrast_ratio(custom.palette.accent_text, custom.palette.accent) >= 4.5);
+        let css = m3_css_tokens(&custom);
+        assert!(css.contains("--md-sys-color-tertiary:"));
     }
 }
