@@ -536,7 +536,7 @@ fn brightnessctl_set(name: &str, percent: f32) {
             "set",
             &format!("{:.0}%", percent.clamp(0.0, 100.0)),
         ])
-        .status();
+        .spawn();
 }
 
 /// Read current brightness percent for an external display via `ddcutil`.
@@ -1294,28 +1294,8 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         brightness_signal.set(pct);
     });
 
-    let brightness_service = cx.brightness();
-    let brightness_devices = brightness_service.devices();
-
     // Debounce state for ddcutil writes while dragging.
     let last_ddc_write = std::cell::Cell::new(None::<Instant>);
-
-    let mut brightness_seeded = false;
-    cx.effect(move || {
-        if !brightness_seeded {
-            let devs = brightness_devices.get();
-            if let Some(device) = devs.first() {
-                let pct = device.brightness as f32 * 100.0 / device.max_brightness.max(1) as f32;
-                let mut map = brightness_by_output.get();
-                map.insert(device.name.clone(), pct.clamp(0.0, 100.0));
-                brightness_by_output.set(map);
-                if device.name == selected_output.get() {
-                    brightness_signal.set(pct.clamp(0.0, 100.0));
-                }
-                brightness_seeded = true;
-            }
-        }
-    });
 
     // Apply brightness changes to hardware, debouncing ddcutil writes.
     // This effect deliberately does not write brightness_by_output: the sync
