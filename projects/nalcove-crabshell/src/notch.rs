@@ -163,6 +163,7 @@ pub fn window(
     });
     let peek_locked = cx.signal(load_config().general.pin_on_open);
     let current_tab = cx.signal(crate::tabs::default_hub_tab());
+    let pill_mode = cx.signal(0usize);
     let drag_over_notch = cx.signal(false);
     let cfg0 = load_config();
     // Follows the configured palette reactively via `placement.globals.current_theme`;
@@ -685,14 +686,24 @@ pub fn window(
                 .child_when(
                     move || state() == 0 || pill_a.get() > 0.003,
                     move |cx| {
-                        let content = pill(cx, notch_theme);
+                        let content = pill(cx, notch_theme, pill_mode);
                         let stop_grace_pill_click = Rc::clone(&stop_grace_pill);
                         let drag_over_pill = drag_over_notch;
+                        let pill_mode_for_scroll = pill_mode;
+                        let pill_mode_for_right = pill_mode;
                         Button::new(content)
                             .hovered(hovered)
                             .cursor(CursorShape::Pointer)
                             .drop_hovered(drag_over_pill)
                             .on_drop_content(move |_cx, _content| {})
+                            .on_scroll(move |_cx, delta| {
+                                if delta != 0 {
+                                    pill_mode_for_scroll.update(|m| *m = (*m + 1) % 3);
+                                }
+                            })
+                            .on_right_click(move |_cx| {
+                                pill_mode_for_right.update(|m| *m = (*m + 1) % 3);
+                            })
                             .on_click(move |_cx| {
                                 stop_grace_pill_click();
                                 just_expanded.set(true);

@@ -9,7 +9,7 @@ use crabshell::prelude::*;
 /// so the artwork can't be laid out at a different aspect.
 const THUMB: f32 = 32.0;
 
-pub fn pill(cx: &Cx, theme: Memo<Theme>) -> Stack {
+pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<usize>) -> Stack {
     let mpris = cx.mpris();
     let players = mpris.players();
     let active_player =
@@ -157,7 +157,23 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>) -> Stack {
                 .child(bar(5.2, 12.0, 2.4))
                 .child(bar(6.5, 10.0, 2.0)),
         )
-        .visible(move || show_media.get());
+        .visible(move || mode.get() == 0 && show_media.get());
+
+    let weather_view = Row::new()
+        .gap(10)
+        .padding(SPACE_SM as u32, CARD_PADDING as u32)
+        .align(Align::Center)
+        .style(Style::new().width(PILL_W - 32.0).height(PILL_H - 8.0))
+        .child(Text::new("Weather").style(move || {
+            let t = theme.get();
+            Style::new().color(t.palette.text).font(type_title_medium())
+        }))
+        .child(Spacer::new())
+        .child(Text::new("--°").style(move || {
+            let t = theme.get();
+            Style::new().color(t.palette.text_muted).font(type_body_small())
+        }))
+        .visible(move || mode.get() == 1);
 
     let clock_view = Row::new()
         .gap(10)
@@ -175,10 +191,11 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>) -> Stack {
                 .color(t.palette.text_muted)
                 .font(type_body_small())
         }))
-        .visible(move || !show_media.get());
+        .visible(move || mode.get() == 2);
 
     Stack::new()
         .style(Style::new().width(PILL_W).height(PILL_H))
         .child(media)
+        .child(weather_view)
         .child(clock_view)
 }
