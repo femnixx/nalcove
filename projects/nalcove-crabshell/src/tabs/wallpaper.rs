@@ -213,20 +213,20 @@ pub fn wallpaper_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     Column::new()
                         .style(
                             Style::new()
-                                .width(134.0)
-                                .height(94.0)
+                                .width(128.0)
+                                .height(88.0)
                                 .clip(true)
                                 .radius(RADIUS_SM)
                                 .background(theme.get().palette.surface_alt),
                         )
                         .child(
                             Image::new(PathBuf::from(&path))
-                                .decode_size((134, 94))
+                                .decode_size((128, 88))
                                 .fit(Fit::Cover)
                                 .style(move || {
                                     Style::new()
-                                        .width(134.0)
-                                        .height(94.0)
+                                        .width(128.0)
+                                        .height(88.0)
                                         .radius(RADIUS_SM)
                                         .origin(0.5, 0.5)
                                         .scale(1.0 + 0.045 * pop_scale.get())
@@ -268,7 +268,7 @@ pub fn wallpaper_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 let primary = theme.get().primary();
                 let accent = theme.get().palette.accent;
                 Style::new()
-                    .padding(0, 0)
+                    .padding(6, 6)
                     .background(Color::rgba(0, 0, 0, 0))
                     .border(
                         if applying_now {
