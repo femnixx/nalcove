@@ -700,7 +700,16 @@ pub fn window(
                     move || state() == 1 || peek_a.get() > 0.003,
                     move |cx| {
                         let expand = open_state2.clone();
-                        let content = peek_widget(cx, peek_locked, expand, notch_theme);
+                        let force_peek_fn = {
+                            let peek_signal = peek;
+                            let stop_grace = Rc::clone(&stop_grace);
+                            move || {
+                                stop_grace();
+                                peek_signal.set(true);
+                            }
+                        };
+                        let content =
+                            peek_widget(cx, peek_locked, expand, force_peek_fn, notch_theme);
                         Button::new(content)
                             .hovered(hovered)
                             .cursor(CursorShape::Default)

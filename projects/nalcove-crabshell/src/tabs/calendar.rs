@@ -531,7 +531,7 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
                 .width(330.0)
                 .height(layout.content_height - 22.0),
         )
-        .gap(8)
+        .gap(6)
         .child(
             Text::new(move || today_label.get()).style(
                 Style::new()
@@ -543,7 +543,7 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
             Row::new()
                 .gap(4)
                 .align(Align::Center)
-                .style(Style::new().height(26.0))
+                .style(Style::new().height(24.0))
                 .child(
                     Button::new(crate::ui::icon_text_fn(
                         move || crate::icons::Icon::ChevronLeft,
@@ -596,7 +596,7 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
                 .columns(7)
                 .column_gap(4)
                 .row_gap(SPACE_XS as u32)
-                .style(Style::new().height(16.0))
+                .style(Style::new().height(14.0))
                 .children_keyed(
                     move || WEEKDAYS.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
                     |n| n.clone(),

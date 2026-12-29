@@ -295,7 +295,7 @@ fn suspend_session() {
     }
 }
 
-pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
+pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Button {
     let entries = cx.desktop_entries();
     let apps = entries.applications();
     let loaded = entries.loaded();
@@ -379,6 +379,8 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
             });
         }
     };
+
+    let launch_for_keys = launch.clone();
 
     cx.effect(move || {
         let _ = query.get();
@@ -952,27 +954,60 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
             .on_click(|_| suspend_session()),
         );
 
-    Stack::new()
-        .style(
-            Style::new()
-                .width(layout.content_width)
-                .height(layout.content_height),
-        )
-        .child(
-            Column::new()
-                .gap(8)
-                .style(
-                    Style::new()
-                        .width(layout.content_width)
-                        .height(layout.content_height)
-                        .color(theme.get().palette.text),
-                )
-                .child(top_row)
-                .child(category_bar)
-                .child(
-                    ScrollView::new(viewport)
-                        .style(Style::new().width(layout.content_width).grow(1.0)),
-                )
-                .child(dock),
-        )
+    let key_launch = launch_for_keys.clone();
+    let key_filtered = filtered.clone();
+    let key_selected = selected_index.clone();
+    Button::new(
+        Stack::new()
+            .style(
+                Style::new()
+                    .width(layout.content_width)
+                    .height(layout.content_height),
+            )
+            .child(
+                Column::new()
+                    .gap(8)
+                    .style(
+                        Style::new()
+                            .width(layout.content_width)
+                            .height(layout.content_height)
+                            .color(theme.get().palette.text),
+                    )
+                    .child(top_row)
+                    .child(category_bar)
+                    .child(
+                        ScrollView::new(viewport)
+                            .style(Style::new().width(layout.content_width).grow(1.0)),
+                    )
+                    .child(dock),
+            ),
+    )
+    .style(
+        Style::new()
+            .width(layout.content_width)
+            .height(layout.content_height)
+            .background(Color::rgba(0, 0, 0, 0))
+            .border(0.0, Color::rgba(0, 0, 0, 0)),
+    )
+    .on_key(move |_cx, e| {
+        let items = key_filtered.get();
+        let len = items.len();
+        if len == 0 {
+            return false;
+        }
+        let mut idx = key_selected.get();
+        match e.key {
+            Key::Up | Key::Left => idx = idx.saturating_sub(1),
+            Key::Down | Key::Right => idx = (idx + 1).min(len - 1),
+            Key::Enter => {
+                if let Some(app) = items.get(idx) {
+                    key_launch(app.clone());
+                }
+                return true;
+            }
+            _ => return false,
+        }
+        key_selected.set(idx);
+        true
+    })
 }

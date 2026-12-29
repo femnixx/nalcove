@@ -75,6 +75,7 @@ pub fn peek(
     cx: &Cx,
     peek_locked: RwSignal<bool>,
     expand: impl Fn(&Cx) + 'static + Clone,
+    force_peek: impl Fn() + 'static + Clone,
     theme: Memo<Theme>,
 ) -> Stack {
     let clock = cx.clock(Precision::Minute);
@@ -84,9 +85,13 @@ pub fn peek(
     let tray_index = cx.signal(0usize);
 
     let _nook_on = move || peek_mode.get() == "Nook";
+    let force_peek_cb = force_peek.clone();
     let toggle_pin = move || {
         let new_val = !peek_locked.get_untracked();
         peek_locked.update(|v| *v = new_val);
+        if new_val {
+            force_peek_cb();
+        }
         let mut cfg = crate::tabs::load_config();
         cfg.general.pin_on_open = new_val;
         let _ = crate::tabs::settings::save_config(&cfg);
@@ -393,7 +398,7 @@ fn pin_button(
         Style::new()
             .width(28.0)
             .height(28.0)
-            .radius(RADIUS_LG)
+            .radius(RADIUS_PILL)
             .background(if on {
                 t.secondary_container()
             } else {

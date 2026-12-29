@@ -569,10 +569,11 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         Column::new()
             .align(Align::Center)
             .justify(Justify::Center)
-            .gap(8)
+            .gap(6)
             .style(
                 Style::new()
                     .grow(1.0)
+                    .padding(18, 0)
                     .background(theme.get().palette.surface_alt)
                     .border(1.0, theme.get().palette.border)
                     .radius(RADIUS_LG),

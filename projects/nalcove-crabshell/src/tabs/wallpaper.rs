@@ -292,9 +292,10 @@ pub fn wallpaper_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             })
     };
 
+    let grid_w = (layout.content_width - 24.0).max(1.0);
     let grid = Column::new()
         .gap(PANE_GAP as u32)
-        .style(Style::new().width(layout.content_width).grow(1.0))
+        .style(Style::new().width(grid_w).grow(1.0))
         .child(
             Grid::new()
                 .columns(6)
@@ -449,8 +450,8 @@ pub fn wallpaper_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         .child(ScrollView::new(
             Column::new()
                 .gap(0)
-                .padding(10, 10)
-                .style(Style::new().width(layout.content_width).grow(1.0))
+                .padding(22, 22)
+                .style(Style::new().grow(1.0))
                 .child(grid.visible(move || !filtered.get().is_empty()))
                 .child(empty.visible(move || filtered.get().is_empty())),
         ))
