@@ -541,7 +541,9 @@ fn brightnessctl_percent(_name: &str) -> Option<f32> {
 
 /// Apply brightness percent via `brightnessctl set <pct>%`.
 fn brightnessctl_set(_name: &str, percent: f32) {
-    let Some(dev) = backlight_device() else { return; };
+    let Some(dev) = backlight_device() else {
+        return;
+    };
     let _ = Command::new("brightnessctl")
         .args([
             "-d",

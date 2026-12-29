@@ -163,6 +163,7 @@ pub fn window(
     });
     let peek_locked = cx.signal(load_config().general.pin_on_open);
     let current_tab = cx.signal(crate::tabs::default_hub_tab());
+    let drag_over_notch = cx.signal(false);
     let cfg0 = load_config();
     // Follows the configured palette reactively via `placement.globals.current_theme`;
     // no local signal or polling needed — any appearance control updates it on the next frame.
@@ -314,6 +315,22 @@ pub fn window(
     let stop_grace = Rc::new(move || {
         if let Some(timer) = *grace_slot.borrow() {
             timer.stop();
+        }
+    });
+
+    let drag_over_for_effect = drag_over_notch;
+    let expanded_for_drag = expanded;
+    let peek_for_drag = peek;
+    let current_tab_for_drag = current_tab;
+    let stop_grace_for_drag = Rc::clone(&stop_grace);
+    let just_expanded_for_drag = just_expanded;
+    cx.effect(move || {
+        if drag_over_for_effect.get() {
+            stop_grace_for_drag();
+            just_expanded_for_drag.set(true);
+            peek_for_drag.set(false);
+            expanded_for_drag.set(true);
+            current_tab_for_drag.set("Shelf".to_string());
         }
     });
     let stop_grace_effect = Rc::clone(&stop_grace);
@@ -670,9 +687,12 @@ pub fn window(
                     move |cx| {
                         let content = pill(cx, notch_theme);
                         let stop_grace_pill_click = Rc::clone(&stop_grace_pill);
+                        let drag_over_pill = drag_over_notch;
                         Button::new(content)
                             .hovered(hovered)
                             .cursor(CursorShape::Pointer)
+                            .drop_hovered(drag_over_pill)
+                            .on_drop_content(move |_cx, _content| {})
                             .on_click(move |_cx| {
                                 stop_grace_pill_click();
                                 just_expanded.set(true);
@@ -713,6 +733,8 @@ pub fn window(
                         Button::new(content)
                             .hovered(hovered)
                             .cursor(CursorShape::Default)
+                            .drop_hovered(drag_over_notch)
+                            .on_drop_content(move |_cx, _content| {})
                             .style(move || {
                                 let left = (output_w.get() - PEEK_W) / 2.0;
                                 let height = h_now.get();

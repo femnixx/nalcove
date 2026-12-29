@@ -173,6 +173,7 @@ fn run(cmd: &str) {
 }
 
 pub fn shelf_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
+    let drop_hovered = cx.signal(false);
     // The shelf holds references to dropped files, never copies. It starts
     // empty and grows as files are dropped; removal only clears the list.
     let items = cx.signal(load_shelf_items());
@@ -970,15 +971,17 @@ pub fn shelf_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
 									m3_subtitle(theme, "Drop files here, click + Add to open Files, or Capture a screenshot")
 								),
 							)
-							.style(
+							.style(move || {
+								let hovering = drop_hovered.get();
 								Style::new()
 									.width(layout.content_width - 32.0)
 									.height(168.0)
 									.padding(0, 0)
-									.background(Color::rgba(0, 0, 0, 0))
-									.border(0.0, Color::rgba(0, 0, 0, 0)),
-							)
+									.background(if hovering { theme.get().primary_container() } else { Color::rgba(0, 0, 0, 0) })
+									.border(if hovering { 2.0 } else { 0.0 }, theme.get().palette.accent)
+							})
 							.cursor(CursorShape::Default)
+							.drop_hovered(drop_hovered)
 							.on_drop_content(add_dropped)
 					)
 			}
