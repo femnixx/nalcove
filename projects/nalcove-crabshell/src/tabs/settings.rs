@@ -317,6 +317,8 @@ pub struct AppearanceSettings {
     #[serde(default)]
     pub accent: Option<String>,
     #[serde(default)]
+    pub custom_accent: bool,
+    #[serde(default)]
     pub high_contrast: bool,
     #[serde(default)]
     pub reduce_motion: bool,
@@ -337,6 +339,7 @@ impl Default for AppearanceSettings {
             tone: Tone::Auto,
             polarity: Polarity::Normal,
             accent: None,
+            custom_accent: false,
             high_contrast: false,
             reduce_motion: false,
             blur: 0.0,
@@ -1229,6 +1232,7 @@ impl Draft {
                 tone: self.appearance.tone.get(),
                 polarity: self.appearance.polarity.get(),
                 accent: self.appearance.accent.get(),
+                custom_accent: self.appearance.custom_accent.get(),
                 blur: self.appearance.blur.get(),
                 notch_opacity: self.appearance.opacity.get(),
                 background_opacity: self.appearance.background_opacity.get(),
@@ -1335,6 +1339,9 @@ impl Draft {
         self.appearance.tone.set(cfg.appearance.tone);
         self.appearance.polarity.set(cfg.appearance.polarity);
         self.appearance.accent.set(cfg.appearance.accent.clone());
+        self.appearance
+            .custom_accent
+            .set(cfg.appearance.custom_accent);
         self.appearance.opacity.set(cfg.appearance.notch_opacity);
         self.appearance
             .background_opacity
@@ -1402,12 +1409,17 @@ impl Draft {
         self.update_appearance(|appearance| {
             appearance.theme = theme.to_owned();
             appearance.wallpaper_mode = WallpaperMode::Preset;
+            appearance.accent = None;
+            appearance.custom_accent = false;
         });
         self.appearance.use_wallpaper.set(false);
     }
 
     fn set_accent(&self, accent: Option<String>) {
-        self.update_appearance(|appearance| appearance.accent = accent);
+        self.update_appearance(|appearance| {
+            appearance.accent = accent;
+            appearance.custom_accent = appearance.accent.is_some();
+        });
     }
 
     fn set_wallpaper_path(&self, path: String) {
@@ -3936,6 +3948,7 @@ mod tests {
                 tone: Tone::Dark,
                 polarity: Polarity::Inverted,
                 accent: Some("#ff8800".to_owned()),
+                custom_accent: true,
                 high_contrast: true,
                 reduce_motion: true,
                 blur: 3.0,

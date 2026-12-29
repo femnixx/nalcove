@@ -114,6 +114,7 @@ fn main() {
             appearance.tone,
             appearance.polarity,
             appearance.accent.as_deref(),
+            appearance.custom_accent,
             appearance.blur,
             appearance.notch_opacity,
             appearance.background_opacity,

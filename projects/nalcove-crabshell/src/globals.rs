@@ -218,6 +218,7 @@ pub struct AppearanceSignals {
     pub tone: Signal<Tone>,
     pub polarity: Signal<Polarity>,
     pub accent: Signal<Option<String>>,
+    pub custom_accent: Signal<bool>,
     pub blur: Signal<f32>,
     /// Notch/window opacity (0.0 = fully transparent, 1.0 = opaque).
     pub opacity: Signal<f32>,
@@ -286,6 +287,7 @@ impl AppearanceGlobals {
         tone: Tone,
         polarity: Polarity,
         accent: Option<&str>,
+        custom_accent: bool,
         blur: f32,
         notch_opacity: f32,
         background_opacity: f32,
@@ -382,6 +384,7 @@ impl AppearanceGlobals {
             tone: cx.signal(tone),
             polarity: cx.signal(polarity),
             accent: cx.signal(accent.map(|s| s.to_owned())),
+            custom_accent: cx.signal(custom_accent),
             blur: cx.signal(blur),
             opacity: cx.signal(notch_opacity),
             background_opacity: cx.signal(background_opacity),
@@ -415,10 +418,15 @@ impl AppearanceGlobals {
 
         let current_theme = cx.memo(move || {
             let extracted = wallpaper_palette.get();
+            let accent = if signals.custom_accent.get() {
+                signals.accent.get()
+            } else {
+                None
+            };
             let mut theme = build_theme(
                 &signals.theme.get(),
                 extracted.as_ref(),
-                signals.accent.get().as_deref(),
+                accent.as_deref(),
                 signals.tone.get(),
                 signals.polarity.get(),
                 signals.high_contrast.get(),
