@@ -2371,7 +2371,7 @@ fn wallpaper_path_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
         )
 }
 
-fn background_opacity_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
+fn background_opacity_control(cx: &Cx, draft: &Draft, theme_signal: Memo<Theme>) -> Row {
     let draft = draft.clone();
     let persist = draft.clone();
     // Effective floor: high contrast forces the fill to at least 0.95 for text
@@ -2385,6 +2385,7 @@ fn background_opacity_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
         .gap(8)
         .align(Align::Center)
         .child(m3_slider(
+            cx,
             theme_signal,
             draft.appearance.background_opacity,
             floor,
@@ -2404,13 +2405,14 @@ fn background_opacity_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
         )
 }
 
-fn opacity_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
+fn opacity_control(cx: &Cx, draft: &Draft, theme_signal: Memo<Theme>) -> Row {
     let draft = draft.clone();
     let persist = draft.clone();
     Row::new()
         .gap(8)
         .align(Align::Center)
         .child(m3_slider(
+            cx,
             theme_signal,
             draft.appearance.opacity,
             0.0,
@@ -2431,13 +2433,14 @@ fn opacity_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
         )
 }
 
-fn night_light_temp_control(draft: &Draft, theme_signal: Memo<Theme>) -> Row {
+fn night_light_temp_control(cx: &Cx, draft: &Draft, theme_signal: Memo<Theme>) -> Row {
     let draft = draft.clone();
     let persist = draft.clone();
     Row::new()
         .gap(8)
         .align(Align::Center)
         .child(m3_slider(
+            cx,
             theme_signal,
             draft.appearance.blue_light_temp,
             3500.0,
@@ -3004,7 +3007,7 @@ fn custom_row(
         "appearance.background_opacity" => row_shell(
             "Background opacity",
             "Native per-pixel translucency for the shell background (no blur layer). High contrast clamps the floor to 95%.",
-            Box::new(background_opacity_control(&draft, theme_signal)),
+            Box::new(background_opacity_control(cx, &draft, theme_signal)),
             row_w,
             72.0,
             theme_signal,
@@ -3012,7 +3015,7 @@ fn custom_row(
         "appearance.notch_opacity" => row_shell(
             "Notch opacity",
             "Make the notch and its contents more or less transparent.",
-            Box::new(opacity_control(&draft, theme_signal)),
+            Box::new(opacity_control(cx, &draft, theme_signal)),
             row_w,
             72.0,
             theme_signal,
@@ -3034,7 +3037,7 @@ fn custom_row(
         "appearance.blue_light_temp" => row_shell(
             "Night Light temperature",
             "Color temperature in Kelvin for the whole-screen gamma shift. Lower is warmer; 6500K is neutral.",
-            Box::new(night_light_temp_control(&draft, theme_signal)),
+            Box::new(night_light_temp_control(cx, &draft, theme_signal)),
             row_w,
             72.0,
             theme_signal,

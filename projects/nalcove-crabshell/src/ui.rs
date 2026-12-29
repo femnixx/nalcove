@@ -11,6 +11,30 @@ use crabshell::prelude::*;
 use crabshell_ui::TextAlign;
 
 // ---------------------------------------------------------------------------
+// M3 Expressive motion
+// ---------------------------------------------------------------------------
+
+/// Material 3 Expressive spring (380 stiffness, 0.8 damping): quick with a
+/// gentle overshoot. Reduced motion collapses it to an instant snap.
+pub fn expressive_spring(reduced_motion: bool) -> Spring {
+    if reduced_motion {
+        Spring::new(5000.0, 1.0)
+    } else {
+        Spring::new(380.0, 0.8)
+    }
+}
+
+/// State-layer and press feedback fade (120ms), instant under reduced motion.
+pub fn state_layer_transition(reduced_motion: bool) -> Transition {
+    Transition::new(if reduced_motion { 0 } else { 120 }).easing(Easing::OutCubic)
+}
+
+/// Dropdown entrance/exit timing (180ms), instant under reduced motion.
+pub fn dropdown_transition(reduced_motion: bool) -> Transition {
+    Transition::new(if reduced_motion { 0 } else { 180 }).easing(Easing::OutCubic)
+}
+
+// ---------------------------------------------------------------------------
 // Icons
 // ---------------------------------------------------------------------------
 
@@ -370,6 +394,7 @@ pub fn m3_subtitle(theme: Memo<Theme>, label: impl Into<String>) -> Text {
 /// `on_change(new_val)` on every change. The theme is read reactively so
 /// repaints follow palette changes.
 pub fn m3_slider_colored(
+    cx: &Cx,
     theme: Memo<Theme>,
     value: Signal<f32>,
     min: f32,
@@ -378,24 +403,46 @@ pub fn m3_slider_colored(
     accent: impl Fn() -> Color + 'static + Clone,
     on_change: impl Fn(f32) + 'static + Clone,
 ) -> Stack {
+    let cx = cx.child();
     let track_w = width;
     let track_h = 14.0; // thick M3 Expressive pill track
-    let thumb_w = 4.0; // vertical expressive pill handle
-    let thumb_h = 20.0; // taller than the track (expressive look)
+    let thumb_w_base = 4.0; // vertical expressive pill handle
+    let thumb_h_base = 20.0; // taller than the track (expressive look)
     let gap = 2.0; // separation between handle and track segments
-    let stack_h = thumb_h; // stack tall enough for the handle
+    let stack_h = thumb_h_base + 8.0; // room for the pressed handle
     let span = (max - min).max(0.001);
 
     let ratio = move || ((value.get().clamp(min, max) - min) / span).clamp(0.0, 1.0);
+    // Expressive spring smoothing: taps, drags and system-driven value changes
+    // glide to the new ratio with a slight bounce, then settle (clock stops).
+    let smooth_ratio = cx
+        .animation(ratio, move || {
+            Transition::spring(expressive_spring(theme.get().reduced_motion))
+        })
+        .value();
+
+    // Press feedback: the handle grows with a bouncy spring while held.
+    let pressed = cx.signal(false);
+    let press = cx
+        .animation(
+            move || if pressed.get() { 1.0 } else { 0.0 },
+            move || Transition::spring(expressive_spring(theme.get().reduced_motion)),
+        )
+        .value();
+    let press_v = move || press.get().clamp(0.0, 1.35);
+    let thumb_w = move || thumb_w_base + 2.0 * press_v();
+    let thumb_h = move || thumb_h_base + 6.0 * press_v();
+
     // Handle centre, clamped so the handle stays fully inside the track.
     let thumb_x = move || {
-        let p = ratio() * track_w;
-        p.clamp(thumb_w / 2.0, track_w - thumb_w / 2.0)
+        let p = smooth_ratio.get().clamp(0.0, 1.0) * track_w;
+        let half = thumb_w() / 2.0;
+        p.clamp(half, track_w - half)
     };
     // Active fill stops `gap` before the handle's left edge; inactive resumes
     // `gap` after its right edge, leaving a subtle separation.
-    let fill_width = move || (thumb_x() - gap - thumb_w / 2.0).max(0.0);
-    let inactive_start = move || (thumb_x() + gap + thumb_w / 2.0).min(track_w);
+    let fill_width = move || (thumb_x() - gap - thumb_w() / 2.0).max(0.0);
+    let inactive_start = move || (thumb_x() + gap + thumb_w() / 2.0).min(track_w);
     let inactive_w = move || (track_w - inactive_start()).max(0.0);
 
     let on_change = Rc::new(on_change);
@@ -438,15 +485,15 @@ pub fn m3_slider_colored(
             .background(t.surface_container_highest())
     });
 
-    // M3 Expressive handle: a vertical `4x20` pill with `2px` radius, on-surface
-    // colour, floating in the gap between the active and inactive track segments.
+    // M3 Expressive handle: a vertical pill with `2px` radius, on-surface
+    // colour, floating in the gap between the active and inactive segments.
     let thumb = Column::new().style(move || {
         let t = theme.get();
         Style::new()
-            .left(thumb_x() - thumb_w / 2.0)
-            .top((stack_h - thumb_h) / 2.0)
-            .width(thumb_w)
-            .height(thumb_h)
+            .left(thumb_x() - thumb_w() / 2.0)
+            .top((stack_h - thumb_h()) / 2.0)
+            .width(thumb_w())
+            .height(thumb_h())
             .radius(2.0)
             .background(t.palette.text)
     });
@@ -461,6 +508,7 @@ pub fn m3_slider_colored(
                 .border(0.0, Color::rgba(0, 0, 0, 0))
                 .color(theme.get().palette.text),
         )
+        .pressed(pressed)
         .cursor(CursorShape::Pointer)
         .on_drag(move |_cx, drag: Drag| {
             let x = drag.position.x.clamp(0.0, track_w);
@@ -481,6 +529,7 @@ pub fn m3_slider_colored(
 
 /// Standard M3 slider using the theme accent for the active fill/handle.
 pub fn m3_slider(
+    cx: &Cx,
     theme: Memo<Theme>,
     value: Signal<f32>,
     min: f32,
@@ -489,6 +538,7 @@ pub fn m3_slider(
     on_change: impl Fn(f32) + 'static + Clone,
 ) -> Stack {
     m3_slider_colored(
+        cx,
         theme,
         value,
         min,
@@ -533,6 +583,15 @@ pub fn m3_dropdown(
 
     let cx = cx.child();
     let trigger_hovered = cx.signal(false);
+    let trigger_hover_a = cx
+        .animation(
+            move || if trigger_hovered.get() { 1.0 } else { 0.0 },
+            move || state_layer_transition(theme.get().reduced_motion),
+        )
+        .value();
+    // Keeps a closing popup alive until its exit animation finishes, and
+    // prevents a second popup from opening while that exit is still playing.
+    let popup_alive = cx.signal(false);
 
     let trigger = {
         let trigger_label = current_label.clone();
@@ -571,7 +630,10 @@ pub fn m3_dropdown(
                 .height(height)
                 .padding(0, 10)
                 .radius(RADIUS_SM)
-                .background(t.surface_container_highest())
+                .background(
+                    t.surface_container_highest()
+                        .mix(t.secondary_container(), 0.35 * trigger_hover_a.get()),
+                )
                 .border(1.0, t.palette.border)
                 .color(t.palette.text)
         })
@@ -579,16 +641,39 @@ pub fn m3_dropdown(
         .cursor(CursorShape::Pointer)
         .on_click(move |cx| {
             if is_open.get() {
+                // The popup's exit animation closes it when it settles.
                 is_open.set(false);
-                cx.close_popup();
+            } else if popup_alive.get_untracked() {
+                // Still animating out: reverse in place instead of opening a
+                // second popup.
+                is_open.set(true);
             } else {
                 is_open.set(true);
+                popup_alive.set(true);
                 let on_select = on_select.clone();
                 let items = items.clone();
                 let is_open_for_close = is_open;
+                let popup_alive_for_close = popup_alive;
                 let popup_label = current_label.clone();
+                let popup_theme = theme;
                 crate::notch::set_popups(true);
-                cx.open_popup(move |_| {
+                cx.open_popup(move |popup_cx| {
+                    // 0 -> 1 entrance over 180ms (instant under reduced motion):
+                    // slides -6px -> 0, scales 0.96 -> 1.0 and fades alpha 0 -> 1.
+                    // Toggling is_open back to false reverses the same value, so
+                    // exit needs no timer and the animation clock stops at rest.
+                    let open_p = popup_cx.animate_from(
+                        0.0_f32,
+                        move || if is_open_for_close.get() { 1.0 } else { 0.0 },
+                        move || dropdown_transition(popup_theme.get().reduced_motion),
+                    );
+                    let close_cx = popup_cx.clone();
+                    popup_cx.effect(move || {
+                        if !is_open_for_close.get() && open_p.get() <= 0.002 {
+                            close_cx.close_popup();
+                        }
+                    });
+
                     let menu_items = move || {
                         let all = items();
                         let count = all.len();
@@ -599,7 +684,14 @@ pub fn m3_dropdown(
                     };
                     let menu = Column::new()
                         .gap(0)
-                        .style(Style::new().width(width))
+                        .style(move || {
+                            let p = open_p.get().clamp(0.0, 1.0);
+                            Style::new()
+                                .width(width)
+                                .translate(0.0, -6.0 * (1.0 - p))
+                                .scale(0.96 + 0.04 * p)
+                                .origin(0.5, 0.0)
+                        })
                         .children_keyed(
                             menu_items,
                             |(name, _, _)| name.clone(),
@@ -609,17 +701,14 @@ pub fn m3_dropdown(
                                 let selected = current_label() == desc;
                                 let on_select = on_select.clone();
                                 let is_open_for_close = is_open_for_close;
-                                // Clone _cx into owned Cxs so the effect is 'static and
-                                // can close the popup when is_open is toggled off externally.
-                                let cx_effect = _cx.clone();
-                                let _cx = _cx.clone();
-                                _cx.effect(move || {
-                                    if !is_open_for_close.get() {
-                                        cx_effect.close_popup();
-                                    }
-                                });
 
                                 let item_hovered = _cx.signal(false);
+                                let item_hover_a = _cx
+                                    .animation(
+                                        move || if item_hovered.get() { 1.0 } else { 0.0 },
+                                        move || state_layer_transition(theme.get().reduced_motion),
+                                    )
+                                    .value();
 
                                 let button = Button::new(
                                     Text::new(desc.clone()).elide(Elide::End).style(
@@ -629,14 +718,9 @@ pub fn m3_dropdown(
                                             .font(type_body_small()),
                                     ),
                                 )
-                                .hover_style(move || {
-                                    let t = theme.get();
-                                    Style::new()
-                                        .background(t.secondary_container())
-                                        .color(t.on_secondary_container())
-                                })
                                 .style(move || {
                                     let t = theme.get();
+                                    let hover_a = item_hover_a.get();
                                     Style::new()
                                         .width(width - 16.0)
                                         .height(32.0)
@@ -644,9 +728,9 @@ pub fn m3_dropdown(
                                         .background(if selected {
                                             t.secondary_container()
                                         } else {
-                                            Color::rgba(0, 0, 0, 0)
+                                            t.secondary_container().with_alpha(0.55 * hover_a)
                                         })
-                                        .color(if selected {
+                                        .color(if selected || hover_a > 0.5 {
                                             t.on_secondary_container()
                                         } else {
                                             t.palette.text
@@ -655,11 +739,9 @@ pub fn m3_dropdown(
                                 })
                                 .hovered(item_hovered.clone())
                                 .cursor(CursorShape::Pointer)
-                                .on_click(move |cx| {
+                                .on_click(move |_| {
                                     on_select(name.clone());
                                     is_open_for_close.set(false);
-                                    crate::notch::set_popups(false);
-                                    cx.close_popup();
                                 });
                                 let mut option = Column::new()
                                     .gap(0)
@@ -687,9 +769,11 @@ pub fn m3_dropdown(
                                 .radius(16.0)
                                 .padding(6, 6)
                         })
+                        .compositor_opacity(move || open_p.get().clamp(0.0, 1.0))
                         .adjustment(Adjust::FLIP | Adjust::SLIDE)
                         .on_close(move || {
                             is_open_for_close.set(false);
+                            popup_alive_for_close.set(false);
                             crate::notch::set_popups(false);
                         })
                         .child(
@@ -778,4 +862,23 @@ pub fn m3_switch(
         value.set(new_val);
         on_change(new_val);
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{dropdown_transition, expressive_spring, state_layer_transition};
+
+    #[test]
+    fn expressive_motion_respects_reduced_motion() {
+        let spring = expressive_spring(false);
+        assert!(spring.damping < 1.0, "expressive spring should bounce");
+        let instant = expressive_spring(true);
+        assert!(instant.damping >= 1.0);
+        assert!(instant.stiffness >= 5000.0);
+
+        assert!((160..=200).contains(&dropdown_transition(false).ms));
+        assert_eq!(dropdown_transition(true).ms, 0);
+        assert_eq!(state_layer_transition(false).ms, 120);
+        assert_eq!(state_layer_transition(true).ms, 0);
+    }
 }

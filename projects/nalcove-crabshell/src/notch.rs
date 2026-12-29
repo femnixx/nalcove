@@ -217,19 +217,21 @@ pub fn window(
         inline_editor,
     });
     let more_expanded = cx.signal(false);
-    let header_h = cx.signal(if more_expanded.get() {
-        HEADER_H
-    } else {
-        HEADER_H_COLLAPSED
-    });
-    cx.effect(move || {
-        let h = if more_expanded.get() {
-            HEADER_H
-        } else {
-            HEADER_H_COLLAPSED
-        };
-        header_h.set(h);
-    });
+    // Header height springs between the one-row and two-row budgets. The hub
+    // height below uses the same spring and target so header + body stay in
+    // lockstep while the More row expands, and reduced motion snaps instantly.
+    let globals_for_header = globals.clone();
+    let header_h_anim = cx.animation(
+        move || {
+            if more_expanded.get() {
+                HEADER_H
+            } else {
+                HEADER_H_COLLAPSED
+            }
+        },
+        move || Transition::spring(globals_for_header.spring()),
+    );
+    let header_h = header_h_anim.value();
     // Log hover transitions so a peek that "opens slightly and closes"
     // can be traced to whether it is a pointer leave vs a grace collapse.
     cx.effect(move || {
@@ -495,10 +497,15 @@ pub fn window(
     let h = cx.spring(
         move || {
             match state() {
-                // The hub background follows the header height, so the body
-                // keeps its own height and the bottom padding stays put when
-                // the More row collapses.
-                2 => header_h.get() + HUB_BODY_H,
+                // Targets the same header spring as `header_h`, so the body
+                // keeps its height while the More row expands/collapses.
+                2 => {
+                    (if more_expanded.get() {
+                        HEADER_H
+                    } else {
+                        HEADER_H_COLLAPSED
+                    }) + HUB_BODY_H
+                }
                 1 => PEEK_H,
                 _ => PILL_H,
             }

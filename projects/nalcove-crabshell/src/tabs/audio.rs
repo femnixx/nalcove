@@ -353,6 +353,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 24.0,
             ))
             .child(m3_slider(
+                cx,
                 theme,
                 out_vol,
                 0.0,
@@ -393,6 +394,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 24.0,
             ))
             .child(m3_slider_colored(
+                cx,
                 theme,
                 in_vol,
                 0.0,
@@ -735,6 +737,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                 18.0,
                             ))
                             .child(m3_slider(
+                                _row_cx,
                                 theme,
                                 stream_vol,
                                 0.0,
@@ -787,6 +790,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                 18.0,
                             ))
                             .child(m3_slider_colored(
+                                _row_cx,
                                 theme,
                                 stream_vol_in,
                                 0.0,
@@ -1016,6 +1020,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                 18.0,
                             ))
                             .child(m3_slider(
+                                row_cx,
                                 theme,
                                 stream_vol,
                                 0.0,
@@ -1050,6 +1055,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                 18.0,
                             ))
                             .child(m3_slider_colored(
+                                row_cx,
                                 theme,
                                 stream_vol_in,
                                 0.0,
@@ -1223,6 +1229,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                         let audio_out_collapsed = audio.clone();
                                         let streams_collapsed = streams_collapsed_src.clone();
                                         m3_slider(
+                                            row_cx,
                                             theme,
                                             out_vol,
                                             0.0,
@@ -1301,6 +1308,7 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                                         let audio_in_collapsed = audio.clone();
                                         let default_source_collapsed = default_source.clone();
                                         m3_slider_colored(
+                                            row_cx,
                                             theme,
                                             group_in_vol,
                                             0.0,

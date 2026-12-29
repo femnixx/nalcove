@@ -16,7 +16,7 @@
 
 use crate::icons::Icon;
 use crate::theme::*;
-use crate::ui::{m3_icon, m3_icon_fn};
+use crate::ui::{expressive_spring, m3_icon, m3_icon_fn, state_layer_transition};
 use crabshell::prelude::*;
 
 /// Primary tab order, matching `NotchXHeader.qml`'s first row.
@@ -145,8 +145,9 @@ pub fn header(
         }
     }
 
-    let mut left = chips_row(&primary, current_tab, on_select.clone(), theme);
+    let mut left = chips_row(cx, &primary, current_tab, on_select.clone(), theme);
     left = left.child(more_chip(
+        cx,
         more_expanded,
         secondary_active,
         toggle_more,
@@ -163,7 +164,6 @@ pub fn header(
                 .padding_left(CARD_PADDING as u32)
                 .padding_right(CARD_PADDING as u32)
         })
-        .gap(HEADER_ROW_GAP)
         .child(
             Row::new()
                 .gap(8)
@@ -181,18 +181,31 @@ pub fn header(
                     theme,
                 )),
         )
-        .child_when(
-            move || more_expanded.get(),
-            move |_cx| {
-                let mut row = chips_row(&secondary, current_tab, on_select.clone(), theme);
-                row = row.style(Style::new().height(TAB_PILL_H));
-                row
-            },
+        // Height follows the header's spring so the More row expands and
+        // collapses smoothly instead of popping in/out. The gap is inside the
+        // row so it vanishes cleanly at height 0.
+        .child(
+            Column::new()
+                .style(move || {
+                    let extra = (header_h() - HEADER_H_COLLAPSED).max(0.0);
+                    Style::new()
+                        .width(EXPANDED_W)
+                        .height(extra)
+                        .padding_top(HEADER_ROW_GAP)
+                        .clip(true)
+                        .opacity((extra / (HEADER_H - HEADER_H_COLLAPSED)).clamp(0.0, 1.0))
+                })
+                .visible(move || header_h() - HEADER_H_COLLAPSED > 0.5)
+                .child(
+                    chips_row(cx, &secondary, current_tab, on_select.clone(), theme)
+                        .style(Style::new().height(TAB_PILL_H)),
+                ),
         )
 }
 
 /// A row of icon+label tab chips.
 fn chips_row(
+    cx: &Cx,
     tabs: &[(&'static str, Icon)],
     current_tab: Signal<String>,
     select_tab: impl Fn(&str) + 'static + Clone,
@@ -201,7 +214,7 @@ fn chips_row(
     let mut row = Row::new().gap(6).align(Align::Center);
     for &(label, icon) in tabs {
         let active = move || current_tab.get() == label;
-        row = row.child(tab_chip(label, icon, active, select_tab.clone(), theme));
+        row = row.child(tab_chip(cx, label, icon, active, select_tab.clone(), theme));
     }
     row
 }
@@ -210,13 +223,29 @@ fn chips_row(
 /// icon and `on_secondary_container` label. Inactive: transparent, outlined
 /// (unfilled) icon, `text`/`text_muted` label.
 fn tab_chip(
+    cx: &Cx,
     label: &'static str,
     icon: Icon,
     active: impl Fn() -> bool + Copy + 'static,
     select_tab: impl Fn(&str) + 'static + Clone,
     theme: Memo<Theme>,
 ) -> Button {
+    let cx = cx.child();
     let functional = is_functional(label);
+    let hovered = cx.signal(false);
+    let hover_a = cx
+        .animation(
+            move || if hovered.get() { 1.0 } else { 0.0 },
+            move || state_layer_transition(theme.get().reduced_motion),
+        )
+        .value();
+    let pressed = cx.signal(false);
+    let press_scale = cx
+        .animation(
+            move || if pressed.get() { 0.96 } else { 1.0 },
+            move || Transition::spring(expressive_spring(theme.get().reduced_motion)),
+        )
+        .value();
     Button::new(
         Column::new()
             .align(Align::Center)
@@ -260,10 +289,12 @@ fn tab_chip(
             .height(TAB_PILL_H)
             .padding(TAB_PILL_PAD_Y, TAB_PILL_PAD_X)
             .radius(RADIUS_SM)
+            .scale(press_scale.get())
             .background(if on {
                 t.secondary_container()
+                    .mix(t.palette.surface_alt, 0.25 * hover_a.get())
             } else {
-                Color::rgba(0, 0, 0, 0)
+                t.palette.surface_alt.with_alpha(hover_a.get())
             })
             .border(0.0, Color::rgba(0, 0, 0, 0))
             .color(if on {
@@ -274,7 +305,8 @@ fn tab_chip(
                 t.palette.text_muted
             })
     })
-    .hover_style(Style::new().background(theme.get().palette.surface_alt))
+    .hovered(hovered)
+    .pressed(pressed)
     .cursor(if functional {
         CursorShape::Pointer
     } else {
@@ -289,11 +321,27 @@ fn tab_chip(
 
 /// The More toggle that reveals/hides the secondary overflow row.
 fn more_chip(
+    cx: &Cx,
     more_expanded: Signal<bool>,
     has_active: impl Fn() -> bool + Copy + 'static,
     toggle: impl Fn() + 'static + Clone,
     theme: Memo<Theme>,
 ) -> Button {
+    let cx = cx.child();
+    let hovered = cx.signal(false);
+    let hover_a = cx
+        .animation(
+            move || if hovered.get() { 1.0 } else { 0.0 },
+            move || state_layer_transition(theme.get().reduced_motion),
+        )
+        .value();
+    let pressed = cx.signal(false);
+    let press_scale = cx
+        .animation(
+            move || if pressed.get() { 0.96 } else { 1.0 },
+            move || Transition::spring(expressive_spring(theme.get().reduced_motion)),
+        )
+        .value();
     Button::new(
         Row::new()
             .gap(TAB_PILL_ICON_LABEL_GAP)
@@ -339,10 +387,12 @@ fn more_chip(
             .height(TAB_PILL_H)
             .padding(TAB_PILL_PAD_Y, TAB_PILL_PAD_X)
             .radius(RADIUS_SM)
+            .scale(press_scale.get())
             .background(if on {
                 t.secondary_container()
+                    .mix(t.palette.surface_alt, 0.25 * hover_a.get())
             } else {
-                Color::rgba(0, 0, 0, 0)
+                t.palette.surface_alt.with_alpha(hover_a.get())
             })
             .border(0.0, Color::rgba(0, 0, 0, 0))
             .color(if on {
@@ -351,7 +401,8 @@ fn more_chip(
                 t.palette.text_muted
             })
     })
-    .hover_style(Style::new().background(theme.get().palette.surface_alt))
+    .hovered(hovered)
+    .pressed(pressed)
     .cursor(CursorShape::Pointer)
     .on_click(move |_| toggle())
 }

@@ -335,6 +335,7 @@ pub fn media_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             ),
         )
         .child(m3_slider(
+            cx,
             theme,
             scrub,
             0.0,
@@ -545,7 +546,7 @@ pub fn media_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             move || theme.get().palette.text_muted,
             12.0,
         ))
-        .child(m3_slider(theme, vol, 0.0, 100.0, 360.0, move |_v| {}));
+        .child(m3_slider(cx, theme, vol, 0.0, 100.0, 360.0, move |_v| {}));
 
     Column::new()
         .style(

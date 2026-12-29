@@ -793,7 +793,7 @@ pub fn home_tab(
             .cursor(CursorShape::Pointer)
             .on_click(move |_| out_muted.update(|v| *v = !*v)),
         )
-        .child(m3_slider(theme, out_vol, 0.0, 100.0, 128.0, move |v| {
+        .child(m3_slider(cx, theme, out_vol, 0.0, 100.0, 128.0, move |v| {
             if let Some(sink) = out_default.with(|s| s.clone()) {
                 audio_out.set_sink_volume(&sink.name, v as u32);
             }
@@ -833,7 +833,7 @@ pub fn home_tab(
             .cursor(CursorShape::Pointer)
             .on_click(move |_| mic_muted.update(|v| *v = !*v)),
         )
-        .child(m3_slider(theme, in_vol, 0.0, 100.0, 128.0, move |v| {
+        .child(m3_slider(cx, theme, in_vol, 0.0, 100.0, 128.0, move |v| {
             if let Some(source) = in_default.with(|s| s.clone()) {
                 audio_in.set_source_volume(&source.name, v as u32);
             }
@@ -858,7 +858,7 @@ pub fn home_tab(
             move || theme.get().palette.text_muted,
             13.0,
         ))
-        .child(m3_slider(theme, bright, 0.0, 100.0, 128.0, move |v| {
+        .child(m3_slider(cx, theme, bright, 0.0, 100.0, 128.0, move |v| {
             if let Some(device) = brightness_devices.get_untracked().first() {
                 brightness_service_for_bright.set(
                     &device.name,

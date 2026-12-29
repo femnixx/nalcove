@@ -2383,6 +2383,7 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         });
 
         let slider = m3_slider(
+            cx,
             theme,
             brightness_signal,
             0.0,
