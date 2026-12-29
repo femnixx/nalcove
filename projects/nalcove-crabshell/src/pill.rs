@@ -9,7 +9,48 @@ use crabshell::prelude::*;
 /// so the artwork can't be laid out at a different aspect.
 const THUMB: f32 = 32.0;
 
-pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<usize>) -> Stack {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PillMode {
+    Media,
+    Weather,
+    ClockDate,
+}
+
+impl PillMode {
+    pub fn next(self) -> Self {
+        match self {
+            PillMode::Media => PillMode::Weather,
+            PillMode::Weather => PillMode::ClockDate,
+            PillMode::ClockDate => PillMode::Media,
+        }
+    }
+    pub fn prev(self) -> Self {
+        match self {
+            PillMode::Media => PillMode::ClockDate,
+            PillMode::Weather => PillMode::Media,
+            PillMode::ClockDate => PillMode::Weather,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PillMode;
+    #[test]
+    fn cycle_next() {
+        assert_eq!(PillMode::Media.next(), PillMode::Weather);
+        assert_eq!(PillMode::Weather.next(), PillMode::ClockDate);
+        assert_eq!(PillMode::ClockDate.next(), PillMode::Media);
+    }
+    #[test]
+    fn cycle_prev() {
+        assert_eq!(PillMode::Media.prev(), PillMode::ClockDate);
+        assert_eq!(PillMode::ClockDate.prev(), PillMode::Weather);
+        assert_eq!(PillMode::Weather.prev(), PillMode::Media);
+    }
+}
+
+pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
     let mpris = cx.mpris();
     let players = mpris.players();
     let active_player =
@@ -157,7 +198,7 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<usize>) -> Stack {
                 .child(bar(5.2, 12.0, 2.4))
                 .child(bar(6.5, 10.0, 2.0)),
         )
-        .visible(move || mode.get() == 0 && show_media.get());
+        .visible(move || mode.get() == PillMode::Media);
 
     let weather_view = Row::new()
         .gap(10)
@@ -173,7 +214,7 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<usize>) -> Stack {
             let t = theme.get();
             Style::new().color(t.palette.text_muted).font(type_body_small())
         }))
-        .visible(move || mode.get() == 1);
+        .visible(move || mode.get() == PillMode::Weather);
 
     let clock_view = Row::new()
         .gap(10)
@@ -191,7 +232,7 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<usize>) -> Stack {
                 .color(t.palette.text_muted)
                 .font(type_body_small())
         }))
-        .visible(move || mode.get() == 2);
+        .visible(move || mode.get() == PillMode::ClockDate);
 
     Stack::new()
         .style(Style::new().width(PILL_W).height(PILL_H))

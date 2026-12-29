@@ -163,7 +163,7 @@ pub fn window(
     });
     let peek_locked = cx.signal(load_config().general.pin_on_open);
     let current_tab = cx.signal(crate::tabs::default_hub_tab());
-    let pill_mode = cx.signal(0usize);
+    let pill_mode = cx.signal(crate::pill::PillMode::Media);
     let drag_over_notch = cx.signal(false);
     let cfg0 = load_config();
     // Follows the configured palette reactively via `placement.globals.current_theme`;
@@ -691,18 +691,31 @@ pub fn window(
                         let drag_over_pill = drag_over_notch;
                         let pill_mode_for_scroll = pill_mode;
                         let pill_mode_for_right = pill_mode;
+                        let last_pill_scroll = std::rc::Rc::new(std::cell::Cell::new(None::<std::time::Instant>));
                         Button::new(content)
                             .hovered(hovered)
                             .cursor(CursorShape::Pointer)
                             .drop_hovered(drag_over_pill)
                             .on_drop_content(move |_cx, _content| {})
                             .on_scroll(move |_cx, delta| {
-                                if delta != 0 {
-                                    pill_mode_for_scroll.update(|m| *m = (*m + 1) % 3);
+                                let now = std::time::Instant::now();
+                                if let Some(t) = last_pill_scroll.get() {
+                                    if now.duration_since(t).as_millis() < 120 {
+                                        return;
+                                    }
+                                }
+                                last_pill_scroll.set(Some(now));
+                                if delta < 0 {
+                                    let cur = pill_mode_for_scroll.get();
+                                    pill_mode_for_scroll.set(cur.prev());
+                                } else if delta > 0 {
+                                    let cur = pill_mode_for_scroll.get();
+                                    pill_mode_for_scroll.set(cur.next());
                                 }
                             })
                             .on_right_click(move |_cx| {
-                                pill_mode_for_right.update(|m| *m = (*m + 1) % 3);
+                                let cur = pill_mode_for_right.get();
+                                pill_mode_for_right.set(cur.next());
                             })
                             .on_click(move |_cx| {
                                 stop_grace_pill_click();
