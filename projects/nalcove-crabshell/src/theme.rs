@@ -434,7 +434,7 @@ impl TonalRoles {
         // Low-chroma neutral surfaces: enough seed hue to feel personal, never
         // muddy. Accents keep a expressive but bounded Lab chroma budget.
         let surface_c = (seed_chroma * 0.10).clamp(0.0, 6.0);
-        let accent_c = seed_chroma.clamp(18.0, 52.0);
+        let accent_c = seed_chroma.clamp(36.0, 52.0);
         let secondary_c = (accent_c * 0.45).clamp(8.0, 26.0);
         let tertiary_hue = (hue + 60.0) % 360.0;
         let tertiary_c = (accent_c * 0.72).clamp(18.0, 42.0);
@@ -1320,6 +1320,7 @@ pub(crate) fn palette_from_rgba(rgba: &[u8], width: u32, height: u32) -> Option<
     let step_y = ((height as usize / 96).max(1)) as u32;
     type Bucket = (u32, u32, u32, u32);
     let mut buckets: HashMap<(u8, u8, u8), Bucket> = HashMap::new();
+    let mut buckets_all: HashMap<(u8, u8, u8), Bucket> = HashMap::new();
     let mut accent: Option<(f32, Color)> = None;
     let mut y = 0u32;
     while y < height {
@@ -1327,18 +1328,24 @@ pub(crate) fn palette_from_rgba(rgba: &[u8], width: u32, height: u32) -> Option<
         while x < width {
             let i = ((y * width + x) * 4) as usize;
             let color = Color::rgb(rgba[i], rgba[i + 1], rgba[i + 2]);
+            let lum = relative_luminance(color);
+            let sat = saturation(color);
             let key = (color.r / 24, color.g / 24, color.b / 24);
-            let entry = buckets.entry(key).or_insert((0, 0, 0, 0));
+            let entry = buckets_all.entry(key).or_insert((0, 0, 0, 0));
             entry.0 += 1;
             entry.1 += color.r as u32;
             entry.2 += color.g as u32;
             entry.3 += color.b as u32;
-            let score = saturation(color)
-                * if relative_luminance(color) > 0.5 {
-                    1.0 - relative_luminance(color)
-                } else {
-                    relative_luminance(color)
-                };
+            // Skip dull gray / near-black / near-white pixels for the
+            // dominant bucket so wallpapers don't collapse to slate gray.
+            if sat >= 0.12 && lum > 0.05 && lum < 0.95 {
+                let entry = buckets.entry(key).or_insert((0, 0, 0, 0));
+                entry.0 += 1;
+                entry.1 += color.r as u32;
+                entry.2 += color.g as u32;
+                entry.3 += color.b as u32;
+            }
+            let score = sat * if lum > 0.5 { 1.0 - lum } else { lum };
             if accent.is_none_or(|(score_, _)| score > score_) {
                 accent = Some((score, color));
             }
@@ -1346,7 +1353,12 @@ pub(crate) fn palette_from_rgba(rgba: &[u8], width: u32, height: u32) -> Option<
         }
         y += step_y;
     }
-    let (_, r, g, b) = buckets.into_iter().max_by_key(|(_, entry)| entry.0)?.1;
+    let chosen_buckets = if buckets.is_empty() {
+        &buckets_all
+    } else {
+        &buckets
+    };
+    let (_, r, g, b) = chosen_buckets.iter().max_by_key(|(_, entry)| entry.0)?.1;
     let dominant = Color::rgb(
         (r / 255).min(255) as u8,
         (g / 255).min(255) as u8,
