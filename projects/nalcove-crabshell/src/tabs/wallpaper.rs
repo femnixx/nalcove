@@ -213,20 +213,20 @@ pub fn wallpaper_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     Column::new()
                         .style(
                             Style::new()
-                                .width(140.0)
-                                .height(100.0)
+                                .width(134.0)
+                                .height(94.0)
                                 .clip(true)
                                 .radius(RADIUS_SM)
                                 .background(theme.get().palette.surface_alt),
                         )
                         .child(
                             Image::new(PathBuf::from(&path))
-                                .decode_size((140, 100))
+                                .decode_size((134, 94))
                                 .fit(Fit::Cover)
                                 .style(move || {
                                     Style::new()
-                                        .width(140.0)
-                                        .height(100.0)
+                                        .width(134.0)
+                                        .height(94.0)
                                         .radius(RADIUS_SM)
                                         .origin(0.5, 0.5)
                                         .scale(1.0 + 0.045 * pop_scale.get())
