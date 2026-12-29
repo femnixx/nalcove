@@ -154,14 +154,21 @@ pub fn header(
     ));
 
     Column::new()
-        .style(move || Style::new().width(EXPANDED_W).height(header_h()))
-        .padding(8, CARD_PADDING as u32)
-        .gap(4)
+        .style(move || {
+            Style::new()
+                .width(EXPANDED_W)
+                .height(header_h())
+                .padding_top(HEADER_PAD_TOP)
+                .padding_bottom(HEADER_PAD_BOTTOM)
+                .padding_left(CARD_PADDING as u32)
+                .padding_right(CARD_PADDING as u32)
+        })
+        .gap(HEADER_ROW_GAP)
         .child(
             Row::new()
                 .gap(8)
                 .align(Align::Center)
-                .style(Style::new().width(EXPANDED_W - 32.0).height(30.0))
+                .style(Style::new().width(EXPANDED_W - 32.0).height(TAB_PILL_H))
                 .child(left)
                 .child(Spacer::new().style(Style::new().grow(1.0)))
                 .child(header_right(
@@ -178,7 +185,7 @@ pub fn header(
             move || more_expanded.get(),
             move |_cx| {
                 let mut row = chips_row(&secondary, current_tab, on_select.clone(), theme);
-                row = row.style(Style::new().height(34.0));
+                row = row.style(Style::new().height(TAB_PILL_H));
                 row
             },
         )
@@ -214,7 +221,7 @@ fn tab_chip(
         Column::new()
             .align(Align::Center)
             .justify(Justify::Center)
-            .gap(4)
+            .gap(TAB_PILL_ICON_LABEL_GAP)
             .child(m3_icon_fn(
                 move || icon,
                 move || active(),
@@ -228,7 +235,7 @@ fn tab_chip(
                         t.palette.text_muted
                     }
                 },
-                16.0,
+                TAB_PILL_ICON_SIZE,
             ))
             .child(Text::new(label).selectable(false).style(move || {
                 let t = theme.get();
@@ -250,7 +257,8 @@ fn tab_chip(
             .width(50.0)
             .min_width(50.0)
             .shrink(0.0)
-            .height(28.0)
+            .height(TAB_PILL_H)
+            .padding(TAB_PILL_PAD_Y, TAB_PILL_PAD_X)
             .radius(RADIUS_SM)
             .background(if on {
                 t.secondary_container()
@@ -288,10 +296,9 @@ fn more_chip(
 ) -> Button {
     Button::new(
         Row::new()
-            .gap(8)
+            .gap(TAB_PILL_ICON_LABEL_GAP)
             .align(Align::Center)
             .justify(Justify::Center)
-            .style(Style::new().height(24.0))
             .child(m3_icon_fn(
                 move || {
                     if more_expanded.get() {
@@ -309,7 +316,7 @@ fn more_chip(
                         t.palette.text_muted
                     }
                 },
-                12.0,
+                10.0,
             ))
             .child(Text::new("More").selectable(false).style(move || {
                 let t = theme.get();
@@ -329,7 +336,8 @@ fn more_chip(
             .width(50.0)
             .min_width(50.0)
             .shrink(0.0)
-            .height(28.0)
+            .height(TAB_PILL_H)
+            .padding(TAB_PILL_PAD_Y, TAB_PILL_PAD_X)
             .radius(RADIUS_SM)
             .background(if on {
                 t.secondary_container()
@@ -492,7 +500,11 @@ fn battery_glyph(pct: u32, charging: bool) -> Icon {
 
 #[cfg(test)]
 mod tests {
-    use super::{PRIMARY_TABS, SECONDARY_TABS, is_functional};
+    use super::{
+        HEADER_H, HEADER_H_COLLAPSED, HEADER_PAD_BOTTOM, HEADER_PAD_TOP, HEADER_ROW_GAP,
+        PRIMARY_TABS, SECONDARY_TABS, TAB_PILL_H, TAB_PILL_ICON_LABEL_GAP, TAB_PILL_PAD_X,
+        TAB_PILL_PAD_Y, is_functional,
+    };
 
     #[test]
     fn monitor_tab_is_functional() {
@@ -515,5 +527,22 @@ mod tests {
         for required in ["Audio", "Media", "Notes", "Calendar", "Clipboard"] {
             assert!(tabs.contains(&required), "{required} should be listed");
         }
+    }
+
+    #[test]
+    fn header_spacing_fits_both_rows_without_clipping() {
+        assert!((8..=10).contains(&HEADER_PAD_TOP));
+        assert!((6..=8).contains(&HEADER_PAD_BOTTOM));
+        assert!((6..=8).contains(&HEADER_ROW_GAP));
+        assert_eq!(TAB_PILL_PAD_Y, 6);
+        assert_eq!(TAB_PILL_PAD_X, 10);
+        assert_eq!(TAB_PILL_ICON_LABEL_GAP, 4);
+        // Two tab rows plus the row gap and asymmetric vertical padding.
+        let collapsed = HEADER_PAD_TOP as f32 + TAB_PILL_H + HEADER_PAD_BOTTOM as f32;
+        let expanded = collapsed + HEADER_ROW_GAP as f32 + TAB_PILL_H;
+        assert_eq!(HEADER_H_COLLAPSED, collapsed);
+        assert_eq!(HEADER_H, expanded);
+        // A pill's content (icon + gap + label) fits inside its vertical padding.
+        assert!(TAB_PILL_H >= (TAB_PILL_PAD_Y * 2) as f32 + 16.0 + 4.0 + 12.0);
     }
 }

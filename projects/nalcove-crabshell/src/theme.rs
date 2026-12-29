@@ -43,8 +43,25 @@ pub const FLARE: f32 = 12.0;
 // stays compact instead of growing to fit its content.
 pub const HUB_W: f32 = 1040.0;
 pub const HUB_BODY_H: f32 = 304.0;
-pub const HEADER_H: f32 = 90.0;
-pub const HEADER_H_COLLAPSED: f32 = 44.0;
+pub const HUB_BODY_PAD_BOTTOM: f32 = 12.0;
+// Header spacing: asymmetric vertical padding, roomy chips and a clear gap
+// between the primary and More rows. `header_h` in `notch.rs` and the header
+// widget in `header.rs` share these constants so neither clips the other.
+pub const HEADER_PAD_TOP: u32 = 9;
+pub const HEADER_PAD_BOTTOM: u32 = 7;
+pub const HEADER_ROW_GAP: u32 = 7;
+pub const TAB_PILL_PAD_Y: u32 = 6;
+pub const TAB_PILL_PAD_X: u32 = 10;
+pub const TAB_PILL_ICON_SIZE: f32 = 16.0;
+pub const TAB_PILL_ICON_LABEL_GAP: u32 = 4;
+pub const TAB_PILL_LABEL_LINE_H: f32 = 12.0;
+/// Content (icon + gap + label) plus 6px vertical padding on both sides.
+pub const TAB_PILL_H: f32 = (TAB_PILL_PAD_Y * 2) as f32
+    + TAB_PILL_ICON_SIZE
+    + TAB_PILL_ICON_LABEL_GAP as f32
+    + TAB_PILL_LABEL_LINE_H;
+pub const HEADER_H_COLLAPSED: f32 = HEADER_PAD_TOP as f32 + TAB_PILL_H + HEADER_PAD_BOTTOM as f32;
+pub const HEADER_H: f32 = HEADER_H_COLLAPSED + HEADER_ROW_GAP as f32 + TAB_PILL_H;
 pub const HUB_H: f32 = HEADER_H + HUB_BODY_H;
 pub const STATE2_H: f32 = HUB_H;
 // Outer padding inside the tab body, applied to every tab card.

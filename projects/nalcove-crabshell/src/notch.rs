@@ -217,9 +217,17 @@ pub fn window(
         inline_editor,
     });
     let more_expanded = cx.signal(false);
-    let header_h = cx.signal(if more_expanded.get() { 90.0 } else { 44.0 });
+    let header_h = cx.signal(if more_expanded.get() {
+        HEADER_H
+    } else {
+        HEADER_H_COLLAPSED
+    });
     cx.effect(move || {
-        let h = if more_expanded.get() { 90.0 } else { 44.0 };
+        let h = if more_expanded.get() {
+            HEADER_H
+        } else {
+            HEADER_H_COLLAPSED
+        };
         header_h.set(h);
     });
     // Log hover transitions so a peek that "opens slightly and closes"
@@ -489,7 +497,7 @@ pub fn window(
             match state() {
                 // The hub background follows the header height, so the body
                 // keeps its own height and the bottom padding stays put when
-                // the More row collapses (90 vs 44).
+                // the More row collapses.
                 2 => header_h.get() + HUB_BODY_H,
                 1 => PEEK_H,
                 _ => PILL_H,
@@ -726,12 +734,13 @@ pub fn window(
                             if state() == 2 {
                                 TabLayout {
                                     content_width: HUB_W - 24.0,
-                                    content_height: HUB_BODY_H - 12.0,
+                                    content_height: HUB_BODY_H - HUB_BODY_PAD_BOTTOM,
                                 }
                             } else {
                                 TabLayout {
                                     content_width: w_now.get() - 24.0,
-                                    content_height: (h_now.get() - header_h.get()).max(0.0) - 12.0,
+                                    content_height: (h_now.get() - header_h.get()).max(0.0)
+                                        - HUB_BODY_PAD_BOTTOM,
                                 }
                             }
                         });
@@ -789,7 +798,7 @@ pub fn window(
                                     .width(w_now.get())
                                     .height((h_now.get() - header_h.get()).max(0.0))
                                     .padding(0, 12)
-                                    .padding_bottom(12)
+                                    .padding_bottom(HUB_BODY_PAD_BOTTOM as u32)
                             })
                             .children_keyed(
                                 move || vec![(current_tab.get(), state() == 2)],
@@ -984,6 +993,19 @@ mod tests {
         assert!(suppress_auto_close(
             true, false, true, false, false, false, false, true
         ));
+    }
+
+    #[test]
+    fn hub_height_budget_matches_header_and_body() {
+        // State 2's settled height equals header + body, and the tab layout
+        // subtracts only the body's bottom padding so nothing clips.
+        assert_eq!(HUB_H, HEADER_H + HUB_BODY_H);
+        assert_eq!(
+            HUB_H - HEADER_H - HUB_BODY_PAD_BOTTOM,
+            HUB_BODY_H - HUB_BODY_PAD_BOTTOM
+        );
+        assert!(HEADER_H > HEADER_H_COLLAPSED);
+        assert!(HUB_BODY_H > HUB_BODY_PAD_BOTTOM);
     }
 }
 
