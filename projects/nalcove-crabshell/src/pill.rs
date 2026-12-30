@@ -183,9 +183,9 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
             .unwrap_or_else(|_| "Weather unavailable".to_string()),
     );
     std::thread::spawn(|| {
-        let (t, c, _) = crate::tabs::weather::fetch_current_now();
+        let (t, c, city) = crate::tabs::weather::fetch_current_now();
         if let Ok(mut g) = WEATHER_CACHE.lock() {
-            *g = (t, c, "Unknown".to_string());
+            *g = (t, c, city);
         }
     });
     let frame = cx.frames(move || true);
