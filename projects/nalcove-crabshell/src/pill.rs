@@ -258,12 +258,16 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
         .padding(SPACE_SM as u32, CARD_PADDING as u32)
         .align(Align::Center)
         .style(Style::new().width(PILL_W - 32.0).height(PILL_H - 8.0))
-        .child(Text::new("Weather").style(move || {
+        .child(Text::new(move || {
+            WEATHER_CACHE.lock().map(|g| g.0.clone()).unwrap_or_else(|_| "Loading weather...".to_string())
+        }).style(move || {
             let t = theme.get();
             Style::new().color(t.palette.text).font(type_title_medium())
         }))
         .child(Spacer::new())
-        .child(Text::new("--°").style(move || {
+        .child(Text::new(move || {
+            WEATHER_CACHE.lock().map(|g| g.1.clone()).unwrap_or_else(|_| "Loading weather...".to_string())
+        }).style(move || {
             let t = theme.get();
             Style::new()
                 .color(t.palette.text_muted)
