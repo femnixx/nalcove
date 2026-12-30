@@ -288,7 +288,7 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
                     Style::new()
                         .width(PILL_W)
                         .height(PILL_H)
-                        .top(anim_offset.get())
+                        .left(anim_offset.get())
                         .opacity(anim_opacity.get())
                 })
                 .child(media)
