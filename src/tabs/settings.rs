@@ -276,6 +276,17 @@ pub struct GeneralSettings {
     pub launcher_enabled: bool,
     #[serde(default)]
     pub wallpaper_strip_enabled: bool,
+    /// Full-width concave top bar (end-4 style): media info, workspace pills,
+    /// clock and system tray. Opt-in so notch-only configs stay intact.
+    #[serde(default)]
+    pub bar_enabled: bool,
+    /// Opt-in taskbar switcher pill inside the bar (open windows, click to focus).
+    #[serde(default)]
+    pub bar_taskbar_switcher: bool,
+    /// Compact bar labels: tighter truncation so noisy badges/emojis never
+    /// overflow the islands.
+    #[serde(default)]
+    pub bar_compact_labels: bool,
     #[serde(default)]
     pub notch_outputs: HashMap<String, bool>,
 }
@@ -306,6 +317,9 @@ impl Default for GeneralSettings {
             control_center_enabled: false,
             launcher_enabled: false,
             wallpaper_strip_enabled: false,
+            bar_enabled: false,
+            bar_taskbar_switcher: false,
+            bar_compact_labels: false,
             notch_outputs: HashMap::new(),
         }
     }
@@ -698,6 +712,24 @@ const GENERAL_SETTINGS: &[Setting] = &[
         keywords: "blur blurriness background backdrop",
     },
     Setting {
+        key: "bar_enabled",
+        label: "Concave bar",
+        desc: "Opt-in floating-island top bar: media, workspaces, clock and tray. Hides the notch pill.",
+        keywords: "bar topbar end4 concave vampire ears tray clock media island",
+    },
+    Setting {
+        key: "bar_taskbar_switcher",
+        label: "Bar taskbar switcher",
+        desc: "Adds an open-windows pill to the bar; click a window to focus it.",
+        keywords: "bar taskbar switcher windows focus pill",
+    },
+    Setting {
+        key: "bar_compact_labels",
+        label: "Compact bar labels",
+        desc: "Tighter truncation for bar labels so noisy badges never overflow the islands.",
+        keywords: "bar compact labels truncate emoji badge",
+    },
+    Setting {
         key: "compact_chips",
         label: "Compact tab chips",
         desc: "Smaller tabs in the header row.",
@@ -989,6 +1021,9 @@ fn apply_toggle(cfg: &mut Config, key: &str, value: bool) -> bool {
         "modules_peek" => cfg.modules.peek = value,
         "modules_notifications" => cfg.modules.notifications = value,
         "modules_shelf" => cfg.modules.shelf = value,
+        "bar_enabled" => cfg.general.bar_enabled = value,
+        "bar_taskbar_switcher" => cfg.general.bar_taskbar_switcher = value,
+        "bar_compact_labels" => cfg.general.bar_compact_labels = value,
         "lock_show_media" => cfg.modules.lock.show_media = value,
         "lock_show_power_actions" => cfg.modules.lock.show_power_actions = value,
         "lock_show_clock" => cfg.modules.lock.show_clock = value,
@@ -1043,6 +1078,9 @@ struct GeneralSignals {
     control_center_enabled: Signal<bool>,
     launcher_enabled: Signal<bool>,
     wallpaper_strip_enabled: Signal<bool>,
+    bar_enabled: Signal<bool>,
+    bar_taskbar_switcher: Signal<bool>,
+    bar_compact_labels: Signal<bool>,
     notch_outputs: Signal<HashMap<String, bool>>,
 }
 
@@ -1072,6 +1110,9 @@ impl GeneralSignals {
             control_center_enabled: self.control_center_enabled.get(),
             launcher_enabled: self.launcher_enabled.get(),
             wallpaper_strip_enabled: self.wallpaper_strip_enabled.get(),
+            bar_enabled: self.bar_enabled.get(),
+            bar_taskbar_switcher: self.bar_taskbar_switcher.get(),
+            bar_compact_labels: self.bar_compact_labels.get(),
             notch_outputs: self.notch_outputs.get(),
         }
     }
@@ -1193,6 +1234,9 @@ impl Draft {
             control_center_enabled: cx.signal(config.general.control_center_enabled),
             launcher_enabled: cx.signal(config.general.launcher_enabled),
             wallpaper_strip_enabled: cx.signal(config.general.wallpaper_strip_enabled),
+            bar_enabled: cx.signal(config.general.bar_enabled),
+            bar_taskbar_switcher: cx.signal(config.general.bar_taskbar_switcher),
+            bar_compact_labels: cx.signal(config.general.bar_compact_labels),
             notch_outputs: cx.signal(config.general.notch_outputs.clone()),
         };
         let modules = ModuleSignals {
@@ -1293,6 +1337,9 @@ impl Draft {
             "modules_peek" => self.modules.peek,
             "modules_notifications" => self.modules.notifications,
             "modules_shelf" => self.modules.shelf,
+            "bar_enabled" => self.general.bar_enabled,
+            "bar_taskbar_switcher" => self.general.bar_taskbar_switcher,
+            "bar_compact_labels" => self.general.bar_compact_labels,
             "lock_show_media" => self.lock_show_media,
             "lock_show_power_actions" => self.lock_show_power_actions,
             "lock_show_clock" => self.lock_show_clock,
@@ -1356,6 +1403,13 @@ impl Draft {
         self.general
             .notch_outputs
             .set(cfg.general.notch_outputs.clone());
+        self.general.bar_enabled.set(cfg.general.bar_enabled);
+        self.general
+            .bar_taskbar_switcher
+            .set(cfg.general.bar_taskbar_switcher);
+        self.general
+            .bar_compact_labels
+            .set(cfg.general.bar_compact_labels);
         self.appearance
             .high_contrast
             .set(cfg.appearance.high_contrast);

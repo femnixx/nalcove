@@ -611,6 +611,12 @@ pub fn window(
     let stop_grace_pill = Rc::clone(&stop_grace);
     let stop_grace_background = Rc::clone(&stop_grace);
     let window_layer = placement.window_layer;
+    // When the concave bar owns the top strip, the collapsed pill steps aside
+    // (the bar's center island anchors instead); the peek/hub surfaces still
+    // open on demand, e.g. from the bar's overview tiles.
+    let bar_on = placement.bar_on;
+    let peek_visible = peek.clone();
+    let expanded_visible = expanded.clone();
     let hide_on_fullscreen = placement.hide_on_fullscreen;
     let exclusive_zone = placement.exclusive_zone;
     let top_margin_px = placement.top_margin_px;
@@ -654,7 +660,10 @@ pub fn window(
             }
         })
         .mask(move || Some(mask_region.get()))
-        .visible(move || show_notch.get())
+        .visible(move || {
+            show_notch.get()
+                && !(bar_on.get() && !peek_visible.get() && !expanded_visible.get())
+        })
         .on_key(move |_cx, e| {
             if e.key == Key::Escape {
                 // Collapse to the pill when unlocked, or keep the peek_locked peek

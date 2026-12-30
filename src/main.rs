@@ -3,6 +3,7 @@
 //! session lock screen driven by `ext-session-lock-v1`.
 
 mod art;
+mod bar;
 mod control_center;
 mod globals;
 mod header;
@@ -111,6 +112,18 @@ fn main() {
         let control_center_enabled = cx.signal(cfg0.general.control_center_enabled);
         let launcher_enabled = cx.signal(cfg0.general.launcher_enabled);
         let wallpaper_strip_enabled = cx.signal(cfg0.general.wallpaper_strip_enabled);
+        // Concave top bar: config-backed visibility, the opt-in taskbar
+        // switcher and compact-label modes, plus the shared clock-dropdown
+        // state, exposed over IPC as `crabshell ipc bar ...`.
+        let bar_enabled = cx.signal(cfg0.general.bar_enabled);
+        let bar_taskbar = cx.signal(cfg0.general.bar_taskbar_switcher);
+        let bar_compact = cx.signal(cfg0.general.bar_compact_labels);
+        let clock_24h = cx.signal(cfg0.general.clock_24h);
+        let bar_menu = cx.signal(false);
+        // The bar's overview tiles open the notch hub; `expanded` itself is
+        // moved into the per-output closure below, so keep a clone for the bar.
+        let expanded_for_bar = expanded.clone();
+        cx.ipc_toggle("bar", bar_menu);
         let fullscreen = cx.signal(false);
         let appearance = &cfg0.appearance;
         let globals = crate::globals::AppearanceGlobals::new(
@@ -144,6 +157,10 @@ fn main() {
             control_center_enabled.set(cfg.general.control_center_enabled);
             launcher_enabled.set(cfg.general.launcher_enabled);
             wallpaper_strip_enabled.set(cfg.general.wallpaper_strip_enabled);
+            bar_enabled.set(cfg.general.bar_enabled);
+            bar_taskbar.set(cfg.general.bar_taskbar_switcher);
+            bar_compact.set(cfg.general.bar_compact_labels);
+            clock_24h.set(cfg.general.clock_24h);
         });
         cx.interval(Duration::from_millis(2000), move || {
             if let Ok(output) = Command::new("niri").args(["msg", "-j", "windows"]).output() {
@@ -158,6 +175,7 @@ fn main() {
             exclusive_zone,
             top_margin_px,
             fullscreen,
+            bar_on: bar_enabled,
         };
         cx.per_output(move |cx, o| {
             let placement = placement;
@@ -179,6 +197,18 @@ fn main() {
                     cx,
                     o,
                     control_center_enabled,
+                ),
+                bar::window(
+                    cx,
+                    o,
+                    placement,
+                    globals.clone(),
+                    bar_enabled,
+                    bar_menu,
+                    expanded_for_bar,
+                    clock_24h,
+                    bar_compact,
+                    bar_taskbar,
                 ),
             ]
         });
