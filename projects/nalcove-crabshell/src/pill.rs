@@ -50,14 +50,14 @@ mod tests {
     }
 }
 
-static WEATHER_CACHE: std::sync::LazyLock<std::sync::Mutex<(String, String)>> =
-    std::sync::LazyLock::new(|| std::sync::Mutex::new(("...".to_string(), "Loading weather...".to_string())));
+static WEATHER_CACHE: std::sync::LazyLock<std::sync::Mutex<(String, String, String)>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(("...".to_string(), "Loading weather...".to_string(), "Loading...".to_string())));
 
 pub fn prime_weather() {
     std::thread::spawn(|| {
-        let (t, c) = crate::tabs::weather::fetch_current_now();
+        let (t, c, city) = crate::tabs::weather::fetch_current_now();
         if let Ok(mut g) = WEATHER_CACHE.lock() {
-            *g = (t, c);
+            *g = (t, c, city);
         }
     });
 }
@@ -152,9 +152,9 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
     let weather_temp = cx.signal(WEATHER_CACHE.lock().map(|g| g.0.clone()).unwrap_or_else(|_| "--°".to_string()));
     let weather_cond = cx.signal(WEATHER_CACHE.lock().map(|g| g.1.clone()).unwrap_or_else(|_| "Weather unavailable".to_string()));
     std::thread::spawn(|| {
-        let (t, c) = crate::tabs::weather::fetch_current_now();
+        let (t, c, _) = crate::tabs::weather::fetch_current_now();
         if let Ok(mut g) = WEATHER_CACHE.lock() {
-            *g = (t, c);
+            *g = (t, c, "Unknown".to_string());
         }
     });
     let frame = cx.frames(move || true);
@@ -266,7 +266,7 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
         }))
         .child(Spacer::new())
         .child(Text::new(move || {
-            WEATHER_CACHE.lock().map(|g| g.1.clone()).unwrap_or_else(|_| "Loading weather...".to_string())
+            WEATHER_CACHE.lock().map(|g| format!("{} · {}", g.1, g.2)).unwrap_or_else(|_| "Loading weather...".to_string())
         }).style(move || {
             let t = theme.get();
             Style::new()
