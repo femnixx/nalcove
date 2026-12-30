@@ -118,6 +118,10 @@ fn default_window_layer() -> WindowLayer {
     WindowLayer::Overlay
 }
 
+fn default_true_bool() -> bool {
+    true
+}
+
 fn default_default_peek_tab() -> String {
     "Nook".to_owned()
 }
@@ -213,6 +217,9 @@ pub enum ShellStyle {
     #[default]
     Notch,
     Bar,
+    Compact,
+    Minimal,
+    Edge,
 }
 impl Default for WindowLayer {
     fn default() -> Self {
@@ -260,6 +267,15 @@ pub struct GeneralSettings {
     pub top_margin_px: i32,
     #[serde(default)]
     pub shell_style: ShellStyle,
+    // Optional satellite surfaces (NoctShell-style). Defaults keep pure Notch mode.
+    #[serde(default = "default_true_bool")]
+    pub osd_enabled: bool,
+    #[serde(default)]
+    pub control_center_enabled: bool,
+    #[serde(default)]
+    pub launcher_enabled: bool,
+    #[serde(default)]
+    pub wallpaper_strip_enabled: bool,
     #[serde(default)]
     pub notch_outputs: HashMap<String, bool>,
 }
@@ -286,6 +302,10 @@ impl Default for GeneralSettings {
             exclusive_zone: false,
             top_margin_px: 0,
             shell_style: ShellStyle::Notch,
+            osd_enabled: true,
+            control_center_enabled: false,
+            launcher_enabled: false,
+            wallpaper_strip_enabled: false,
             notch_outputs: HashMap::new(),
         }
     }
@@ -1019,6 +1039,10 @@ struct GeneralSignals {
     exclusive_zone: Signal<bool>,
     top_margin_px: Signal<i32>,
     shell_style: Signal<ShellStyle>,
+    osd_enabled: Signal<bool>,
+    control_center_enabled: Signal<bool>,
+    launcher_enabled: Signal<bool>,
+    wallpaper_strip_enabled: Signal<bool>,
     notch_outputs: Signal<HashMap<String, bool>>,
 }
 
@@ -1044,6 +1068,10 @@ impl GeneralSignals {
             exclusive_zone: self.exclusive_zone.get(),
             top_margin_px: self.top_margin_px.get(),
             shell_style: self.shell_style.get(),
+            osd_enabled: self.osd_enabled.get(),
+            control_center_enabled: self.control_center_enabled.get(),
+            launcher_enabled: self.launcher_enabled.get(),
+            wallpaper_strip_enabled: self.wallpaper_strip_enabled.get(),
             notch_outputs: self.notch_outputs.get(),
         }
     }
@@ -1161,6 +1189,10 @@ impl Draft {
             exclusive_zone: cx.signal(config.general.exclusive_zone),
             top_margin_px: cx.signal(config.general.top_margin_px),
             shell_style: cx.signal(config.general.shell_style),
+            osd_enabled: cx.signal(config.general.osd_enabled),
+            control_center_enabled: cx.signal(config.general.control_center_enabled),
+            launcher_enabled: cx.signal(config.general.launcher_enabled),
+            wallpaper_strip_enabled: cx.signal(config.general.wallpaper_strip_enabled),
             notch_outputs: cx.signal(config.general.notch_outputs.clone()),
         };
         let modules = ModuleSignals {
@@ -1619,7 +1651,13 @@ fn toggle_button(draft: &Draft, theme_signal: Memo<Theme>, cx: &Cx, key: &'stati
     m3_switch(cx, theme_signal, signal, move |on| draft.set(key, on))
 }
 
-const SHELL_OPTIONS: &[(&str, &str)] = &[("Notch", "notch"), ("Bar", "bar")];
+const SHELL_OPTIONS: &[(&str, &str)] = &[
+    ("Notch", "notch"),
+    ("Bar", "bar"),
+    ("Compact", "compact"),
+    ("Minimal", "minimal"),
+    ("Edge", "edge"),
+];
 
 const TONE_OPTIONS: &[(&str, &str)] = &[("Auto", "auto"), ("Dark", "dark"), ("Light", "light")];
 
@@ -3254,16 +3292,21 @@ fn custom_row(
                     move || {
                         match current_draft.general.shell_style.get() {
                             ShellStyle::Bar => "bar",
+                            ShellStyle::Compact => "compact",
+                            ShellStyle::Minimal => "minimal",
+                            ShellStyle::Edge => "edge",
                             ShellStyle::Notch => "notch",
                         }
                         .to_owned()
                     },
                     SHELL_OPTIONS,
                     move |value| {
-                        let style = if value == "bar" {
-                            ShellStyle::Bar
-                        } else {
-                            ShellStyle::Notch
+                        let style = match value {
+                            "bar" => ShellStyle::Bar,
+                            "compact" => ShellStyle::Compact,
+                            "minimal" => ShellStyle::Minimal,
+                            "edge" => ShellStyle::Edge,
+                            _ => ShellStyle::Notch,
                         };
                         current_draft.general.shell_style.set(style);
                     },

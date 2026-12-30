@@ -496,7 +496,7 @@ impl Osd {
         });
     }
 
-    pub fn window(&self, _cx: &Cx, o: &Output) -> PanelWindow {
+    pub fn window(&self, _cx: &Cx, o: &Output, enabled: Signal<bool>) -> PanelWindow {
         let active_osd = self.active_osd;
         let theme = self.theme;
         let osd = self.clone();
@@ -509,6 +509,7 @@ impl Osd {
             .height(56)
             .margins(Margins::new(12, 0, 0, 0))
             .namespace("nalcove-osd")
+            .visible(move || enabled.get())
             .mask_content(true)
             .style(TRANSPARENT)
             .child(

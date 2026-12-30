@@ -1231,17 +1231,15 @@ pub fn home_tab(
                     .cloned();
                 let exists = ws_opt.is_some();
                 let ws_id = ws_opt.map(|w| w.id);
-                Button::new(
-                    Text::new(idx.to_string()).style(move || {
-                        Style::new()
-                            .color(if active_ws.get() == idx {
-                                theme.get().on_accent()
-                            } else {
-                                theme.get().palette.text_muted
-                            })
-                            .font(text_bold(15.0))
-                    }),
-                )
+                Button::new(Text::new(idx.to_string()).style(move || {
+                    Style::new()
+                        .color(if active_ws.get() == idx {
+                            theme.get().on_accent()
+                        } else {
+                            theme.get().palette.text_muted
+                        })
+                        .font(text_bold(15.0))
+                }))
                 .style(move || {
                     let active = active_ws.get() == idx;
                     Style::new()

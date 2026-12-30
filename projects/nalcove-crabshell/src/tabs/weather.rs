@@ -617,7 +617,11 @@ fn hourly_row(hour: Memo<Hour>, theme: Memo<Theme>) -> Row {
 pub fn fetch_current_now() -> (String, String, String) {
     let loc = load_location().or_else(|| parse_auto(&fetch_auto()));
     let Some((name, lat, lon)) = loc else {
-        return ("--°".to_string(), "Weather unavailable".to_string(), "Unknown".to_string());
+        return (
+            "--°".to_string(),
+            "Weather unavailable".to_string(),
+            "Unknown".to_string(),
+        );
     };
     let text = fetch_weather(lat, lon);
     let Ok(data) = serde_json::from_str::<ForecastResponse>(&text) else {

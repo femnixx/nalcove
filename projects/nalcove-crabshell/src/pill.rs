@@ -51,7 +51,13 @@ mod tests {
 }
 
 static WEATHER_CACHE: std::sync::LazyLock<std::sync::Mutex<(String, String, String)>> =
-    std::sync::LazyLock::new(|| std::sync::Mutex::new(("...".to_string(), "Loading weather...".to_string(), "Loading...".to_string())));
+    std::sync::LazyLock::new(|| {
+        std::sync::Mutex::new((
+            "...".to_string(),
+            "Loading weather...".to_string(),
+            "Loading...".to_string(),
+        ))
+    });
 
 pub fn prime_weather() {
     std::thread::spawn(|| {
@@ -129,13 +135,28 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
     let cx_anim = cx.clone();
     let target_offset = cx.signal(0.0f32);
     let target_opacity = cx.signal(1.0f32);
-    let anim_offset = cx.animation(move || target_offset.get(), move || Transition::new(160).easing(Easing::OutCubic)).value();
-    let anim_opacity = cx.animation(move || target_opacity.get(), move || Transition::new(160).easing(Easing::OutCubic)).value();
+    let anim_offset = cx
+        .animation(
+            move || target_offset.get(),
+            move || Transition::new(160).easing(Easing::OutCubic),
+        )
+        .value();
+    let anim_opacity = cx
+        .animation(
+            move || target_opacity.get(),
+            move || Transition::new(160).easing(Easing::OutCubic),
+        )
+        .value();
     cx.effect(move || {
         let m = mode.get();
         let prev = prev_mode.get();
         if m != prev {
-            let forward = matches!((prev, m), (PillMode::Media, PillMode::Weather) | (PillMode::Weather, PillMode::ClockDate) | (PillMode::ClockDate, PillMode::Media));
+            let forward = matches!(
+                (prev, m),
+                (PillMode::Media, PillMode::Weather)
+                    | (PillMode::Weather, PillMode::ClockDate)
+                    | (PillMode::ClockDate, PillMode::Media)
+            );
             let off = if forward { 12.0 } else { -12.0 };
             target_offset.set(off);
             target_opacity.set(0.0);
@@ -149,8 +170,18 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
         }
     });
 
-    let weather_temp = cx.signal(WEATHER_CACHE.lock().map(|g| g.0.clone()).unwrap_or_else(|_| "--°".to_string()));
-    let weather_cond = cx.signal(WEATHER_CACHE.lock().map(|g| g.1.clone()).unwrap_or_else(|_| "Weather unavailable".to_string()));
+    let weather_temp = cx.signal(
+        WEATHER_CACHE
+            .lock()
+            .map(|g| g.0.clone())
+            .unwrap_or_else(|_| "--°".to_string()),
+    );
+    let weather_cond = cx.signal(
+        WEATHER_CACHE
+            .lock()
+            .map(|g| g.1.clone())
+            .unwrap_or_else(|_| "Weather unavailable".to_string()),
+    );
     std::thread::spawn(|| {
         let (t, c, _) = crate::tabs::weather::fetch_current_now();
         if let Ok(mut g) = WEATHER_CACHE.lock() {
@@ -258,13 +289,29 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
         .padding(SPACE_SM as u32, CARD_PADDING as u32)
         .align(Align::Center)
         .style(Style::new().width(PILL_W - 32.0).height(PILL_H - 8.0))
-        .child(Text::new(move || {
-            let (t, c, city) = WEATHER_CACHE.lock().map(|g| (g.0.clone(), g.1.clone(), g.2.clone())).unwrap_or_else(|_| ("...".to_string(), "Loading weather...".to_string(), String::new()));
-            if city.is_empty() { format!("{}  {}", t, c) } else { format!("{}  {} · {}", t, c, city) }
-        }).style(move || {
-            let t = theme.get();
-            Style::new().color(t.palette.text).font(type_title_medium())
-        }))
+        .child(
+            Text::new(move || {
+                let (t, c, city) = WEATHER_CACHE
+                    .lock()
+                    .map(|g| (g.0.clone(), g.1.clone(), g.2.clone()))
+                    .unwrap_or_else(|_| {
+                        (
+                            "...".to_string(),
+                            "Loading weather...".to_string(),
+                            String::new(),
+                        )
+                    });
+                if city.is_empty() {
+                    format!("{}  {}", t, c)
+                } else {
+                    format!("{}  {} · {}", t, c, city)
+                }
+            })
+            .style(move || {
+                let t = theme.get();
+                Style::new().color(t.palette.text).font(type_title_medium())
+            }),
+        )
         .visible(move || mode.get() == PillMode::Weather);
 
     let clock_view = Row::new()

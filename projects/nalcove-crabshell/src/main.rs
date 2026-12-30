@@ -3,6 +3,7 @@
 //! session lock screen driven by `ext-session-lock-v1`.
 
 mod art;
+mod control_center;
 mod globals;
 mod header;
 mod icons;
@@ -15,6 +16,7 @@ mod pill;
 mod shape;
 mod shelf_store;
 mod shell;
+mod surfaces;
 mod tabs;
 mod theme;
 #[allow(dead_code)]
@@ -105,6 +107,10 @@ fn main() {
         let hide_on_fullscreen = cx.signal(cfg0.general.hide_on_fullscreen);
         let exclusive_zone = cx.signal(cfg0.general.exclusive_zone);
         let top_margin_px = cx.signal(cfg0.general.top_margin_px);
+        let osd_enabled = cx.signal(cfg0.general.osd_enabled);
+        let control_center_enabled = cx.signal(cfg0.general.control_center_enabled);
+        let launcher_enabled = cx.signal(cfg0.general.launcher_enabled);
+        let wallpaper_strip_enabled = cx.signal(cfg0.general.wallpaper_strip_enabled);
         let fullscreen = cx.signal(false);
         let appearance = &cfg0.appearance;
         let globals = crate::globals::AppearanceGlobals::new(
@@ -134,6 +140,10 @@ fn main() {
             hide_on_fullscreen.set(cfg.general.hide_on_fullscreen);
             exclusive_zone.set(cfg.general.exclusive_zone);
             top_margin_px.set(cfg.general.top_margin_px);
+            osd_enabled.set(cfg.general.osd_enabled);
+            control_center_enabled.set(cfg.general.control_center_enabled);
+            launcher_enabled.set(cfg.general.launcher_enabled);
+            wallpaper_strip_enabled.set(cfg.general.wallpaper_strip_enabled);
         });
         cx.interval(Duration::from_millis(2000), move || {
             if let Ok(output) = Command::new("niri").args(["msg", "-j", "windows"]).output() {
@@ -162,9 +172,14 @@ fn main() {
                     Rc::clone(&windows_hovereds),
                     ocr_texts,
                     placement,
-                    globals,
+                    globals.clone(),
                 ),
-                osd_for_output.window(cx, o),
+                osd_for_output.window(cx, o, osd_enabled),
+                crate::control_center::ControlCenter::new(cx, &globals).window(
+                    cx,
+                    o,
+                    control_center_enabled,
+                ),
             ]
         });
     })
