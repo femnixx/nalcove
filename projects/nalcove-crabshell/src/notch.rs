@@ -691,7 +691,8 @@ pub fn window(
                         let drag_over_pill = drag_over_notch;
                         let pill_mode_for_scroll = pill_mode;
                         let pill_mode_for_right = pill_mode;
-                        let last_pill_scroll = std::rc::Rc::new(std::cell::Cell::new(None::<std::time::Instant>));
+                        let last_pill_scroll =
+                            std::rc::Rc::new(std::cell::Cell::new(None::<std::time::Instant>));
                         Button::new(content)
                             .hovered(hovered)
                             .cursor(CursorShape::Pointer)

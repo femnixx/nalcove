@@ -81,7 +81,6 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
     });
     // Show the track (playing or paused) so the pill agrees with the peek Nook
     // and home mini player; only a fully idle state falls back to the clock.
-    let has_media = cx.memo(move || active_player.with(|p| p.is_some()));
     // Ticks a signal every frame while playing, so the bars below re-run
     // their styles. A plain clock read here is not reactive and would freeze.
     let time = cx.frames(move || playing.get());
@@ -108,7 +107,6 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
     // Idle behavior: show the track (playing or paused) so the pill agrees with
     // the peek Nook and home mini player; only a fully idle state falls back
     // to the date/time view.
-    let show_media = has_media;
 
     // Clock (date/time) view for the idle state.
     let clock = cx.clock(Precision::Minute);
@@ -212,7 +210,9 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
         .child(Spacer::new())
         .child(Text::new("--°").style(move || {
             let t = theme.get();
-            Style::new().color(t.palette.text_muted).font(type_body_small())
+            Style::new()
+                .color(t.palette.text_muted)
+                .font(type_body_small())
         }))
         .visible(move || mode.get() == PillMode::Weather);
 
