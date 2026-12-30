@@ -614,6 +614,20 @@ fn hourly_row(hour: Memo<Hour>, theme: Memo<Theme>) -> Row {
         )
 }
 
+pub fn fetch_current_now() -> (String, String) {
+    let Some((_, lat, lon)) = load_location() else {
+        return ("--°".to_string(), "Weather unavailable".to_string());
+    };
+    let text = fetch_weather(lat, lon);
+    let Ok(data) = serde_json::from_str::<ForecastResponse>(&text) else {
+        return ("--°".to_string(), "Weather unavailable".to_string());
+    };
+    (
+        format!("{}°C", data.current.temperature_2m.round()),
+        wmo_description(data.current.weather_code),
+    )
+}
+
 pub fn weather_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     let location = cx.signal(String::new());
     let lat = cx.signal(0.0f64);

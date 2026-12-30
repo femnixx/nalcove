@@ -50,6 +50,9 @@ mod tests {
     }
 }
 
+static WEATHER_CACHE: std::sync::LazyLock<std::sync::Mutex<(String, String)>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(("--°".to_string(), "Weather unavailable".to_string())));
+
 pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
     let mpris = cx.mpris();
     let players = mpris.players();
@@ -112,6 +115,25 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
     let clock = cx.clock(Precision::Minute);
     let clock_time = move || clock.with(|c| c.strftime("%H:%M").to_string());
     let clock_date = move || clock.with(|c| c.strftime("%a %-d").to_string());
+
+    let weather_temp = cx.signal(WEATHER_CACHE.lock().map(|g| g.0.clone()).unwrap_or_else(|_| "--°".to_string()));
+    let weather_cond = cx.signal(WEATHER_CACHE.lock().map(|g| g.1.clone()).unwrap_or_else(|_| "Weather unavailable".to_string()));
+    std::thread::spawn(|| {
+        let (t, c) = crate::tabs::weather::fetch_current_now();
+        if let Ok(mut g) = WEATHER_CACHE.lock() {
+            *g = (t, c);
+        }
+    });
+    let wt = weather_temp;
+    let wc = weather_cond;
+    let cx_after = cx.clone();
+    cx.after(std::time::Duration::from_secs(3), move || {
+        if let Ok(g) = WEATHER_CACHE.lock() {
+            wt.set(g.0.clone());
+            wc.set(g.1.clone());
+        }
+        let _ = cx_after;
+    });
 
     let media = Row::new()
         .gap(8)
