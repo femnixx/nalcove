@@ -259,19 +259,11 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
         .align(Align::Center)
         .style(Style::new().width(PILL_W - 32.0).height(PILL_H - 8.0))
         .child(Text::new(move || {
-            WEATHER_CACHE.lock().map(|g| g.0.clone()).unwrap_or_else(|_| "Loading weather...".to_string())
+            let (t, c, city) = WEATHER_CACHE.lock().map(|g| (g.0.clone(), g.1.clone(), g.2.clone())).unwrap_or_else(|_| ("...".to_string(), "Loading weather...".to_string(), String::new()));
+            if city.is_empty() { format!("{}  {}", t, c) } else { format!("{}  {} · {}", t, c, city) }
         }).style(move || {
             let t = theme.get();
             Style::new().color(t.palette.text).font(type_title_medium())
-        }))
-        .child(Spacer::new())
-        .child(Text::new(move || {
-            WEATHER_CACHE.lock().map(|g| format!("{} · {}", g.1, g.2)).unwrap_or_else(|_| "Loading weather...".to_string())
-        }).style(move || {
-            let t = theme.get();
-            Style::new()
-                .color(t.palette.text_muted)
-                .font(type_body_small())
         }))
         .visible(move || mode.get() == PillMode::Weather);
 
