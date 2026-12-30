@@ -1219,6 +1219,7 @@ pub fn home_tab(
             move |_cx, id| {
                 let idx = id.get();
                 let niri = niri_grid.clone();
+                let active_ws = active_ws;
                 let all = niri.workspaces().get_untracked();
                 let focused_output = all
                     .iter()
@@ -1229,38 +1230,38 @@ pub fn home_tab(
                     .find(|w| w.output == focused_output && w.idx == idx)
                     .cloned();
                 let exists = ws_opt.is_some();
-                let is_active = ws_opt.as_ref().map(|w| w.is_focused).unwrap_or(false);
                 let ws_id = ws_opt.map(|w| w.id);
                 Button::new(
-                    Text::new(idx.to_string()).style(
+                    Text::new(idx.to_string()).style(move || {
                         Style::new()
-                            .color(if is_active {
+                            .color(if active_ws.get() == idx {
                                 theme.get().on_accent()
                             } else {
                                 theme.get().palette.text_muted
                             })
-                            .font(text_bold(15.0)),
-                    ),
+                            .font(text_bold(15.0))
+                    }),
                 )
                 .style(move || {
+                    let active = active_ws.get() == idx;
                     Style::new()
                         .width(35.0)
                         .height(32.0)
                         .radius(RADIUS_SM)
-                        .background(if is_active {
+                        .background(if active {
                             theme.get().palette.accent
                         } else {
                             theme.get().palette.surface_alt
                         })
                         .border(
                             1.0,
-                            if is_active {
+                            if active {
                                 theme.get().palette.accent
                             } else {
                                 theme.get().palette.border
                             },
                         )
-                        .color(if is_active {
+                        .color(if active {
                             theme.get().on_accent()
                         } else {
                             theme.get().palette.text_muted
