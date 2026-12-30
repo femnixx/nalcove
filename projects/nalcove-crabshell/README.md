@@ -97,6 +97,15 @@ binds {
 }
 ```
 
+## Built on Crabshell
+
+nalcove-crabshell uses Crabshell's native services instead of shell-scraping:
+`cx.per_output`, `cx.audio`, `cx.mpris`, `cx.tray`, `cx.upower`, `cx.network`,
+`cx.bluetooth`, `cx.notifications`, `cx.brightness`, `cx.system_stats`,
+`cx.clipboard`, `cx.desktop_entries`, `cx.session_lock`, `cx.pam`, `cx.ipc_toggle`,
+`cx.lazy_window`, `cx.popover`, `cx.json_file`, `cx.interval`, `cx.after`.
+
 ## Credits
+
 
 Design inspiration: **Crabshell**, **Alcove** (macOS), **NotchX** (Windows), **Noctalia** / **end-4**.
