@@ -92,6 +92,7 @@ fn main() {
         // the start (it survives restarts via ~/.config/notch-niri/wallpaper).
         let restore = crate::tabs::restore_wallpaper;
         cx.after(Duration::from_millis(500), restore);
+        cx.after(Duration::from_millis(100), || crate::pill::prime_weather());
         let cfg0 = crate::tabs::load_config();
         // Keep the wanted lock state across shell reloads/crashes in the
         // runtime dir; ext-session-lock-v1 is session-scoped, so a new shell

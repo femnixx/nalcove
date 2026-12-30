@@ -51,7 +51,16 @@ mod tests {
 }
 
 static WEATHER_CACHE: std::sync::LazyLock<std::sync::Mutex<(String, String)>> =
-    std::sync::LazyLock::new(|| std::sync::Mutex::new(("--°".to_string(), "Weather unavailable".to_string())));
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(("...".to_string(), "Loading weather...".to_string())));
+
+pub fn prime_weather() {
+    std::thread::spawn(|| {
+        let (t, c) = crate::tabs::weather::fetch_current_now();
+        if let Ok(mut g) = WEATHER_CACHE.lock() {
+            *g = (t, c);
+        }
+    });
+}
 
 pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
     let mpris = cx.mpris();
@@ -288,7 +297,7 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
                     Style::new()
                         .width(PILL_W)
                         .height(PILL_H)
-                        .left(anim_offset.get())
+                        .top(anim_offset.get())
                         .opacity(anim_opacity.get())
                 })
                 .child(media)
