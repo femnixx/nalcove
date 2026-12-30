@@ -6,6 +6,7 @@ use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use crate::globals::RwSignal;
 use crate::icons::Icon;
@@ -74,6 +75,7 @@ fn read_today_reminders(date_key: &str) -> Vec<(String, String, String)> {
 pub fn peek(
     cx: &Cx,
     peek_locked: RwSignal<bool>,
+    toggle_pin: Rc<dyn Fn()>,
     expand: impl Fn(&Cx) + 'static + Clone,
     force_peek: impl Fn() + 'static + Clone,
     theme: Memo<Theme>,
@@ -86,15 +88,16 @@ pub fn peek(
 
     let _nook_on = move || peek_mode.get() == "Nook";
     let force_peek_cb = force_peek.clone();
+    // The shared toggle (from `main`) flips the lock and saves the config;
+    // here it additionally stops the grace collapse and opens the peek when
+    // the lock turns on, so a pinned peek stays open on every output.
+    let shared_toggle_pin = toggle_pin.clone();
+    let locked_for_toggle = peek_locked.clone();
     let toggle_pin = move || {
-        let new_val = !peek_locked.get_untracked();
-        peek_locked.update(|v| *v = new_val);
-        if new_val {
+        shared_toggle_pin();
+        if locked_for_toggle.get_untracked() {
             force_peek_cb();
         }
-        let mut cfg = crate::tabs::load_config();
-        cfg.general.pin_on_open = new_val;
-        let _ = crate::tabs::settings::save_config(&cfg);
     };
 
     let mpris = cx.mpris();

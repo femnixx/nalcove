@@ -97,6 +97,26 @@ fn main() {
         cx.after(Duration::from_millis(500), restore);
         cx.after(Duration::from_millis(100), || crate::pill::prime_weather());
         let cfg0 = crate::tabs::load_config();
+        // The pin lock is one shared signal, like `peek` and `expanded`:
+        // `peek` and `expanded` are shared across outputs, so a per-output
+        // lock let another output's grace timer collapse a locked peek.
+        // One signal plus one toggle (which also saves `pin_on_open`) keeps
+        // every output — and the pin button, IPC and config in agreement.
+        let peek_locked = cx.signal(cfg0.general.pin_on_open);
+        let peek_for_pin = peek.clone();
+        let toggle_pin: Rc<dyn Fn()> = Rc::new(move || {
+            let new_val = !peek_locked.get_untracked();
+            peek_locked.update(|v| *v = new_val);
+            if new_val {
+                // Pinning opens the peek and keeps it open; the grace
+                // collapse only fires while unlocked, so no timer stop is
+                // needed here.
+                peek_for_pin.set(true);
+            }
+            let mut cfg = crate::tabs::load_config();
+            cfg.general.pin_on_open = new_val;
+            let _ = crate::tabs::settings::save_config(&cfg);
+        });
         // Keep the wanted lock state across shell reloads/crashes in the
         // runtime dir; ext-session-lock-v1 is session-scoped, so a new shell
         // should re-lock rather than silently wake up unlocked.
@@ -180,12 +200,15 @@ fn main() {
         cx.per_output(move |cx, o| {
             let placement = placement;
             let globals = globals.clone();
+            let toggle_pin = Rc::clone(&toggle_pin);
             vec![
                 notch::window(
                     cx,
                     o,
                     peek,
                     expanded,
+                    peek_locked,
+                    toggle_pin,
                     any_hovered,
                     Rc::clone(&windows_hovereds),
                     ocr_texts,

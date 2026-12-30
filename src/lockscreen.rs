@@ -27,6 +27,10 @@ const LOCK_CARD_PAD: f32 = 24.0;
 /// Linux `login` service, which authenticates the current user.
 const LOCK_PAM_ENV: &str = "CRABSHELL_PAM_SERVICE";
 const DEFAULT_PAM_SERVICE: &str = "login";
+/// Gaussian blur (logical px) applied to the lock screen's wallpaper
+/// backdrop, so the wallpaper reads as a soft wash behind the card.
+const LOCK_WALLPAPER_BLUR: f32 = 40.0;
+
 /// Minimum WCAG contrast for every lock-screen label and icon.
 const LOCK_MIN_CONTRAST: f32 = 4.5;
 
@@ -183,11 +187,9 @@ pub fn mount(cx: &Cx, globals: &AppearanceGlobals, locked: Signal<bool>) -> Read
     let lock = SessionLock::new()
         .locked(move || locked.get())
         .refused(refused)
-        .style(move || {
-            let theme = screen_globals.current_theme.get();
-            Style::new().background(theme.scrim(0.66))
-        })
-        .surface(move |cx, _output| {
+        // No flat scrim backdrop: each surface draws the blurred wallpaper
+        // itself in `build_lock_screen`.
+        .surface(move |cx, output| {
             build_lock_screen(
                 cx,
                 &screen_globals,
@@ -195,6 +197,7 @@ pub fn mount(cx: &Cx, globals: &AppearanceGlobals, locked: Signal<bool>) -> Read
                 status.clone(),
                 show_password.clone(),
                 Rc::clone(&begin),
+                output.name(),
             )
         });
 
@@ -226,7 +229,8 @@ fn build_lock_screen(
     status: Signal<LockStatus>,
     show_password: Signal<bool>,
     begin: Rc<dyn Fn(String)>,
-) -> Column {
+    output_name: String,
+) -> Stack {
     let theme = globals.current_theme;
     let show_clock = globals.signals.lock_show_clock;
     let show_power = globals.signals.lock_show_power_actions;
@@ -414,14 +418,27 @@ fn build_lock_screen(
             move |_cx| power_row(theme.clone()),
         );
 
-    Column::new()
+    let content = Column::new()
         .align(Align::Center)
         .justify(Justify::Center)
         .gap(14)
         .padding(24, 24)
         .child(clock_block)
         .child(banner)
-        .child(card)
+        .child(card);
+
+    // The backdrop is the current wallpaper, blurred and sized to match the
+    // output, in place of the flat theme scrim. The wallpaper path follows
+    // the live wallpaper state, and the size follows the output's mode.
+    let info = cx.output_info(output_name);
+    let wall_path = globals.signals.wallpaper_path.clone();
+    let wallpaper = Image::new(move || PathBuf::from(wall_path.get()))
+        .blur(LOCK_WALLPAPER_BLUR)
+        .fit(Fit::Cover)
+        .width(move || info.get().map_or(1920u32, |i| i.width))
+        .height(move || info.get().map_or(1080u32, |i| i.height));
+
+    Stack::new().child(wallpaper).child(content)
 }
 
 fn media_row(

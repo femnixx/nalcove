@@ -142,6 +142,8 @@ pub fn window(
     o: &Output,
     peek: Signal<bool>,
     expanded: Signal<bool>,
+    peek_locked: crate::globals::RwSignal<bool>,
+    toggle_pin: Rc<dyn Fn()>,
     any_hovered: Signal<bool>,
     hovereds: Rc<RefCell<Vec<Signal<bool>>>>,
     ocr_texts: Signal<HashMap<u64, String>>,
@@ -161,7 +163,9 @@ pub fn window(
             any_hovered.set(any);
         }
     });
-    let peek_locked = cx.signal(load_config().general.pin_on_open);
+    // `peek_locked` and `toggle_pin` are shared across outputs (created in
+    // `main`), so one output's pin state and config save are the same as
+    // every other output's.
     let current_tab = cx.signal(crate::tabs::default_hub_tab());
     let pill_mode = cx.signal(crate::pill::PillMode::Media);
     let drag_over_notch = cx.signal(false);
@@ -491,17 +495,13 @@ pub fn window(
             }
         }
     };
-    let toggle_pin = move || {
-        let new_val = !peek_locked.get_untracked();
-
-        peek_locked.update(|v| *v = new_val);
-        let mut cfg = load_config();
-        cfg.general.pin_on_open = new_val;
-        let _ = crate::tabs::settings::save_config(&cfg);
-    };
-
+    // Two independent clones of the shared pin toggle: one for the peek's
+    // pin button, one for the expanded hub's header.
+    let toggle_pin_for_peek = toggle_pin.clone();
+    let toggle_pin_for_header = toggle_pin.clone();
     // Register the IPC handlers once with this window's live signals.
-    crate::ipc::register(cx, peek, expanded, current_tab, toggle_pin);
+    let toggle_pin_ipc = toggle_pin.clone();
+    crate::ipc::register(cx, peek, expanded, current_tab, move || toggle_pin_ipc());
 
     // Animated shape goals for the active state.
     let w = cx.spring(
@@ -761,8 +761,14 @@ pub fn window(
                                 peek_signal.set(true);
                             }
                         };
-                        let content =
-                            peek_widget(cx, peek_locked, expand, force_peek_fn, notch_theme);
+                        let content = peek_widget(
+                            cx,
+                            peek_locked,
+                            toggle_pin_for_peek.clone(),
+                            expand,
+                            force_peek_fn,
+                            notch_theme,
+                        );
                         Button::new(content)
                             .hovered(hovered)
                             .cursor(CursorShape::Default)
@@ -816,12 +822,13 @@ pub fn window(
                             }
                         });
                         let collapse_to_peek_header = make_collapse_to_peek();
+                        let toggle_pin_header = toggle_pin_for_header.clone();
                         let header = header_widget(
                             cx,
                             current_tab,
                             on_select,
                             peek_locked,
-                            toggle_pin,
+                            move || toggle_pin_header(),
                             collapse_to_peek_header,
                             close.clone(),
                             more_expanded,
