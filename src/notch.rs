@@ -661,8 +661,7 @@ pub fn window(
         })
         .mask(move || Some(mask_region.get()))
         .visible(move || {
-            show_notch.get()
-                && !(bar_on.get() && !peek_visible.get() && !expanded_visible.get())
+            show_notch.get() && !(bar_on.get() && !peek_visible.get() && !expanded_visible.get())
         })
         .on_key(move |_cx, e| {
             if e.key == Key::Escape {

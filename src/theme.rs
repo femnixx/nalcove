@@ -976,6 +976,15 @@ impl Theme {
     pub fn on_accent(&self) -> Color {
         self.palette.accent_text
     }
+
+    /// Soft elevation shadow color, `alpha` in 0.0-1.0. M3 communicates
+    /// depth with tonal shadows; this derives a neutral dark shadow that
+    /// reads correctly under both polarities (it sits *under* the surface,
+    /// never behind text).
+    pub fn shadow(&self, alpha: f32) -> Color {
+        let alpha = alpha.clamp(0.0, 1.0);
+        with_alpha(Color::rgb(0, 0, 0), (alpha * 255.0).round() as u8)
+    }
 }
 
 // ---------------------------------------------------------------------------
