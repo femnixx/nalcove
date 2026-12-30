@@ -1,39 +1,123 @@
-# notch-niri
+# nalcove-crabshell
 
-A glossy, dynamic notch shell for Niri/Wayland built with Quickshell. Collapsed media/workspace pill that expands into a hover peek, then into a full bento hub with Home, Media, Shelf, and Notes tabs.
+[![Rust](https://img.shields.io/badge/Rust-2024-orange.svg)](https://www.rust-lang.org/)
+[![Wayland](https://img.shields.io/badge/Wayland-Niri-blue.svg)](https://niri-wm.github.io/)
+[![Material Design 3](https://img.shields.io/badge/Material_Design_3-M3-purple.svg)](https://m3.material.io/)
+[![RAM](https://img.shields.io/badge/RAM-~68_MiB-green.svg)](#performance)
 
-## States
+> Alcove meets NotchX for Niri & Wayland — a native Rust dynamic notch and all-in-one desktop productivity hub built with Crabshell and Material Design 3.
 
-- **Collapsed (pill):** workspace badge, clock, date, or now-playing media marquee with visualizer bars
-- **Hover peek:** Nook mode (media info + week calendar) or Tray mode (drag-and-drop dropzone). Lock button keeps peek open until toggled off
-- **Expanded hub:** bento layout with Home (audio/brightness/toggles), Media (Mpris player), Shelf (file staging), Notes tabs
+<!-- Hero demo video / screenshot showcase -->
+<p align="center">
+  <video src="assets/demo.mp4" controls width="800"></video>
+</p>
+<!-- Add hero demo GIF/MP4 & tab screenshots here -->
 
-## File Shelf
+## Performance
 
-Drag files onto the collapsed pill, hover Tray view, or empty space in states 0/1 to stage them. Items persist as URI pointers in `~/.local/share/quickshell/<shell-id>/glossy-notch-shelf.json` — originals are never copied or moved. Shelf cards support drag-out (`text/uri-list`) back to file managers, browsers, and terminals.
+Verified in `btop`: **~68 MiB RAM**, **<1% idle CPU**, zero Electron/web bloat. Native Rust + Crabshell Wayland layer-shell, single-threaded event loop, repaint-on-change discipline.
 
-## Controls
+## Three-State Notch & Gestures
 
-- Hover pill → peek
-- Click pill or peek → expand
-- Move off peek → auto-collapse after 220ms (unless locked)
-- Click empty space / Escape / header collapse button → collapse
-- Transport buttons in peek control Mpris playback
+- **Shrunken `Pill`** — interactive scroll-wheel / two-finger right-click carousel cycling through **Media** (`"Nothing playing"` fallback), **Live Weather**, and **Time & Date** with directional slide transitions.
+- **`Peek` Strip** — hover preview bar with a **Pin-Lock toggle** that keeps Peek anchored without collapsing back to Pill.
+- **Drag-and-Drop Auto-Expand** — hovering any dragged file over the collapsed notch automatically expands directly into the **Shelf** dropzone.
+- **Noctalia-Style Wayland Lockscreen (`ext-session-lock-v1`)** — native PAM authentication, live MPRIS controls, and session power actions inheriting the active theme and opacity.
 
-## Requirements
+## Modules (18 Tabs)
 
-- Quickshell (Qt 6.12)
-- Niri compositor (Wayland)
-- `bluez`/`bluetoothctl`, `wpctl`, `brightnessctl`, `zenity` (optional file picker)
+### Core & Productivity
+| Tab | Capabilities |
+|---|---|
+| **Home** | Overview, quick toggles, live sliders, workspaces |
+| **Media** | MPRIS player, album art, lyrics |
+| **Shelf** | Persistent file staging dropzone |
+| **Notes** | Quick scratchpad |
+| **Calendar** | Month view + daily reminders |
+| **Timer** | Pomodoro focus timer + 7-day vertical analytics chart |
+| **Apps** | Keyboard-navigable launcher |
 
-## Layout
+### Audio, Display & Hardware
+| Tab | Capabilities |
+|---|---|
+| **Audio** | Independent global + per-application PipeWire stream volume & routing |
+| **Monitor** | Interactive drag-and-drop Niri multi-display arranger, resolution/refresh/scale/orientation + `ddcutil` external brightness |
+| **Network** | NetworkManager Wi-Fi scanner + PSK & Enterprise auth |
+| **Bluetooth** | BlueZ device pairing & power |
+| **Power** | Battery health/rate, performance profiles, confirmed session controls + Lockscreen trigger |
+| **System** | Live CPU/RAM/thermal telemetry |
+| **Weather** | Live forecast & °C/°F support |
 
-`shell.qml` — root shell, state machine, IPC handler, shelf model
-`LivePill.qml` — collapsed pill with Mpris media display
-`PeekPill.qml` — hover peek (Nook/Tray modes)
-`NotchXHeader.qml` — expanded hub header with tab strip
-`HomeTab.qml` — audio/brightness/toggles
-`MediaTab.qml` — expanded media player
-`ShelfTab.qml` — file staging shelf
-`NotesTab.qml` — quick notes
-`NotchShape.qml`, `Theme.qml`, `GlossySlider.qml`, `Scrubber.qml` — shared components
+### Customization & Utilities
+| Tab | Capabilities |
+|---|---|
+| **Wallpaper** | Live preview grid with spring-pop selection |
+| **Clipboard** | `cliphist` history search |
+| **Notifications** | Grouped alert center |
+| **Settings** | M3 HCT theme engine, named presets (Nord, Catppuccin, …), custom accent picker, dynamic wallpaper chroma extraction, `notch_opacity`, system-wide Wayland Night Light gamma, modular tab toggles |
+
+## Installation
+
+### Interactive (recommended)
+
+```sh
+git clone <repo> nalcove-crabshell
+cd nalcove-crabshell
+./install.sh
+```
+
+Auto-detects Arch/CachyOS, Fedora, Debian/Ubuntu. Prompts for build/core deps, optional feature tools, compile & install, Niri autostart, and launch.
+
+### Manual
+
+```sh
+cargo build --release
+install -Dm755 target/release/nalcove-crabshell ~/.local/bin/nalcove-crabshell
+```
+
+### Dependencies
+
+**Required:** `cargo`/`rustup`, Wayland + xkbcommon + Vulkan + PAM dev headers, PipeWire + WirePlumber, NetworkManager, BlueZ (`bluetoothctl`), `wl-clipboard`, `brightnessctl`.
+
+**Optional:** `wlsunset`/`hyprsunset` (night light), `ddcutil` (DDC/CI), `swww`/`swaybg` (wallpaper), `cliphist` (clipboard history), `grim`/`slurp`/`tesseract`/`wl-copy` (screenshots/OCR).
+
+## Niri Setup
+
+`~/.config/niri/config.kdl`:
+
+```kdl
+spawn-at-startup "nalcove-crabshell"
+```
+
+Example keybinds:
+
+```kdl
+binds {
+    Mod+Space { spawn "nalcove-crabshell"; }
+}
+```
+
+## Built on Crabshell
+
+nalcove-crabshell uses Crabshell's native services instead of shell-scraping:
+`cx.per_output`, `cx.audio`, `cx.mpris`, `cx.tray`, `cx.upower`, `cx.network`,
+`cx.bluetooth`, `cx.notifications`, `cx.brightness`, `cx.system_stats`,
+`cx.clipboard`, `cx.desktop_entries`, `cx.session_lock`, `cx.pam`, `cx.ipc_toggle`,
+`cx.lazy_window`, `cx.popover`, `cx.json_file`, `cx.interval`, `cx.after`.
+
+## Credits
+
+
+Design inspiration: **Crabshell**, **Alcove** (macOS), **NotchX** (Windows), **Noctalia** / **end-4**.
+
+## IPC Commands
+
+```sh
+crabshell ipc notch toggle
+crabshell ipc notch peek
+crabshell ipc notch expand
+crabshell ipc notch collapse
+crabshell ipc notch tab <TabName>
+crabshell ipc notch pin
+crabshell ipc lock on|off|toggle
+```
