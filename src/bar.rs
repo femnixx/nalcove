@@ -768,6 +768,11 @@ pub fn window(
         }
     };
 
+    // "Blurry background" (theme.blur) is intentionally not a compositor blur
+    // hint here either: Niri blurs only what is behind a layer surface, so the
+    // bar would smear the wallpaper rather than the windows below it. The bar's
+    // backing canvas is already translucent, so the real desktop shows through
+    // via native alpha (see theme::shell_opacity).
     PanelWindow::new(o)
         .anchors(Edge::Top | Edge::Left | Edge::Right)
         .height(move || {

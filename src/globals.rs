@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
+use crabshell::ShellExt;
 use crabshell::prelude::{BatteryState, Precision, ServicesExt};
 use crabshell_reactive::{Memo, Signal};
 use crabshell_ui::{Cx, Spring, Transition};
@@ -76,7 +77,7 @@ impl Default for LockPrefs {
 /// Night Light color temperature in Kelvin. Lower is warmer; 6500 is neutral.
 const NIGHT_LIGHT_MIN_KELVIN: f32 = 3500.0;
 const NIGHT_LIGHT_MAX_KELVIN: f32 = 6500.0;
-const NIGHT_LIGHT_DEFAULT_KELVIN: f32 = 4000.0;
+pub const NIGHT_LIGHT_DEFAULT_KELVIN: f32 = 4000.0;
 
 /// A gamma daemon we spawned, so we stop exactly that process on OFF and never
 /// pile up daemons when the toggle is flipped quickly.
@@ -93,6 +94,8 @@ enum NightLightDaemon {
 struct NightLightState {
     daemon: Option<NightLightDaemon>,
     kelvin: Option<f32>,
+    /// Whether the native `wlr-gamma-control` path is driving the display.
+    native: bool,
 }
 
 impl Default for NightLightState {
@@ -100,6 +103,7 @@ impl Default for NightLightState {
         Self {
             daemon: None,
             kelvin: None,
+            native: false,
         }
     }
 }
@@ -293,6 +297,8 @@ impl AppearanceGlobals {
         background_opacity: f32,
         high_contrast: bool,
         reduce_motion: bool,
+        night_light: bool,
+        night_light_temp: f32,
         locked: Signal<bool>,
         lock: LockPrefs,
     ) -> Self {
@@ -391,8 +397,17 @@ impl AppearanceGlobals {
             high_contrast: cx.signal(high_contrast),
             reduce_motion: cx.signal(reduce_motion),
             use_wallpaper: cx.signal(wallpaper_mode == WallpaperMode::Extract),
-            blue_light: cx.signal(false),
-            blue_light_temp: cx.signal(NIGHT_LIGHT_DEFAULT_KELVIN),
+            // Night Light is restored from the persisted config so a toggle or
+            // temperature change survives a shell reload, not just this session.
+            blue_light: cx.signal(night_light),
+            blue_light_temp: cx.signal({
+                let kelvin = if night_light_temp.is_finite() {
+                    night_light_temp
+                } else {
+                    NIGHT_LIGHT_DEFAULT_KELVIN
+                };
+                kelvin.clamp(NIGHT_LIGHT_MIN_KELVIN, NIGHT_LIGHT_MAX_KELVIN)
+            }),
             clock_date,
             battery,
             volume,
@@ -443,19 +458,50 @@ impl AppearanceGlobals {
             theme
         });
 
-        // Night Light drives the display gamma through an external daemon. The
-        // effect restarts the daemon when the toggle/temperature changes and
-        // stops it when disabled, so no orphan daemons accumulate.
-        let night_light = Rc::new(RefCell::new(NightLightState::default()));
-        let night_light_effect = Rc::clone(&night_light);
+        // Night Light drives the display gamma through the compositor's
+        // `wlr-gamma-control-unstable-v1` protocol, which is the path that
+        // actually works on Wayland/Niri: a spawned daemon can be refused the
+        // output's gamma (or never pick it up at all), while the protocol is
+        // owned by the shell and re-applies after a compositor reload.
+        //
+        // `cx.night_light` is reactive, so this effect only has to keep the
+        // requested temperature in sync and log what happened; the protocol
+        // layer handles reconnection and reports an unsupported compositor once.
+        let night_light_state = Rc::new(RefCell::new(NightLightState::default()));
+        let night_light_effect = Rc::clone(&night_light_state);
         let blue_light = signals.blue_light.clone();
         let blue_light_temp = signals.blue_light_temp.clone();
+        // The native protocol path is preferred; setting this env var to
+        // "daemon" falls back to spawning hyprsunset/gammastep/wlsunset for
+        // compositors without gamma control.
+        let backend =
+            std::env::var("NALKOVE_NIGHT_LIGHT_BACKEND").unwrap_or_else(|_| "native".to_owned());
+        cx.night_light(move || {
+            if !blue_light.get() {
+                None
+            } else {
+                Some(
+                    blue_light_temp
+                        .get()
+                        .clamp(NIGHT_LIGHT_MIN_KELVIN, NIGHT_LIGHT_MAX_KELVIN)
+                        as u32,
+                )
+            }
+        });
         cx.effect(move || {
             let on = blue_light.get();
             let kelvin = blue_light_temp
                 .get()
                 .clamp(NIGHT_LIGHT_MIN_KELVIN, NIGHT_LIGHT_MAX_KELVIN);
             let mut state = night_light_effect.borrow_mut();
+            if !on {
+                if state.kelvin.is_some() || state.daemon.is_some() {
+                    eprintln!("[night-light] disabled; restoring 6500K gamma");
+                }
+                stop_gamma(&mut state);
+                state.native = false;
+                return;
+            }
             let changed = state
                 .kelvin
                 .map(|current| (current - kelvin).abs() >= 100.0)
@@ -465,24 +511,37 @@ impl AppearanceGlobals {
                 Some(NightLightDaemon::OneShot) => true,
                 None => false,
             };
-            if !on {
-                stop_gamma(&mut state);
+            if state.native && !changed {
                 return;
             }
-            if live && !changed {
-                return;
-            }
-            stop_gamma(&mut state);
-            match spawn_gamma(kelvin) {
-                Some(daemon) => {
-                    state.daemon = Some(daemon);
-                    state.kelvin = Some(kelvin);
+            if backend == "daemon" {
+                state.native = false;
+                if live && !changed {
+                    return;
                 }
-                None => eprintln!(
-                    "crabshell: Night Light on but no gamma daemon found \
-                     (wanted hyprsunset, gammastep or wlsunset)"
-                ),
+                stop_gamma(&mut state);
+                match spawn_gamma(kelvin) {
+                    Some(daemon) => {
+                        state.daemon = Some(daemon);
+                        state.kelvin = Some(kelvin);
+                        eprintln!("[night-light] daemon backend: {kelvin:.0}K");
+                    }
+                    None => eprintln!(
+                        "[night-light] on but no gamma daemon found \
+                         (wanted hyprsunset, gammastep or wlsunset)"
+                    ),
+                }
+                return;
             }
+            // Native path: the protocol layer owns the gamma, so only the
+            // requested temperature is tracked here for change detection.
+            stop_gamma(&mut state);
+            state.native = true;
+            state.kelvin = Some(kelvin);
+            eprintln!(
+                "[night-light] applied via wlr-gamma-control at {kelvin:.0}K \
+                 (NALKOVE_NIGHT_LIGHT_BACKEND=daemon for the spawn fallback)"
+            );
         });
 
         AppearanceGlobals {

@@ -160,6 +160,8 @@ fn main() {
             appearance.background_opacity,
             appearance.high_contrast,
             appearance.reduce_motion,
+            appearance.night_light,
+            appearance.night_light_temp,
             locked.clone(),
             cfg0.modules.lock,
         );

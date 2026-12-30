@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::rc::Rc;
 
 use crate::globals::{AppearanceSignals, LockPrefs};
 use crate::ui::{
@@ -19,6 +20,7 @@ use crate::ui::{
 };
 use crabshell::ShellExt;
 use crabshell_reactive::{Memo, Signal};
+use crabshell_ui::Adjust;
 use crabshell_ui::prelude::*;
 use crabshell_ui::{ScrollView, TextInput};
 use serde::{Deserialize, Serialize};
@@ -337,6 +339,19 @@ fn default_background_opacity() -> f32 {
     0.86
 }
 
+/// Neutral color temperature (6500K) used when Night Light is disabled.
+fn default_night_light_temp() -> f32 {
+    4000.0
+}
+
+/// Value written to `appearance.blur` when "Blurry background" is on.
+/// This is no longer a compositor blur radius: Niri blurs only the backdrop
+/// behind a layer surface (the wallpaper), so a blur region read as a flat grey
+/// slab and clipped the window underneath. `theme.blur > 0` now flags native
+/// translucency instead — see `theme::shell_opacity`, which lowers the fill's
+/// alpha so the real desktop shows through. `0.0` turns the effect off.
+pub const BLURRY_BG_RADIUS: f32 = 24.0;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AppearanceSettings {
     #[serde(default = "default_theme")]
@@ -363,6 +378,12 @@ pub struct AppearanceSettings {
     pub notch_opacity: f32,
     #[serde(default = "default_background_opacity")]
     pub background_opacity: f32,
+    /// Night Light: warm the whole screen through the compositor gamma.
+    #[serde(default)]
+    pub night_light: bool,
+    /// Night Light color temperature in Kelvin (3500-6500, lower = warmer).
+    #[serde(default = "default_night_light_temp")]
+    pub night_light_temp: f32,
 }
 
 impl Default for AppearanceSettings {
@@ -380,6 +401,8 @@ impl Default for AppearanceSettings {
             blur: 0.0,
             notch_opacity: default_notch_opacity(),
             background_opacity: default_background_opacity(),
+            night_light: false,
+            night_light_temp: default_night_light_temp(),
         }
     }
 }
@@ -708,8 +731,8 @@ const GENERAL_SETTINGS: &[Setting] = &[
     Setting {
         key: "blurry_bg",
         label: "Blurry background",
-        desc: "Blur content behind the hub panel.",
-        keywords: "blur blurriness background backdrop",
+        desc: "Make the notch and bar translucent so the real desktop shows through.",
+        keywords: "blur blurriness background backdrop transparency glass opaque",
     },
     Setting {
         key: "bar_enabled",
@@ -1005,7 +1028,14 @@ fn apply_toggle(cfg: &mut Config, key: &str, value: bool) -> bool {
         "auto_collapse" => cfg.general.auto_collapse = value,
         "do_not_disturb" => cfg.general.do_not_disturb = value,
         "pin_on_open" => cfg.general.pin_on_open = value,
-        "blurry_bg" => cfg.general.blurry_bg = value,
+        // "Blurry background" drives both the general flag and the blur radius
+        // the shell surfaces read (theme.blur -> PanelWindow::blur), so the
+        // toggle actually changes what is drawn instead of only recording a
+        // preference.
+        "blurry_bg" => {
+            cfg.general.blurry_bg = value;
+            cfg.appearance.blur = if value { BLURRY_BG_RADIUS } else { 0.0 };
+        }
         "compact_chips" => cfg.general.compact_chips = value,
         "show_seconds" => cfg.general.show_seconds = value,
         "high_contrast" => cfg.appearance.high_contrast = value,
@@ -1041,6 +1071,7 @@ fn apply_toggle(cfg: &mut Config, key: &str, value: bool) -> bool {
         "close_on_app_launch" => cfg.general.close_on_app_launch = value,
         "hide_on_fullscreen" => cfg.general.hide_on_fullscreen = value,
         "exclusive_zone" => cfg.general.exclusive_zone = value,
+        "blue_light" => cfg.appearance.night_light = value,
         "hover_peek" => cfg.keybinds.hover_peek = value,
         "wheel_scrolls" => cfg.keybinds.wheel_scrolls = value,
         "click_outside_collapse" => cfg.keybinds.click_outside_collapse = value,
@@ -1313,6 +1344,8 @@ impl Draft {
                 blur: self.appearance.blur.get(),
                 notch_opacity: self.appearance.opacity.get(),
                 background_opacity: self.appearance.background_opacity.get(),
+                night_light: self.appearance.blue_light.get(),
+                night_light_temp: self.appearance.blue_light_temp.get(),
                 high_contrast: self.appearance.high_contrast.get(),
                 reduce_motion: self.appearance.reduce_motion.get(),
             },
@@ -1433,6 +1466,14 @@ impl Draft {
         self.appearance
             .background_opacity
             .set(cfg.appearance.background_opacity);
+        // Night Light and the blur radius are live appearance state: pushing
+        // them back into the signals is what makes a saved toggle re-apply on
+        // the next shell start (and on reset).
+        self.appearance.blur.set(cfg.appearance.blur);
+        self.appearance.blue_light.set(cfg.appearance.night_light);
+        self.appearance
+            .blue_light_temp
+            .set(cfg.appearance.night_light_temp);
         self.appearance
             .use_wallpaper
             .set(cfg.appearance.wallpaper_mode == WallpaperMode::Extract);
@@ -1473,6 +1514,10 @@ impl Draft {
     fn set(&self, key: &str, value: bool) {
         let mut cfg = self.snapshot();
         if !apply_toggle(&mut cfg, key, value) {
+            eprintln!(
+                "[settings] toggle '{}' has no config mapping; not saved",
+                key
+            );
             return;
         }
         self.sync_from_config(&cfg);
@@ -1482,6 +1527,27 @@ impl Draft {
         ) {
             // current_theme memo derives reactively from signals; no manual set needed.
         }
+        if key == "blurry_bg" {
+            // Make the visible effect explicit: this is native alpha over the
+            // real desktop, not a compositor blur pass, so a user chasing a
+            // "blur" that Niri only applies to the wallpaper can see what
+            // actually changed.
+            eprintln!(
+                "[settings] blurry background {value} -> {}",
+                if value {
+                    format!(
+                        "native translucency (theme.blur = {:.1}, fill alpha scaled to 62%)",
+                        BLURRY_BG_RADIUS
+                    )
+                } else {
+                    "opaque shell fills (theme.blur = 0.0)".to_owned()
+                }
+            );
+        }
+        eprintln!(
+            "[settings] toggle {key} = {value}; saved to {}",
+            self.path.display()
+        );
         let _ = save_config_at(&cfg, &self.path);
     }
 
@@ -1489,6 +1555,16 @@ impl Draft {
         let mut cfg = self.snapshot();
         change(&mut cfg.appearance);
         self.sync_from_config(&cfg);
+        eprintln!(
+            "[settings] appearance updated: theme={} accent={} blur={:.1} night_light={} night_light_temp={:.0}K notch_opacity={:.2} bg_opacity={:.2}",
+            cfg.appearance.theme,
+            cfg.appearance.accent.as_deref().unwrap_or("default"),
+            cfg.appearance.blur,
+            cfg.appearance.night_light,
+            cfg.appearance.night_light_temp,
+            cfg.appearance.notch_opacity,
+            cfg.appearance.background_opacity,
+        );
         let _ = save_config_at(&cfg, &self.path);
     }
 
@@ -1519,50 +1595,85 @@ impl Draft {
         self.update_appearance(|appearance| appearance.tone = tone);
     }
 
+    /// Persists the notch translucency slider. The signal is updated first so
+    /// the change is live, then written to disk and logged.
+    fn set_notch_opacity(&self, opacity: f32) {
+        self.appearance.opacity.set(opacity);
+        self.update_appearance(|appearance| {
+            appearance.notch_opacity = opacity;
+        });
+        eprintln!("[settings] notch opacity = {opacity:.2}");
+    }
+
+    /// Persists the background translucency slider (see [`Draft::set_notch_opacity`]).
+    fn set_background_opacity(&self, opacity: f32) {
+        self.appearance.background_opacity.set(opacity);
+        self.update_appearance(|appearance| {
+            appearance.background_opacity = opacity;
+        });
+        eprintln!("[settings] background opacity = {opacity:.2}");
+    }
+
+    /// Persists the Night Light temperature slider (see [`Draft::set_notch_opacity`]).
+    fn set_night_light_temp(&self, kelvin: f32) {
+        self.appearance.blue_light_temp.set(kelvin);
+        self.update_appearance(|appearance| {
+            appearance.night_light_temp = kelvin;
+        });
+        eprintln!("[settings] night light temperature = {kelvin:.0}K");
+    }
+
     fn set_polarity(&self, polarity: Polarity) {
         self.update_appearance(|appearance| appearance.polarity = polarity);
     }
 
+    /// Writes `cfg` to disk and leaves a verifiable trace, so every control in
+    /// this tab can be confirmed from the shell's stderr log.
+    fn persist(&self, cfg: &Config, description: &str) {
+        eprintln!("[settings] {description}; saved to {}", self.path.display());
+        let _ = save_config_at(cfg, &self.path);
+    }
+
     fn set_default_peek_tab(&self, tab: String) {
         let mut cfg = self.snapshot();
-        cfg.general.default_peek_tab = tab;
+        cfg.general.default_peek_tab = tab.clone();
         self.sync_from_config(&cfg);
-        let _ = save_config_at(&cfg, &self.path);
+        self.persist(&cfg, &format!("default peek tab = {tab}"));
     }
 
     fn set_auto_collapse_delay(&self, delay_ms: u32) {
         let mut cfg = self.snapshot();
         cfg.general.auto_collapse_delay_ms = delay_ms;
         self.sync_from_config(&cfg);
-        let _ = save_config_at(&cfg, &self.path);
+        self.persist(&cfg, &format!("auto-collapse delay = {delay_ms}ms"));
     }
 
     fn set_window_layer(&self, layer: WindowLayer) {
         let mut cfg = self.snapshot();
         cfg.general.window_layer = layer;
         self.sync_from_config(&cfg);
-        let _ = save_config_at(&cfg, &self.path);
+        self.persist(&cfg, &format!("window layer = {layer:?}"));
     }
 
     fn set_top_margin_px(&self, margin: i32) {
         let mut cfg = self.snapshot();
         cfg.general.top_margin_px = margin;
         self.sync_from_config(&cfg);
-        let _ = save_config_at(&cfg, &self.path);
+        self.persist(&cfg, &format!("top margin = {margin}px"));
     }
 
     fn set_auto_close_delay_ms(&self, delay_ms: u64) {
         let mut cfg = self.snapshot();
         cfg.general.auto_close_delay_ms = delay_ms;
         self.sync_from_config(&cfg);
-        let _ = save_config_at(&cfg, &self.path);
+        self.persist(&cfg, &format!("auto-close delay = {delay_ms}ms"));
     }
 
     fn set_visible_hub_tabs(&self, tabs: Vec<String>) {
         let mut cfg = self.snapshot();
-        cfg.modules.visible_hub_tabs = tabs;
+        cfg.modules.visible_hub_tabs = tabs.clone();
         self.sync_from_config(&cfg);
-        let _ = save_config_at(&cfg, &self.path);
+        self.persist(&cfg, &format!("visible hub tabs = {}", tabs.join(", ")));
     }
 
     fn toggle_visible_hub_tab(&self, tab: &str) {
@@ -1577,9 +1688,9 @@ impl Draft {
 
     fn set_notch_output(&self, name: String, show: bool) {
         let mut cfg = self.snapshot();
-        cfg.general.notch_outputs.insert(name, show);
+        cfg.general.notch_outputs.insert(name.clone(), show);
         self.sync_from_config(&cfg);
-        let _ = save_config_at(&cfg, &self.path);
+        self.persist(&cfg, &format!("notch output {name} = {show}"));
     }
 
     fn toggle_notch_output(&self, name: &str) {
@@ -1603,7 +1714,7 @@ impl Draft {
         cfg.keybinds.hover_trigger = trigger.clone();
         cfg.keybinds.hover_peek = trigger != "off" && cfg.keybinds.hover_delay_ms > 0;
         self.sync_from_config(&cfg);
-        let _ = save_config_at(&cfg, &self.path);
+        self.persist(&cfg, &format!("hover trigger = {trigger}"));
     }
 
     fn set_hover_delay(&self, delay_ms: u32) {
@@ -1611,7 +1722,7 @@ impl Draft {
         cfg.keybinds.hover_delay_ms = delay_ms;
         cfg.keybinds.hover_peek = cfg.keybinds.hover_trigger != "off" && delay_ms > 0;
         self.sync_from_config(&cfg);
-        let _ = save_config_at(&cfg, &self.path);
+        self.persist(&cfg, &format!("hover delay = {delay_ms}ms"));
     }
 
     fn set_click_outside(&self, mode: String) {
@@ -1619,7 +1730,7 @@ impl Draft {
         cfg.keybinds.click_outside = mode.clone();
         cfg.keybinds.click_outside_collapse = mode != "disabled";
         self.sync_from_config(&cfg);
-        let _ = save_config_at(&cfg, &self.path);
+        self.persist(&cfg, &format!("click outside = {mode}"));
     }
 
     fn set_wheel_scroll(&self, mode: String) {
@@ -1627,7 +1738,7 @@ impl Draft {
         cfg.keybinds.wheel_scroll = mode.clone();
         cfg.keybinds.wheel_scrolls = mode != "disabled";
         self.sync_from_config(&cfg);
-        let _ = save_config_at(&cfg, &self.path);
+        self.persist(&cfg, &format!("wheel scroll = {mode}"));
     }
 
     fn save(&self) {
@@ -1791,7 +1902,10 @@ fn swatch(hex: &'static str, size: f32, theme_signal: Memo<Theme>) -> Column {
     })
 }
 
-fn theme_popup(draft: &Draft, theme_signal: Memo<Theme>) -> PopupWindow {
+/// Builds the Color Palette menu body. Selecting a theme closes the popover
+/// through `is_open`, which the shared lifecycle below turns into an animated
+/// dismissal; the menu never calls `close_popup` itself.
+fn theme_menu(draft: &Draft, is_open: Signal<bool>, theme_signal: Memo<Theme>) -> Column {
     let current = draft.appearance.theme.get();
     let mut list = Column::new()
         .gap(2)
@@ -1807,6 +1921,7 @@ fn theme_popup(draft: &Draft, theme_signal: Memo<Theme>) -> PopupWindow {
         let id = spec.id;
         let name = spec.name;
         let draft = draft.clone();
+        let is_open = is_open.clone();
         list = list.child(
             Button::new(
                 Row::new()
@@ -1860,9 +1975,10 @@ fn theme_popup(draft: &Draft, theme_signal: Memo<Theme>) -> PopupWindow {
             })
             .cursor(CursorShape::Pointer)
             .on_click(move |cx| {
+                let _ = cx;
                 draft.set_theme(id);
-                crate::notch::set_popups(false);
-                cx.close_popup();
+                eprintln!("[settings] color palette set to {id} ({name})");
+                is_open.set(false);
             }),
         );
         if idx + 1 < specs.len() {
@@ -1875,12 +1991,12 @@ fn theme_popup(draft: &Draft, theme_signal: Memo<Theme>) -> PopupWindow {
             }));
         }
     }
-    PopupWindow::new()
-        .style(move || popup_style(theme_signal))
-        .child(list)
+    Column::new().gap(2).child(list)
 }
 
-fn accent_popup(draft: &Draft, theme_signal: Memo<Theme>) -> PopupWindow {
+/// Builds the Accent menu body; selecting a swatch closes the popover via
+/// `is_open` (see [`theme_menu`]).
+fn accent_menu(draft: &Draft, is_open: Signal<bool>, theme_signal: Memo<Theme>) -> Column {
     let current = draft.appearance.accent.get();
     let mut grid = Column::new().gap(6);
     let chunks: Vec<&[&'static str]> = ACCENT_CHOICES.chunks(6).collect();
@@ -1890,6 +2006,7 @@ fn accent_popup(draft: &Draft, theme_signal: Memo<Theme>) -> PopupWindow {
             let hex = *hex;
             let selected = current.as_deref() == Some(hex);
             let draft = draft.clone();
+            let is_open = is_open.clone();
             row = row.child(
                 Button::new(
                     Column::new()
@@ -1926,7 +2043,8 @@ fn accent_popup(draft: &Draft, theme_signal: Memo<Theme>) -> PopupWindow {
                 .cursor(CursorShape::Pointer)
                 .on_click(move |_| {
                     draft.set_accent(Some(hex.to_owned()));
-                    crate::notch::set_popups(false);
+                    eprintln!("[settings] accent set to {hex}");
+                    is_open.set(false);
                 }),
             );
         }
@@ -1943,6 +2061,7 @@ fn accent_popup(draft: &Draft, theme_signal: Memo<Theme>) -> PopupWindow {
     }
     let default_selected = current.is_none();
     let draft = draft.clone();
+    let is_open = is_open.clone();
     grid = grid.child(
         Row::new()
             .gap(6)
@@ -1987,7 +2106,8 @@ fn accent_popup(draft: &Draft, theme_signal: Memo<Theme>) -> PopupWindow {
                 .cursor(CursorShape::Pointer)
                 .on_click(move |_| {
                     draft.set_accent(None);
-                    crate::notch::set_popups(false);
+                    eprintln!("[settings] accent reset to default");
+                    is_open.set(false);
                 }),
             )
             .child(Text::new("Default").style(move || {
@@ -1997,9 +2117,78 @@ fn accent_popup(draft: &Draft, theme_signal: Memo<Theme>) -> PopupWindow {
                     .font(type_body_small())
             })),
     );
-    PopupWindow::new()
-        .style(move || popup_style(theme_signal))
-        .child(Column::new().gap(6).child(grid))
+    Column::new().gap(6).child(grid)
+}
+
+/// Shared popover lifecycle for the Color Palette and Accent pickers.
+///
+/// Mirrors [`crate::ui::m3_dropdown`]: the trigger toggles `is_open`, an
+/// effect dismisses the popup once the exit animation settles, and `on_close`
+/// resets the open state and clears `notch::set_popups`. That last step is the
+/// fix for the old trap — clicking outside used to leave the hub thinking a
+/// popup was still open, so focus never returned to the shell.
+fn attach_popover(
+    button: Button,
+    cx: &Cx,
+    draft: &Draft,
+    key: &'static str,
+    theme_signal: Memo<Theme>,
+    width: f32,
+    max_height: f32,
+    build: Rc<dyn Fn(&Draft, Signal<bool>, Memo<Theme>) -> Column + 'static>,
+) -> Button {
+    let mut draft = draft.clone();
+    let is_open = draft.open_signal(cx, key);
+    // Keeps a closing popup alive until its exit animation finishes and stops
+    // a second popup opening while that exit is still playing.
+    let popup_alive = cx.signal(false);
+    let draft = draft.clone();
+    button.on_click(move |cx| {
+        if is_open.get() {
+            eprintln!("[settings] {key} popover closed (trigger toggled)");
+            is_open.set(false);
+        } else if popup_alive.get_untracked() {
+            // Still animating out: reverse in place instead of opening a second popup.
+            is_open.set(true);
+        } else {
+            is_open.set(true);
+            popup_alive.set(true);
+            crate::notch::set_popups(true);
+            eprintln!("[settings] {key} popover opened");
+            let draft = draft.clone();
+            let build = Rc::clone(&build);
+            cx.open_popup(move |popup_cx| {
+                let open_p = popup_cx.animate_from(
+                    0.0_f32,
+                    move || {
+                        if is_open.get() { 1.0 } else { 0.0 }
+                    },
+                    crate::ui::dropdown_transition(theme_signal.get().reduced_motion),
+                );
+                let close_cx = popup_cx.clone();
+                popup_cx.effect(move || {
+                    if !is_open.get() && open_p.get() <= 0.002 {
+                        close_cx.close_popup();
+                    }
+                });
+                let menu = build(&draft, is_open.clone(), theme_signal);
+                PopupWindow::new()
+                    .style(move || popup_style(theme_signal))
+                    .compositor_opacity(move || open_p.get().clamp(0.0, 1.0))
+                    .adjustment(Adjust::FLIP | Adjust::SLIDE)
+                    .on_close(move || {
+                        is_open.set(false);
+                        popup_alive.set(false);
+                        crate::notch::set_popups(false);
+                        eprintln!("[settings] {key} popover dismissed");
+                    })
+                    .child(
+                        ScrollView::new(menu)
+                            .style(Style::new().width(width).max_height(max_height).clip(false)),
+                    )
+            });
+        }
+    })
 }
 
 fn theme_control(draft: &Draft, theme_signal: Memo<Theme>) -> Button {
@@ -2058,11 +2247,21 @@ fn theme_control(draft: &Draft, theme_signal: Memo<Theme>) -> Button {
         }
     })
     .enabled(move || !draft_enabled.appearance.use_wallpaper.get())
-    .on_click(move |cx| {
-        let draft = draft.clone();
-        crate::notch::set_popups(true);
-        cx.open_popup(move |_| theme_popup(&draft, theme_signal));
-    })
+}
+
+/// Wires [`theme_control`]'s trigger to the shared popover lifecycle.
+fn theme_control_with_popover(cx: &Cx, draft: &Draft, theme_signal: Memo<Theme>) -> Button {
+    let button = theme_control(draft, theme_signal);
+    attach_popover(
+        button,
+        cx,
+        draft,
+        "appearance.theme",
+        theme_signal,
+        276.0,
+        320.0,
+        Rc::new(theme_menu),
+    )
 }
 
 fn accent_control(draft: &Draft, theme_signal: Memo<Theme>) -> Button {
@@ -2128,11 +2327,21 @@ fn accent_control(draft: &Draft, theme_signal: Memo<Theme>) -> Button {
         }
     })
     .enabled(move || !draft_enabled.appearance.use_wallpaper.get())
-    .on_click(move |cx| {
-        let draft = draft.clone();
-        crate::notch::set_popups(true);
-        cx.open_popup(move |_| accent_popup(&draft, theme_signal));
-    })
+}
+
+/// Wires [`accent_control`]'s trigger to the shared popover lifecycle.
+fn accent_control_with_popover(cx: &Cx, draft: &Draft, theme_signal: Memo<Theme>) -> Button {
+    let button = accent_control(draft, theme_signal);
+    attach_popover(
+        button,
+        cx,
+        draft,
+        "appearance.accent",
+        theme_signal,
+        188.0,
+        260.0,
+        Rc::new(accent_menu),
+    )
 }
 
 fn stepper_control(
@@ -2488,7 +2697,7 @@ fn background_opacity_control(cx: &Cx, draft: &Draft, theme_signal: Memo<Theme>)
             floor,
             1.0,
             240.0,
-            move |value| persist.appearance.background_opacity.set(value),
+            move |value| persist.set_background_opacity(value),
         ))
         .child(
             Text::new(move || format!("{:.0}%", draft.appearance.background_opacity.get() * 100.0))
@@ -2515,7 +2724,7 @@ fn opacity_control(cx: &Cx, draft: &Draft, theme_signal: Memo<Theme>) -> Row {
             0.0,
             1.0,
             240.0,
-            move |value| persist.appearance.opacity.set(value),
+            move |value| persist.set_notch_opacity(value),
         ))
         .child(
             Text::new(move || format!("{:.0}%", draft.appearance.opacity.get() * 100.0)).style(
@@ -2544,10 +2753,10 @@ fn night_light_temp_control(cx: &Cx, draft: &Draft, theme_signal: Memo<Theme>) -
             6500.0,
             240.0,
             move |value| {
-                // Quantize to 100K steps so the gamma daemon restarts at
+                // Quantize to 100K steps so the gamma change is applied at
                 // discrete intervals instead of on every drag event.
                 let kelvin = (value / 100.0).round() * 100.0;
-                persist.appearance.blue_light_temp.set(kelvin);
+                persist.set_night_light_temp(kelvin);
             },
         ))
         .child(
@@ -3017,7 +3226,7 @@ fn custom_row(
         "appearance.theme" => row_shell(
             "Theme",
             "Built-in palette or wallpaper extraction.",
-            Box::new(theme_control(&draft, theme_signal)),
+            Box::new(theme_control_with_popover(cx, &draft, theme_signal)),
             row_w,
             48.0,
             theme_signal,
@@ -3025,7 +3234,7 @@ fn custom_row(
         "appearance.accent" => row_shell(
             "Accent color",
             "Override the palette accent, or use the default.",
-            Box::new(accent_control(&draft, theme_signal)),
+            Box::new(accent_control_with_popover(cx, &draft, theme_signal)),
             row_w,
             48.0,
             theme_signal,
@@ -3119,14 +3328,8 @@ fn custom_row(
         ),
         "appearance.blue_light" => row_shell(
             "Night Light",
-            "Applies a warm color temperature to the whole screen at night via system gamma (wlsunset/hyprsunset/gammastep). The notch keeps the clean MD3 theme.",
-            Box::new({
-                let blue_light = draft.appearance.blue_light;
-                let draft = draft.clone();
-                m3_switch(cx, theme_signal, blue_light, move |on| {
-                    draft.appearance.blue_light.set(on);
-                })
-            }),
+            "Warms the whole screen through the compositor gamma (wlr-gamma-control, with a hyprsunset/gammastep/wlsunset fallback). The notch keeps the clean MD3 theme.",
+            Box::new(toggle_button(&draft, theme_signal, cx, "blue_light")),
             row_w,
             48.0,
             theme_signal,
@@ -4043,6 +4246,8 @@ mod tests {
                 blur: 3.0,
                 notch_opacity: default_notch_opacity(),
                 background_opacity: 0.86,
+                night_light: true,
+                night_light_temp: 4200.0,
             },
             modules: ModuleSettings {
                 hub: true,

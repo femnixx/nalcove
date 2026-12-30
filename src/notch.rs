@@ -622,6 +622,14 @@ pub fn window(
     let top_margin_px = placement.top_margin_px;
     let fullscreen = placement.fullscreen;
     let close_escape = Rc::new(close.clone());
+    // "Blurry background" (theme.blur) deliberately does NOT ask the compositor
+    // to blur. Niri blurs only the backdrop behind a layer surface — the
+    // wallpaper — so a blur region reads as a flat grey slab that matches the
+    // wallpaper and ignores the windows underneath, and any region big enough
+    // to cover the hub also clips the top of whatever window is there. The
+    // frosted look comes from native alpha instead: theme::shell_opacity lowers
+    // the fill's alpha, and the compositor's own blending shows the real
+    // desktop — wallpaper *and* windows — through the notch.
     PanelWindow::new(o)
         .anchors(Edge::Top | Edge::Left | Edge::Right)
         .height(move || (h_now.get() + MARGIN) as u32)

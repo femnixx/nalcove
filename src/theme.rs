@@ -1122,20 +1122,38 @@ impl Theme {
 
     /// Translucent outer-notch fill at the configured background opacity.
     pub fn notch_fill(&self) -> Color {
-        let a = (self.notch_opacity * 255.0).round().clamp(0.0, 255.0) as u8;
+        let a = (self.shell_opacity(self.notch_opacity) * 255.0)
+            .round()
+            .clamp(0.0, 255.0) as u8;
         with_alpha(self.surface_container(), a)
+    }
+
+    /// "Blurry background" scales a surface's requested opacity down. There is
+    /// no compositor blur pass behind these surfaces — Niri blurs only the
+    /// backdrop behind a layer surface, i.e. the wallpaper — so the frosted look
+    /// is expressed here, as native per-pixel alpha that the compositor blends
+    /// over the real desktop, windows included. Leaving the fill fully opaque
+    /// would hide the desktop entirely, so `theme.blur > 0` makes room for it.
+    fn shell_opacity(&self, opacity: f32) -> f32 {
+        if self.blur > 0.0 {
+            (opacity * 0.62).clamp(0.0, 1.0)
+        } else {
+            opacity
+        }
     }
 
     /// Translucent raised-card fill, slightly more opaque than the base so
     /// nested controls stand out.
     pub fn card_fill(&self) -> Color {
         let base = (self.effective_background_opacity() + 0.05).min(1.0);
+        let base = self.shell_opacity(base);
         with_alpha(self.surface_container_high(), (base * 255.0).round() as u8)
     }
 
     /// Translucent recessed control fill, slightly more opaque than the base.
     pub fn control_fill(&self) -> Color {
         let base = (self.effective_background_opacity() + 0.05).min(1.0);
+        let base = self.shell_opacity(base);
         with_alpha(
             self.surface_container_highest(),
             (base * 255.0).round() as u8,
