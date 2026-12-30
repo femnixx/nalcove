@@ -10,6 +10,31 @@ use std::path::{Path, PathBuf};
 const FALLBACK_GLYPH: &str = "settings";
 const GENERIC_ICON: &str = "application-x-executable";
 
+fn recent_apps_path() -> PathBuf {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join("nalcove/recent-apps.json")
+}
+
+fn load_recent_apps() -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(recent_apps_path()) else {
+        return Vec::new();
+    };
+    serde_json::from_str::<Vec<String>>(&text).unwrap_or_default()
+}
+
+fn save_recent_apps(list: &[String]) {
+    let path = recent_apps_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string(list) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
 fn icon_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = vec![
         "/usr/share/icons/hicolor/256x256/apps".into(),
@@ -303,7 +328,9 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Button {
     crate::notch::track_text(cx, query.clone());
     let mode = cx.signal("All".to_string());
     let category = cx.signal("All".to_string());
-    let recent = cx.signal(Vec::<String>::new());
+    // The recently launched app ids, newest first, persisted so the tab
+    // reliably shows and updates them across restarts.
+    let recent = cx.signal(load_recent_apps());
     let selected_index = cx.signal(0usize);
     let view = cx.signal("list".to_string());
     let refresh = cx.signal(0u32);
@@ -317,17 +344,23 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Button {
         let _ = refresh.get();
 
         let source: Vec<DesktopEntry> = if mode == "Recent" {
-            if recent.is_empty() {
+            // Resolve each recent id against the current entry list, so a
+            // launched app appears here even before its entry is watched,
+            // and in launch order. Ids no longer installed are skipped.
+            let mut out: Vec<DesktopEntry> = Vec::new();
+            for name in recent.iter() {
+                if let Some(app) = all
+                    .iter()
+                    .find(|a| a.id == *name || a.name == *name)
+                    .cloned()
+                {
+                    out.push(app);
+                }
+            }
+            if out.is_empty() {
                 all
             } else {
-                recent
-                    .iter()
-                    .filter_map(|name| {
-                        all.iter()
-                            .find(|a| a.id == *name || a.name == *name)
-                            .cloned()
-                    })
-                    .collect()
+                out
             }
         } else if mode == "Providers" {
             all.into_iter()
@@ -372,11 +405,14 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Button {
             if crate::tabs::load_config().general.close_on_app_launch {
                 crate::notch::collapse_on_launch();
             }
+            // Track the launch before collapsing, so the Recent list is
+            // updated even when the tab closes with the launch.
             recent.update(|list| {
                 list.retain(|n| n != &app.id);
                 list.insert(0, app.id.clone());
                 list.truncate(20);
             });
+            save_recent_apps(&recent.get_untracked());
         }
     };
 
@@ -911,13 +947,12 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Button {
                         .radius(RADIUS_SM)
                         .padding(0, 8),
                 )
-                .child(
-                    Text::new("search").style(
-                        Style::new()
-                            .font(icon(12.0))
-                            .color(theme.get().palette.text_muted),
-                    ),
-                )
+                .child(crate::ui::icon_text_fn(
+                    move || crate::icons::Icon::Search,
+                    move || false,
+                    move || theme.get().palette.text_muted,
+                    12.0,
+                ))
                 .child(
                     TextInput::new(query.clone())
                         .placeholder("Search applications...")
