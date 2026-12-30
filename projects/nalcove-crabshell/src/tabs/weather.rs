@@ -1,6 +1,6 @@
 //! Tab 17 — Weather. Open-Meteo current/hourly/daily forecast with
 //! geocoding and IP auto-locate. Persists the saved city/coordinates to
-//! `~/.config/notch-niri/weather.json`, matching the Quickshell WeatherTab.
+//! `~/.config/notch-niri/weather.json`, matching the legacy WeatherTab.
 //! All network calls run on background threads and are polled by the UI
 //! timer. No session-lock or screen-lock APIs.
 
