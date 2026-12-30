@@ -615,7 +615,8 @@ fn hourly_row(hour: Memo<Hour>, theme: Memo<Theme>) -> Row {
 }
 
 pub fn fetch_current_now() -> (String, String) {
-    let Some((_, lat, lon)) = load_location() else {
+    let loc = load_location().or_else(|| parse_auto(&fetch_auto()));
+    let Some((_, lat, lon)) = loc else {
         return ("--°".to_string(), "Weather unavailable".to_string());
     };
     let text = fetch_weather(lat, lon);

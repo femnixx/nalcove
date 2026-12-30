@@ -116,6 +116,28 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
     let clock_time = move || clock.with(|c| c.strftime("%H:%M").to_string());
     let clock_date = move || clock.with(|c| c.strftime("%a %-d").to_string());
 
+    let prev_mode = cx.signal(mode.get());
+    let cx_anim = cx.clone();
+    let anim_offset = cx.signal(0.0f32);
+    let anim_opacity = cx.signal(1.0f32);
+    cx.effect(move || {
+        let m = mode.get();
+        let prev = prev_mode.get();
+        if m != prev {
+            let forward = matches!((prev, m), (PillMode::Media, PillMode::Weather) | (PillMode::Weather, PillMode::ClockDate) | (PillMode::ClockDate, PillMode::Media));
+            let off = if forward { 12.0 } else { -12.0 };
+            anim_offset.set(off);
+            anim_opacity.set(0.0);
+            prev_mode.set(m);
+            let ao = anim_offset;
+            let ap = anim_opacity;
+            cx_anim.after(std::time::Duration::from_millis(16), move || {
+                ao.set(0.0);
+                ap.set(1.0);
+            });
+        }
+    });
+
     let weather_temp = cx.signal(WEATHER_CACHE.lock().map(|g| g.0.clone()).unwrap_or_else(|_| "--°".to_string()));
     let weather_cond = cx.signal(WEATHER_CACHE.lock().map(|g| g.1.clone()).unwrap_or_else(|_| "Weather unavailable".to_string()));
     std::thread::spawn(|| {
@@ -258,7 +280,17 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
 
     Stack::new()
         .style(Style::new().width(PILL_W).height(PILL_H))
-        .child(media)
-        .child(weather_view)
-        .child(clock_view)
+        .child(
+            Stack::new()
+                .style(move || {
+                    Style::new()
+                        .width(PILL_W)
+                        .height(PILL_H)
+                        .top(anim_offset.get())
+                        .opacity(anim_opacity.get())
+                })
+                .child(media)
+                .child(weather_view)
+                .child(clock_view),
+        )
 }
