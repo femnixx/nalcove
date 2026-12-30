@@ -118,22 +118,24 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
 
     let prev_mode = cx.signal(mode.get());
     let cx_anim = cx.clone();
-    let anim_offset = cx.signal(0.0f32);
-    let anim_opacity = cx.signal(1.0f32);
+    let target_offset = cx.signal(0.0f32);
+    let target_opacity = cx.signal(1.0f32);
+    let anim_offset = cx.animation(move || target_offset.get(), move || Transition::new(160).easing(Easing::OutCubic)).value();
+    let anim_opacity = cx.animation(move || target_opacity.get(), move || Transition::new(160).easing(Easing::OutCubic)).value();
     cx.effect(move || {
         let m = mode.get();
         let prev = prev_mode.get();
         if m != prev {
             let forward = matches!((prev, m), (PillMode::Media, PillMode::Weather) | (PillMode::Weather, PillMode::ClockDate) | (PillMode::ClockDate, PillMode::Media));
             let off = if forward { 12.0 } else { -12.0 };
-            anim_offset.set(off);
-            anim_opacity.set(0.0);
+            target_offset.set(off);
+            target_opacity.set(0.0);
             prev_mode.set(m);
-            let ao = anim_offset;
-            let ap = anim_opacity;
+            let to = target_offset;
+            let tp = target_opacity;
             cx_anim.after(std::time::Duration::from_millis(16), move || {
-                ao.set(0.0);
-                ap.set(1.0);
+                to.set(0.0);
+                tp.set(1.0);
             });
         }
     });
@@ -146,15 +148,15 @@ pub fn pill(cx: &Cx, theme: Memo<Theme>, mode: Signal<PillMode>) -> Stack {
             *g = (t, c);
         }
     });
+    let frame = cx.frames(move || true);
     let wt = weather_temp;
     let wc = weather_cond;
-    let cx_after = cx.clone();
-    cx.after(std::time::Duration::from_secs(3), move || {
+    cx.effect(move || {
+        let _ = frame.get();
         if let Ok(g) = WEATHER_CACHE.lock() {
             wt.set(g.0.clone());
             wc.set(g.1.clone());
         }
-        let _ = cx_after;
     });
 
     let media = Row::new()

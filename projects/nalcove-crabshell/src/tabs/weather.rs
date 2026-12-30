@@ -1241,3 +1241,13 @@ mod tests {
         assert_eq!(format_utc_offset(-14400), "GMT-4");
     }
 }
+
+#[cfg(test)]
+mod pill_weather_test {
+    #[test]
+    fn fetch_now() {
+        let (t, c) = super::fetch_current_now();
+        println!("WEATHER={} {}", t, c);
+        assert!(!t.is_empty());
+    }
+}
