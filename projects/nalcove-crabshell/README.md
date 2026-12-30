@@ -109,3 +109,15 @@ nalcove-crabshell uses Crabshell's native services instead of shell-scraping:
 
 
 Design inspiration: **Crabshell**, **Alcove** (macOS), **NotchX** (Windows), **Noctalia** / **end-4**.
+
+## IPC Commands
+
+```sh
+crabshell ipc notch toggle
+crabshell ipc notch peek
+crabshell ipc notch expand
+crabshell ipc notch collapse
+crabshell ipc notch tab <TabName>
+crabshell ipc notch pin
+crabshell ipc lock on|off|toggle
+```
