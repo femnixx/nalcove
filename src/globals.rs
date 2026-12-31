@@ -226,7 +226,7 @@ pub struct AppearanceSignals {
     pub blur: Signal<f32>,
     /// Notch/window opacity (0.0 = fully transparent, 1.0 = opaque).
     pub opacity: Signal<f32>,
-    /// Native background opacity for notch/bar/taskbar/flyout fills (0.55-1.00).
+    /// Native background opacity for notch/flyout fills (0.55-1.00).
     pub background_opacity: Signal<f32>,
     pub high_contrast: Signal<bool>,
     pub reduce_motion: Signal<bool>,
@@ -239,8 +239,7 @@ pub struct AppearanceSignals {
     /// colors, so only the display output shifts.
     pub blue_light: Signal<bool>,
     pub blue_light_temp: Signal<f32>,
-    /// Live clock text (`%H:%M`) shared by the notch header and floating bars.
-    /// Live clock/date text (`08:57 AM · Mon, 28 Dec`) for the Bar.
+    /// Live clock/date text (`08:57 AM · Mon, 28 Dec`) shared by the notch header.
     pub clock_date: Memo<String>,
     /// Battery percentage and charging state.
     pub battery: Memo<(u32, bool)>,

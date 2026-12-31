@@ -33,7 +33,7 @@ Verified in `btop`: **~68 MiB RAM**, **<1% idle CPU**, zero Electron/web bloat.
 | State | What it does |
 |---|---|
 | **Pill** (collapsed) | Interactive scroll-wheel / two-finger right-click carousel cycling through **Media** (with `"Nothing playing"` fallback), **Live Weather**, and **Time & Date** — with directional slide transitions. Shows album-art thumbnail, track title, and a live audio visualizer while playing. |
-| **Peek** (hover) | Hover preview bar: header row + 2-column body (media left, calendar right). Includes a **Pin-Lock toggle** that keeps Peek anchored without collapsing back to Pill. |
+| **Peek** (hover) | Hover preview: header row + 2-column body (media left, calendar right). Includes a **Pin-Lock toggle** that keeps Peek anchored without collapsing back to Pill. |
 | **Expanded hub** | The full 18-tab productivity hub (below). |
 
 ### Gestures & interactions

@@ -2,7 +2,7 @@
 //!
 //! Crabshell runs Notch only, so this module owns `TabLayout` (the exact
 //! width/height budget every tab consumes) and `WindowPlacement` (per-output
-//! placement data). There is no Bar/Taskbar mode to dispatch here.
+//! placement data).
 
 use crabshell::prelude::*;
 
@@ -53,8 +53,4 @@ pub struct WindowPlacement {
     pub exclusive_zone: Signal<bool>,
     pub top_margin_px: Signal<i32>,
     pub fullscreen: Signal<bool>,
-    /// Whether the concave top bar owns the top strip: when on, the notch
-    /// hides its collapsed pill (the bar's center island anchors instead) but
-    /// still opens its peek/hub surfaces on demand.
-    pub bar_on: Signal<bool>,
 }

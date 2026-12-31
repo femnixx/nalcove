@@ -129,21 +129,7 @@ fn default_default_peek_tab() -> String {
 }
 
 fn default_visible_hub_tabs() -> Vec<String> {
-    vec![
-        "Home".to_owned(),
-        "Shelf".to_owned(),
-        "Timer".to_owned(),
-        "Apps".to_owned(),
-        "System".to_owned(),
-        "Monitor".to_owned(),
-        "Network".to_owned(),
-        "Bluetooth".to_owned(),
-        "Power".to_owned(),
-        "Weather".to_owned(),
-        "Wallpaper".to_owned(),
-        "Notifs".to_owned(),
-        "Settings".to_owned(),
-    ]
+    HUB_TABS.iter().map(|t| (*t).to_owned()).collect()
 }
 
 const HUB_TABS: &[&str] = &[
@@ -213,16 +199,6 @@ pub enum WindowLayer {
     Bottom,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum ShellStyle {
-    #[default]
-    Notch,
-    Bar,
-    Compact,
-    Minimal,
-    Edge,
-}
 impl Default for WindowLayer {
     fn default() -> Self {
         WindowLayer::Overlay
@@ -267,8 +243,6 @@ pub struct GeneralSettings {
     pub exclusive_zone: bool,
     #[serde(default)]
     pub top_margin_px: i32,
-    #[serde(default)]
-    pub shell_style: ShellStyle,
     // Optional satellite surfaces (NoctShell-style). Defaults keep pure Notch mode.
     #[serde(default = "default_true_bool")]
     pub osd_enabled: bool,
@@ -278,43 +252,8 @@ pub struct GeneralSettings {
     pub launcher_enabled: bool,
     #[serde(default)]
     pub wallpaper_strip_enabled: bool,
-    /// Full-width concave top bar (end-4 style): media info, workspace pills,
-    /// clock and system tray. Opt-in so notch-only configs stay intact.
-    #[serde(default)]
-    pub bar_enabled: bool,
-    /// Opt-in taskbar switcher pill inside the bar (open windows, click to focus).
-    #[serde(default)]
-    pub bar_taskbar_switcher: bool,
-    /// Compact bar labels: tighter truncation so noisy badges/emojis never
-    /// overflow the islands.
-    #[serde(default)]
-    pub bar_compact_labels: bool,
-    /// Concave corner scoop radius (logical px) for the edge-anchored bar's
-    /// "vampire ear" fillets. Clamped to 0..=24 at use time.
-    #[serde(default = "default_concave_radius")]
-    pub concave_radius: f32,
-    /// How island cards attach to the bar backing: `float` (detached M3
-    /// islands), `attached` (fused to the concave strip) or `none`.
-    #[serde(default = "default_card_attach_mode")]
-    pub card_attach_mode: String,
-    /// Clicking the centre clock/date anchor expands the notch hub alongside
-    /// the bar overview panel.
-    #[serde(default = "default_true_bool")]
-    pub expand_notch_on_click: bool,
-    /// Optional widget satellites around the bar. Off keeps the bar focused
-    /// on its three clusters.
-    #[serde(default)]
-    pub bar_widgets_enabled: bool,
     #[serde(default)]
     pub notch_outputs: HashMap<String, bool>,
-}
-
-fn default_concave_radius() -> f32 {
-    14.0
-}
-
-fn default_card_attach_mode() -> String {
-    "float".to_owned()
 }
 
 impl Default for GeneralSettings {
@@ -338,18 +277,10 @@ impl Default for GeneralSettings {
             hide_on_fullscreen: false,
             exclusive_zone: false,
             top_margin_px: 0,
-            shell_style: ShellStyle::Notch,
             osd_enabled: true,
             control_center_enabled: false,
             launcher_enabled: false,
             wallpaper_strip_enabled: false,
-            bar_enabled: false,
-            bar_taskbar_switcher: false,
-            bar_compact_labels: false,
-            concave_radius: default_concave_radius(),
-            card_attach_mode: default_card_attach_mode(),
-            expand_notch_on_click: true,
-            bar_widgets_enabled: false,
             notch_outputs: HashMap::new(),
         }
     }
@@ -655,6 +586,7 @@ pub fn save_config(config: &Config) -> Result<(), String> {
     save_config_at(config, &config_path())
 }
 
+#[allow(dead_code)]
 pub fn visible_hub_tabs() -> Vec<String> {
     load_config().modules.visible_hub_tabs
 }
@@ -664,22 +596,7 @@ pub fn default_hub_tab() -> String {
     match configured.as_str() {
         "Nook" | "" => "Home".to_owned(),
         label
-            if matches!(
-                label,
-                "Home"
-                    | "Shelf"
-                    | "Timer"
-                    | "Apps"
-                    | "System"
-                    | "Monitor"
-                    | "Network"
-                    | "Bluetooth"
-                    | "Power"
-                    | "Weather"
-                    | "Wallpaper"
-                    | "Notifs"
-                    | "Settings"
-            ) =>
+            if HUB_TABS.contains(&label) =>
         {
             label.to_owned()
         }
@@ -771,38 +688,8 @@ const GENERAL_SETTINGS: &[Setting] = &[
     Setting {
         key: "blurry_bg",
         label: "Blurry background",
-        desc: "Make the notch and bar translucent so the real desktop shows through.",
+        desc: "Make the notch translucent so the real desktop shows through.",
         keywords: "blur blurriness background backdrop transparency glass opaque",
-    },
-    Setting {
-        key: "bar_enabled",
-        label: "Concave bar",
-        desc: "Opt-in floating-island top bar: media, workspaces, clock and tray. Hides the notch pill.",
-        keywords: "bar topbar end4 concave vampire ears tray clock media island",
-    },
-    Setting {
-        key: "bar_taskbar_switcher",
-        label: "Bar taskbar switcher",
-        desc: "Adds an open-windows pill to the bar; click a window to focus it.",
-        keywords: "bar taskbar switcher windows focus pill",
-    },
-    Setting {
-        key: "bar_compact_labels",
-        label: "Compact bar labels",
-        desc: "Tighter truncation for bar labels so noisy badges never overflow the islands.",
-        keywords: "bar compact labels truncate emoji badge",
-    },
-    Setting {
-        key: "expand_notch_on_click",
-        label: "Expand notch on bar click",
-        desc: "Clicking the centre clock anchor opens the notch hub alongside the overview.",
-        keywords: "bar notch expand click hub clock",
-    },
-    Setting {
-        key: "bar_widgets_enabled",
-        label: "Bar widget satellites",
-        desc: "Optional widget cards around the bar; off keeps the bar focused on its clusters.",
-        keywords: "bar widgets satellites optional cards telemetry",
     },
     Setting {
         key: "compact_chips",
@@ -1103,11 +990,6 @@ fn apply_toggle(cfg: &mut Config, key: &str, value: bool) -> bool {
         "modules_peek" => cfg.modules.peek = value,
         "modules_notifications" => cfg.modules.notifications = value,
         "modules_shelf" => cfg.modules.shelf = value,
-        "bar_enabled" => cfg.general.bar_enabled = value,
-        "bar_taskbar_switcher" => cfg.general.bar_taskbar_switcher = value,
-        "bar_compact_labels" => cfg.general.bar_compact_labels = value,
-        "expand_notch_on_click" => cfg.general.expand_notch_on_click = value,
-        "bar_widgets_enabled" => cfg.general.bar_widgets_enabled = value,
         "lock_show_media" => cfg.modules.lock.show_media = value,
         "lock_show_power_actions" => cfg.modules.lock.show_power_actions = value,
         "lock_show_clock" => cfg.modules.lock.show_clock = value,
@@ -1158,18 +1040,10 @@ struct GeneralSignals {
     hide_on_fullscreen: Signal<bool>,
     exclusive_zone: Signal<bool>,
     top_margin_px: Signal<i32>,
-    shell_style: Signal<ShellStyle>,
     osd_enabled: Signal<bool>,
     control_center_enabled: Signal<bool>,
     launcher_enabled: Signal<bool>,
     wallpaper_strip_enabled: Signal<bool>,
-    bar_enabled: Signal<bool>,
-    bar_taskbar_switcher: Signal<bool>,
-    bar_compact_labels: Signal<bool>,
-    concave_radius: Signal<f32>,
-    card_attach_mode: Signal<String>,
-    expand_notch_on_click: Signal<bool>,
-    bar_widgets_enabled: Signal<bool>,
     notch_outputs: Signal<HashMap<String, bool>>,
 }
 
@@ -1194,18 +1068,10 @@ impl GeneralSignals {
             hide_on_fullscreen: self.hide_on_fullscreen.get(),
             exclusive_zone: self.exclusive_zone.get(),
             top_margin_px: self.top_margin_px.get(),
-            shell_style: self.shell_style.get(),
             osd_enabled: self.osd_enabled.get(),
             control_center_enabled: self.control_center_enabled.get(),
             launcher_enabled: self.launcher_enabled.get(),
             wallpaper_strip_enabled: self.wallpaper_strip_enabled.get(),
-            bar_enabled: self.bar_enabled.get(),
-            bar_taskbar_switcher: self.bar_taskbar_switcher.get(),
-            bar_compact_labels: self.bar_compact_labels.get(),
-            concave_radius: self.concave_radius.get(),
-            card_attach_mode: self.card_attach_mode.get(),
-            expand_notch_on_click: self.expand_notch_on_click.get(),
-            bar_widgets_enabled: self.bar_widgets_enabled.get(),
             notch_outputs: self.notch_outputs.get(),
         }
     }
@@ -1322,18 +1188,10 @@ impl Draft {
             hide_on_fullscreen: cx.signal(config.general.hide_on_fullscreen),
             exclusive_zone: cx.signal(config.general.exclusive_zone),
             top_margin_px: cx.signal(config.general.top_margin_px),
-            shell_style: cx.signal(config.general.shell_style),
             osd_enabled: cx.signal(config.general.osd_enabled),
             control_center_enabled: cx.signal(config.general.control_center_enabled),
             launcher_enabled: cx.signal(config.general.launcher_enabled),
             wallpaper_strip_enabled: cx.signal(config.general.wallpaper_strip_enabled),
-            bar_enabled: cx.signal(config.general.bar_enabled),
-            bar_taskbar_switcher: cx.signal(config.general.bar_taskbar_switcher),
-            bar_compact_labels: cx.signal(config.general.bar_compact_labels),
-            concave_radius: cx.signal(config.general.concave_radius),
-            card_attach_mode: cx.signal(config.general.card_attach_mode),
-            expand_notch_on_click: cx.signal(config.general.expand_notch_on_click),
-            bar_widgets_enabled: cx.signal(config.general.bar_widgets_enabled),
             notch_outputs: cx.signal(config.general.notch_outputs.clone()),
         };
         let modules = ModuleSignals {
@@ -1436,11 +1294,6 @@ impl Draft {
             "modules_peek" => self.modules.peek,
             "modules_notifications" => self.modules.notifications,
             "modules_shelf" => self.modules.shelf,
-            "bar_enabled" => self.general.bar_enabled,
-            "bar_taskbar_switcher" => self.general.bar_taskbar_switcher,
-            "bar_compact_labels" => self.general.bar_compact_labels,
-            "expand_notch_on_click" => self.general.expand_notch_on_click,
-            "bar_widgets_enabled" => self.general.bar_widgets_enabled,
             "lock_show_media" => self.lock_show_media,
             "lock_show_power_actions" => self.lock_show_power_actions,
             "lock_show_clock" => self.lock_show_clock,
@@ -1504,23 +1357,6 @@ impl Draft {
         self.general
             .notch_outputs
             .set(cfg.general.notch_outputs.clone());
-        self.general.bar_enabled.set(cfg.general.bar_enabled);
-        self.general
-            .bar_taskbar_switcher
-            .set(cfg.general.bar_taskbar_switcher);
-        self.general
-            .bar_compact_labels
-            .set(cfg.general.bar_compact_labels);
-        self.general.concave_radius.set(cfg.general.concave_radius);
-        self.general
-            .card_attach_mode
-            .set(cfg.general.card_attach_mode.clone());
-        self.general
-            .expand_notch_on_click
-            .set(cfg.general.expand_notch_on_click);
-        self.general
-            .bar_widgets_enabled
-            .set(cfg.general.bar_widgets_enabled);
         self.appearance
             .high_contrast
             .set(cfg.appearance.high_contrast);
@@ -1733,18 +1569,6 @@ impl Draft {
         self.persist(&cfg, &format!("window layer = {layer:?}"));
     }
 
-    /// Persist a new shell layout and restart the shell so the selected mode
-    /// is spawned fresh: the layout dispatch in `main.rs` reads
-    /// `shell_style` at startup, so a restart is what actually swaps the
-    /// running shell surface (bar vs notch pill).
-    fn set_shell_style(&self, style: ShellStyle) {
-        let mut cfg = self.snapshot();
-        cfg.general.shell_style = style;
-        self.sync_from_config(&cfg);
-        self.persist(&cfg, &format!("shell style = {style:?}"));
-        restart_shell();
-    }
-
     fn set_top_margin_px(&self, margin: i32) {
         let mut cfg = self.snapshot();
         cfg.general.top_margin_px = margin;
@@ -1904,27 +1728,6 @@ fn toggle_button(draft: &Draft, theme_signal: Memo<Theme>, cx: &Cx, key: &'stati
     let signal = draft.signal(key);
     let draft = draft.clone();
     m3_switch(cx, theme_signal, signal, move |on| draft.set(key, on))
-}
-
-const SHELL_OPTIONS: &[(&str, &str)] = &[
-    ("Notch", "notch"),
-    ("Bar", "bar"),
-    ("Compact", "compact"),
-    ("Minimal", "minimal"),
-    ("Edge", "edge"),
-];
-
-/// Relaunch this binary as a fresh shell instance and exit the current one.
-/// Used after a shell-layout change so the selected mode is spawned from a
-/// clean startup (the layout dispatch only runs at process start).
-fn restart_shell() {
-    eprintln!("[settings] restarting shell to apply the new layout");
-    if let Ok(exe) = std::env::current_exe() {
-        let _ = Command::new(exe)
-            .args(std::env::args().skip(1))
-            .spawn();
-    }
-    std::process::exit(0);
 }
 
 const TONE_OPTIONS: &[(&str, &str)] = &[("Auto", "auto"), ("Dark", "dark"), ("Light", "light")];
@@ -3097,7 +2900,6 @@ fn category_rows(cat: &'static Category) -> Vec<RowItem> {
             rows.push(RowItem::Custom("general.keep_open_during_drag"));
             rows.push(RowItem::Custom("general.close_on_app_launch"));
             rows.push(RowItem::Custom("general.window_layer"));
-            rows.push(RowItem::Custom("general.shell_style"));
             rows.push(RowItem::Custom("general.hide_on_fullscreen"));
             rows.push(RowItem::Custom("general.exclusive_zone"));
             rows.push(RowItem::Custom("general.top_margin_px"));
@@ -3641,43 +3443,6 @@ fn custom_row(
             48.0,
             theme_signal,
         ),
-        "general.shell_style" => row_shell(
-            "Shell layout",
-            "Notch popup or a full-width top bar.",
-            Box::new({
-                let current_draft = draft.clone();
-                let open = draft.open_signal(cx, "general.shell_style");
-                select_button(
-                    cx,
-                    move || {
-                        match current_draft.general.shell_style.get() {
-                            ShellStyle::Bar => "bar",
-                            ShellStyle::Compact => "compact",
-                            ShellStyle::Minimal => "minimal",
-                            ShellStyle::Edge => "edge",
-                            ShellStyle::Notch => "notch",
-                        }
-                        .to_owned()
-                    },
-                    SHELL_OPTIONS,
-                    move |value| {
-                        let style = match value {
-                            "bar" => ShellStyle::Bar,
-                            "compact" => ShellStyle::Compact,
-                            "minimal" => ShellStyle::Minimal,
-                            "edge" => ShellStyle::Edge,
-                            _ => ShellStyle::Notch,
-                        };
-                        current_draft.set_shell_style(style);
-                    },
-                    theme_signal,
-                    open,
-                )
-            }),
-            row_w,
-            48.0,
-            theme_signal,
-        ),
         "general.hide_on_fullscreen" => row_shell(
             "Yield to fullscreen apps",
             "Automatically hide behind fullscreen games and videos.",
@@ -3692,7 +3457,7 @@ fn custom_row(
             theme_signal,
         ),
         "general.exclusive_zone" => row_shell(
-            "Reserve top bar space",
+            "Reserve notch space",
             "Push tiled windows below the collapsed notch pill.",
             Box::new(toggle_button(&draft, theme_signal, cx, "exclusive_zone")),
             row_w,
@@ -4157,7 +3922,7 @@ mod tests {
         assert_eq!(defaults.general.auto_collapse_delay_ms, 500);
         assert!(!defaults.general.clock_24h);
         assert_eq!(defaults.general.default_peek_tab, "Nook");
-        assert_eq!(defaults.modules.visible_hub_tabs.len(), 13);
+        assert_eq!(defaults.modules.visible_hub_tabs.len(), 18);
         assert_eq!(defaults.keybinds.hover_trigger, "hover");
         assert_eq!(defaults.keybinds.hover_delay_ms, 300);
         assert_eq!(defaults.keybinds.click_outside, "collapse_to_peek");

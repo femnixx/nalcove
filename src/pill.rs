@@ -50,7 +50,7 @@ mod tests {
     }
 }
 
-static WEATHER_CACHE: std::sync::LazyLock<std::sync::Mutex<(String, String, String)>> =
+pub static WEATHER_CACHE: std::sync::LazyLock<std::sync::Mutex<(String, String, String)>> =
     std::sync::LazyLock::new(|| {
         std::sync::Mutex::new((
             "...".to_string(),

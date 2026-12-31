@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! The expanded hub (state 2) navigation header, ported from `NotchXHeader.qml`.
 //!
 //! Two rows: the primary tabs (Home … Monitor) plus a More toggle that shows

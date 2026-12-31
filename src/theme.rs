@@ -7,12 +7,12 @@
 use crabshell::prelude::*;
 
 // ---- Core palette (glossy macOS dark) ----
-pub const OBSIDIAN: Color = Color::hex("#0C0C0F");
-pub const SURFACE: Color = Color::hex("#141418");
-pub const SURFACE_LITE: Color = Color::hex("#1B1B20");
-pub const CARD_LIFT: Color = Color::hex("#141419");
-pub const TRACK: Color = Color::hex("#242429");
-pub const RIM_LIGHT: Color = Color::hex("#3A3A42");
+pub const OBSIDIAN: Color = Color::hex("#0D0E11");
+pub const SURFACE: Color = Color::hex("#141519");
+pub const SURFACE_LITE: Color = Color::hex("#1C1D22");
+pub const CARD_LIFT: Color = Color::hex("#1C1D22");
+pub const TRACK: Color = Color::hex("#25272E");
+pub const RIM_LIGHT: Color = Color::hex("#30323B");
 pub const TEXT: Color = Color::hex("#F2F2F5");
 pub const ACCENT: Color = Color::hex("#A78BFA");
 // Font Awesome glyph names used by mute toggles.
@@ -41,7 +41,7 @@ pub const FLARE: f32 = 12.0;
 // State 2 (expanded hub) geometry. The hub is 1040 wide; the body is the
 // shared tab budget. The monitor inspector scrolls internally, so the body
 // stays compact instead of growing to fit its content.
-pub const HUB_W: f32 = 1040.0;
+pub const HUB_W: f32 = 620.0;
 pub const HUB_BODY_H: f32 = 304.0;
 pub const HUB_BODY_PAD_BOTTOM: f32 = 12.0;
 // Header spacing: asymmetric vertical padding, roomy chips and a clear gap
@@ -1394,7 +1394,10 @@ pub(crate) fn palette_from_rgba(rgba: &[u8], width: u32, height: u32) -> Option<
     // The most saturated representative pixel supplies the HCT hue/chroma
     // seed; the wallpaper's dominant lightness decides dark vs light polarity.
     // Both feed the exact same tonal generator as presets and custom accents.
-    let seed = accent.map(|(_, color)| color).unwrap_or(dominant);
+    // Background/surfaces take the wallpaper's dominant colour; the accent is
+    // derived from the same hue but kept expressive rather than dominant, so
+    // the two never fight for attention.
+    let seed = dominant;
     let dark = relative_luminance(dominant) <= 0.45;
     Some(Palette::from_seed("wallpaper", "Wallpaper", seed, dark))
 }
