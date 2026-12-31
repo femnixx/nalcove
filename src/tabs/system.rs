@@ -1058,6 +1058,10 @@ pub fn system_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
         .child(
             Column::new()
                 .gap(8)
+                // The rows are `content_width - 2 * OUTER_PAD_LR` wide; centre
+                // them so the tab keeps symmetric OUTER_PAD_LR margins instead
+                // of stacking every pixel of slack on the right edge.
+                .align(Align::Center)
                 .style(
                     Style::new()
                         .width(layout.content_width)

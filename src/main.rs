@@ -135,9 +135,30 @@ fn main() {
         // Concave top bar: config-backed visibility, the opt-in taskbar
         // switcher and compact-label modes, plus the shared clock-dropdown
         // state, exposed over IPC as `crabshell ipc bar ...`.
-        let bar_enabled = cx.signal(cfg0.general.bar_enabled);
+        // Shell layout dispatch: `shell_style` decides which shell surface is
+        // spawned. `Notch` keeps the pill-only behaviour (bar visible only when
+        // `bar_enabled` is set); every bar-style mode force-shows the concave
+        // bar so it is always reachable. Compact/Minimal additionally force
+        // their label/widget variants.
+        let shell_style = cfg0.general.shell_style;
+        eprintln!("[DEBUG] cfg shell_style={:?} bar_enabled={} concave_radius={}", cfg0.general.shell_style, cfg0.general.bar_enabled, cfg0.general.concave_radius);
+        let bar_mode = !matches!(shell_style, crate::tabs::settings::ShellStyle::Notch);
+        let bar_compact_forced = matches!(
+            shell_style,
+            crate::tabs::settings::ShellStyle::Compact
+                | crate::tabs::settings::ShellStyle::Minimal
+        );
+        let bar_widgets_hidden = matches!(shell_style, crate::tabs::settings::ShellStyle::Minimal);
+        let bar_enabled = cx.signal(cfg0.general.bar_enabled || bar_mode);
         let bar_taskbar = cx.signal(cfg0.general.bar_taskbar_switcher);
-        let bar_compact = cx.signal(cfg0.general.bar_compact_labels);
+        let bar_compact =
+            cx.signal(cfg0.general.bar_compact_labels || bar_compact_forced);
+        let concave_radius = cx.signal(cfg0.general.concave_radius);
+        let card_attach_mode = cx.signal(cfg0.general.card_attach_mode);
+        let expand_notch_on_click = cx.signal(cfg0.general.expand_notch_on_click);
+        let bar_widgets = cx.signal(
+            cfg0.general.bar_widgets_enabled && !bar_widgets_hidden,
+        );
         let clock_24h = cx.signal(cfg0.general.clock_24h);
         let bar_menu = cx.signal(false);
         // The bar's overview tiles open the notch hub; `expanded` itself is
@@ -179,9 +200,21 @@ fn main() {
             control_center_enabled.set(cfg.general.control_center_enabled);
             launcher_enabled.set(cfg.general.launcher_enabled);
             wallpaper_strip_enabled.set(cfg.general.wallpaper_strip_enabled);
-            bar_enabled.set(cfg.general.bar_enabled);
+            let style = cfg.general.shell_style;
+            let bar_mode = !matches!(style, crate::tabs::settings::ShellStyle::Notch);
+            let compact_forced = matches!(
+                style,
+                crate::tabs::settings::ShellStyle::Compact
+                    | crate::tabs::settings::ShellStyle::Minimal
+            );
+            let widgets_hidden = matches!(style, crate::tabs::settings::ShellStyle::Minimal);
+            bar_enabled.set(cfg.general.bar_enabled || bar_mode);
             bar_taskbar.set(cfg.general.bar_taskbar_switcher);
-            bar_compact.set(cfg.general.bar_compact_labels);
+            bar_compact.set(cfg.general.bar_compact_labels || compact_forced);
+            concave_radius.set(cfg.general.concave_radius);
+            card_attach_mode.set(cfg.general.card_attach_mode);
+            expand_notch_on_click.set(cfg.general.expand_notch_on_click);
+            bar_widgets.set(cfg.general.bar_widgets_enabled && !widgets_hidden);
             clock_24h.set(cfg.general.clock_24h);
         });
         cx.interval(Duration::from_millis(2000), move || {
@@ -234,6 +267,10 @@ fn main() {
                     clock_24h,
                     bar_compact,
                     bar_taskbar,
+                    concave_radius.clone(),
+                    card_attach_mode.clone(),
+                    expand_notch_on_click.clone(),
+                    bar_widgets.clone(),
                 ),
             ]
         });

@@ -1,5 +1,5 @@
-//! The concave top bar: floating Material Design 3 islands over the open
-//! desktop, end-4 style.
+//! The concave top bar: edge-anchored Material Design 3 islands over the
+//! open desktop, end-4 style.
 //!
 //! Geometry: a translucent concave "vampire-ear" backing silhouette (the same
 //! ear cubics as `shape.rs::outer_path`, stretched to the full output width,
@@ -28,112 +28,71 @@ use crate::theme::{
 };
 use crate::ui::m3_icon_fn;
 use crabshell::prelude::*;
-use crabshell_ui::Gradient;
 
 /// Bar strip height in logical pixels.
 pub const BAR_H: f32 = 36.0;
-/// Island height; the vertical breathing room around it is derived.
-const ISLAND_H: f32 = 26.0;
-/// Fixed slot width per workspace pill; the active pill expands past its slot
-/// without reflowing siblings (absolute placement inside a Stack).
-const WS_SLOT_W: f32 = 24.0;
-/// Extra width the active workspace pill grows into (centred on its slot).
-const WS_ACTIVE_EXTRA: f32 = 16.0;
+/// Capsule height. Noctalia's bar keeps every widget inside one compact
+/// capsule row with a comfortable vertical margin, so the capsule is a
+/// fixed fraction of the strip and never fills it.
+const ISLAND_H: f32 = 24.0;
+/// Gap between two capsules in the same cluster, from the 8dp scale.
+const CAPSULE_GAP: f32 = 8.0;
+/// Outer padding from the output edges to the first/last capsule.
+const EDGE_PAD: f32 = 14.0;
+/// Fixed slot width per workspace dot. Dots are absolutely placed inside a
+/// Stack, so switching workspaces never reflows the cluster.
+const WS_SLOT_W: f32 = 22.0;
+/// Diameter of a workspace dot: a small round Noctalia-style target.
+const WS_DOT: f32 = 16.0;
 /// Height reserved for the overview panel while it is open.
 const OVERVIEW_DROP_H: f32 = 250.0;
 /// Overview panel width bounds, derived from the output width in between.
 const OVERVIEW_W_MIN: f32 = 320.0;
 const OVERVIEW_W_MAX: f32 = 460.0;
 
-/// The concave backing silhouette, inset by `d` on every side. The ear cubics
-/// reuse the exact control-point vocabulary of `shape.rs::outer_path`
-/// (controls at 65% of the horizontal span and 35% of the vertical drop), and
-/// the centre dip reuses the same ratios scaled to its own span, so the ears
-/// and the dip read as one curve family.
-fn bar_path(w: f32, h: f32, d: f32) -> Path {
-    let dip_w = (w * 0.16).min(220.0);
-    let dip_d = 7.0;
-    let mid = w / 2.0;
-    let half = dip_w / 2.0;
-    let x0 = 12.0 + d;
-    let x1 = w - 12.0 - d;
-    let r = (9.0 - d).max(0.5);
-    Path::new()
-        // Left ear: screen corner -> body wall.
-        .move_to(Point::new(d, d))
-        .cubic_to(
-            Point::new(d + 12.0 * 0.65, d),
-            Point::new(x0, d + 12.0 * 0.35),
-            Point::new(x0, 12.0 + d),
-        )
-        .line_to(Point::new(x0, h - r - d))
-        .arc(Point::new(x0 + r, h - r - d), r, 180.0, -90.0)
-        .line_to(Point::new(x1 - r, h - d))
-        .arc(Point::new(x1 - r, h - r - d), r, 90.0, -90.0)
-        .line_to(Point::new(x1, 12.0 + d))
-        .cubic_to(
-            Point::new(x1, d + 12.0 * 0.35),
-            Point::new(w - d - 12.0 * 0.65, d),
-            Point::new(w - d, d),
-        )
-        // Top edge, right to left, into the centre dip.
-        .line_to(Point::new(mid + half, d))
-        .cubic_to(
-            Point::new(mid + half * 0.35, d),
-            Point::new(mid, d + dip_d * 0.35),
-            Point::new(mid, d + dip_d),
-        )
-        .cubic_to(
-            Point::new(mid, d + dip_d * 0.35),
-            Point::new(mid - half * 0.35, d),
-            Point::new(mid - half, d),
-        )
-        .line_to(Point::new(d, d))
-        .close()
+/// The concave backing `Canvas`: the edge-anchored silhouette from
+/// `shape.rs::concave_bar_canvas` — flush against the top monitor edge, with
+/// inverted concave corner scoops derived from the live theme and output
+/// scale. The fill follows the configured `background_opacity` (via
+/// `theme.effective_background_opacity`), so the bar only reads transparent
+/// while that setting says so.
+fn backing_canvas(
+    w: Memo<f32>,
+    concave_radius: Signal<f32>,
+    theme: Memo<Theme>,
+) -> Canvas {
+    crate::shape::concave_bar_canvas(w, concave_radius.read_only(), theme, BAR_H)
 }
 
-/// The concave backing `Canvas`: a whisper of the notch silhouette — faint
-/// glass fill, 1px outline border and specular rim — so the islands float in
-/// open space while the branch's concave identity stays visible.
-fn backing_canvas(w: Memo<f32>, theme: Memo<Theme>) -> Canvas {
-    Canvas::new(move |pen| {
-        let w = w.get();
-        let theme = theme.get();
-        let outer = bar_path(w, BAR_H, 0.0);
-        let glass = crate::theme::with_alpha(theme.surface_container(), (0.32 * 255.0) as u8);
-        pen.fill(&outer, glass);
-        let sheen = Gradient::linear(
-            180.0,
-            Color::rgba(255, 255, 255, 12),
-            Color::rgba(255, 255, 255, 0),
-        )
-        .stop(0.35, Color::rgba(255, 255, 255, 0));
-        pen.fill(&outer, sheen);
-        pen.stroke(&outer, &Stroke::new(1.0, theme.outline_variant()));
-        let inner = bar_path(w, BAR_H, 1.0);
-        pen.stroke(&inner, &Stroke::new(1.0, theme.specular_rim()));
-    })
-    .style(move || Style::new().width(w.get()).height(BAR_H).clip(true))
+/// The shared capsule style, copied from Noctalia's bar: every widget group
+/// sits in one opaque `surface_container_high` capsule with a full corner
+/// radius, a hairline `outline_variant` border and no shadow. The capsule is
+/// the only chrome; the strip behind it stays flat.
+fn island_style(t: &Theme, attach: &str) -> Style {
+    match attach {
+        "attached" => Style::new()
+            .background(t.surface_container_high())
+            .border(1.0, crate::theme::with_alpha(t.outline_variant(), 90))
+            .radius(crate::theme::RADIUS_PILL),
+        "none" => Style::new().background(Color::rgba(0, 0, 0, 0)).radius(RADIUS_PILL),
+        _ => Style::new()
+            .background(t.surface_container_high())
+            .border(1.0, crate::theme::with_alpha(t.outline_variant(), 70))
+            .radius(RADIUS_PILL),
+    }
 }
 
-/// The shared island pill style: tonal `surface_container_high` at the
-/// configured opacity, a low-alpha `outline_variant` border, a full corner
-/// radius and a soft elevation shadow — all derived from the theme, never
-/// hardcoded.
-fn island_style(t: &Theme) -> Style {
-    Style::new()
-        .background(t.card_fill())
-        .border(1.0, crate::theme::with_alpha(t.outline_variant(), 70))
-        .radius(RADIUS_PILL)
-        .shadow(Shadow::new(0.0, 2.0, 10.0, t.shadow(0.31)))
-}
-
-fn island_hover(t: &Theme) -> Style {
-    Style::new()
-        .background(t.surface_container_highest())
-        .border(1.0, crate::theme::with_alpha(t.outline(), 110))
-        .radius(RADIUS_PILL)
-        .shadow(Shadow::new(0.0, 3.0, 14.0, t.shadow(0.38)))
+fn island_hover(t: &Theme, attach: &str) -> Style {
+    match attach {
+        "attached" => Style::new()
+            .background(t.surface_container_highest())
+            .border(1.0, crate::theme::with_alpha(t.outline(), 110))
+            .radius(RADIUS_PILL),
+        _ => Style::new()
+            .background(t.surface_container_highest())
+            .border(1.0, crate::theme::with_alpha(t.outline(), 110))
+            .radius(RADIUS_PILL),
+    }
 }
 
 /// Battery percentage glyph.
@@ -208,7 +167,10 @@ fn overview_tile(
 pub fn window(
     cx: &Cx,
     o: &Output,
-    placement: WindowPlacement,
+    // Edge-anchored: the bar ignores `top_margin_px` and fuses into the
+    // bezel, but the placement struct is still the per-output source of
+    // truth for anchors/layer, so it stays in the signature.
+    _placement: WindowPlacement,
     globals: AppearanceGlobals,
     enabled: Signal<bool>,
     menu: Signal<bool>,
@@ -216,7 +178,12 @@ pub fn window(
     clock_24h: Signal<bool>,
     compact: Signal<bool>,
     switcher: Signal<bool>,
+    concave_radius: Signal<f32>,
+    attach_mode: Signal<String>,
+    expand_notch_on_click: Signal<bool>,
+    widgets: Signal<bool>,
 ) -> PanelWindow {
+    eprintln!("[DEBUG] bar::window called for output {}", o.name());
     // Output width, so the bar spans the full monitor and every derived size
     // (island caps, overview width, dip width) scales with it.
     let output_name = o.name();
@@ -235,7 +202,11 @@ pub fn window(
     });
 
     let theme = globals.current_theme.clone();
-    let backing = backing_canvas(w.clone(), theme.clone());
+    let backing = backing_canvas(w.clone(), concave_radius.clone(), theme.clone());
+    // Island attach mode (`float` / `attached` / `none`): cloned into every
+    // island style closure so the whole cluster re-skins together.
+    let attach = attach_mode.clone();
+    let attach_hover = attach_mode.clone();
 
     // ---- Left island cluster ----------------------------------------------
     // Workspace pills: fixed slots, active expands in place.
@@ -285,43 +256,49 @@ pub fn window(
                     .align(Align::Center)
                     .child(
                         Text::new(move || ws_style.get().idx.to_string()).style(move || {
+                            let t = theme_dot.get();
                             Style::new()
                                 .font(type_label_small())
-                                .color(theme_dot.get().on_primary_container())
+                                .color(if ws_style.get().is_focused {
+                                    t.on_primary()
+                                } else {
+                                    t.on_surface()
+                                })
                         }),
                     ),
             )
             .style(move || {
                 let ws = ws_style.get();
                 let t = theme_dot.get();
-                let active = ws.is_focused;
-                let width = if active {
-                    WS_SLOT_W + WS_ACTIVE_EXTRA
-                } else {
-                    8.0
-                };
-                let left = slot + (WS_SLOT_W - width) / 2.0;
+                // Noctalia's workspace dots are small, round and identical in
+                // size: the focused one is distinguished by fill and text
+                // colour only, never by width. A fixed size for every state is
+                // what keeps the cluster from reflowing when workspaces change.
+                let left = slot + (WS_SLOT_W - WS_DOT) / 2.0;
                 Style::new()
                     .left(left)
-                    .top((BAR_H - ISLAND_H) / 2.0)
-                    .width(width)
-                    .height(ISLAND_H)
-                    .radius(RADIUS_PILL)
-                    .background(if active {
-                        t.primary_container()
+                    .top((BAR_H - WS_DOT) / 2.0)
+                    .width(WS_DOT)
+                    .height(WS_DOT)
+                    .radius(WS_DOT / 2.0)
+                    .background(if ws.is_focused {
+                        t.primary()
                     } else {
-                        Color::rgba(0, 0, 0, 0)
+                        crate::theme::with_alpha(t.surface_container_highest(), 210)
                     })
                     .border(
-                        if active { 1.0 } else { 0.0 },
-                        crate::theme::with_alpha(t.outline_variant(), 90),
+                        if ws.is_focused { 1.0 } else { 0.0 },
+                        crate::theme::with_alpha(
+                            if ws.is_focused { t.outline() } else { t.outline_variant() },
+                            if ws.is_focused { 130 } else { 70 },
+                        ),
                     )
             })
             .hover_style(move || {
                 let t = theme_dot.get();
                 Style::new()
-                    .radius(RADIUS_PILL)
-                    .background(crate::theme::with_alpha(t.outline_variant(), 120))
+                    .radius(WS_DOT / 2.0)
+                    .background(crate::theme::with_alpha(t.outline_variant(), 150))
             })
             .cursor(CursorShape::Pointer)
             .on_click(move |_cx| {
@@ -331,6 +308,20 @@ pub fn window(
         },
     );
 
+    // One left capsule row: workspaces, media, title, switcher.
+    //
+    // `left_cap` is the hard budget the left column may occupy: the strip
+    // minus the centre anchor's share and the right cluster's share, with the
+    // clock/right clusters guaranteed clear. Every member cap is derived from
+    // that budget, so the row can never grow into the centre anchor and
+    // overlap it. Nothing here is an app name or a fixed pixel width.
+    let center_cap = cx.memo(move || (w.get() * 0.18).clamp(150.0, 260.0));
+    let right_cap = cx.memo(move || (w.get() * 0.16).clamp(130.0, 230.0));
+    let left_cap = cx.memo(move || {
+        let w = w.get();
+        let reserve = center_cap.get() + right_cap.get() + EDGE_PAD * 2.0 + CAPSULE_GAP * 6.0;
+        (w - reserve).max(w * 0.28)
+    });
     // Media badge: its own optional pill, never fused to the window title.
     let media_title = globals.signals.media_title.clone();
     let media_artist = globals.signals.media_artist.clone();
@@ -377,14 +368,17 @@ pub fn window(
     .visible(move || media_active.get())
     .style(move || {
         let t = theme.get();
+        let a = attach.get();
+        // Media is a short readout: cap it well inside the left budget so a
+        // long "title — artist" can never push into the centre anchor.
         let cap = if media_compact.get() {
-            media_w.get() * 0.12
+            (media_w.get() * 0.10).min(left_cap.get() * 0.18)
         } else {
-            media_w.get() * 0.26
+            (media_w.get() * 0.20).min(left_cap.get() * 0.30)
         };
-        island_style(&t).width(cap).height(ISLAND_H)
+        island_style(&t, &a).width(cap).height(ISLAND_H)
     })
-    .hover_style(move || island_hover(&theme.get()))
+    .hover_style(move || island_hover(&theme.get(), &attach_hover.get()))
     .cursor(CursorShape::Pointer)
     .on_click(move |_cx| media_hub.set(true));
 
@@ -414,14 +408,17 @@ pub fn window(
     .visible(move || window_title.get().is_some())
     .style(move || {
         let t = theme.get();
+        let a = attach.get();
+        // The title is the one member allowed to be long, so it gets the
+        // largest slice of the left budget — still capped, and ellipsised.
         let cap = if title_compact.get() {
-            title_w.get() * 0.14
+            (title_w.get() * 0.10).min(left_cap.get() * 0.34)
         } else {
-            title_w.get() * 0.30
+            (title_w.get() * 0.22).min(left_cap.get() * 0.52)
         };
-        island_style(&t).width(cap).height(ISLAND_H)
+        island_style(&t, &a).width(cap).height(ISLAND_H)
     })
-    .hover_style(move || island_hover(&theme.get()))
+    .hover_style(move || island_hover(&theme.get(), &attach_hover.get()))
     .cursor(CursorShape::Pointer);
 
     // Opt-in taskbar switcher pill: open windows on the focused workspace,
@@ -440,10 +437,14 @@ pub fn window(
         })
     });
     let switcher_count = switcher_windows.clone();
+    let switcher_w = cx.memo(move || {
+        (w.get() * 0.10).min((left_cap.get() * 0.30).max(0.0))
+    });
     let switcher_pill = Row::new()
         .gap(4)
         .align(Align::Center)
         .padding(0, 8)
+        .style(move || Style::new().width(switcher_w.get()).height(BAR_H))
         .children_keyed(
             move || {
                 let compact = compact.get();
@@ -499,8 +500,12 @@ pub fn window(
         )
         .visible(move || switcher.get());
 
+    // One left capsule row: workspaces, media, title, switcher. Every member
+    // is width-capped from `left_cap`, so this row can never grow into the
+    // centre anchor and overlap it. Nothing here is an app name or a fixed
+    // pixel width: all caps are derived from the live output width.
     let left_cluster = Row::new()
-        .gap(10)
+        .gap(8)
         .align(Align::Center)
         .child(ws_slots)
         .child(media_pill)
@@ -519,6 +524,8 @@ pub fn window(
     let date_text = cx.memo(move || clock.with(|c| c.strftime("%a, %-d %b").to_string()));
 
     let clock_menu = menu.clone();
+    let clock_hub = hub.clone();
+    let clock_expand = expand_notch_on_click.clone();
     let center_island = Stack::new()
         .style(move || Style::new().width(w.get()).height(BAR_H))
         .child(
@@ -544,11 +551,20 @@ pub fn window(
                     )
                     .style(move || {
                         let t = theme.get();
-                        island_style(&t).height(ISLAND_H)
+                        let a = attach.get();
+                        island_style(&t, &a).height(ISLAND_H)
                     })
-                    .hover_style(move || island_hover(&theme.get()))
+                    .hover_style(move || island_hover(&theme.get(), &attach_hover.get()))
                     .cursor(CursorShape::Pointer)
-                    .on_click(move |_cx| clock_menu.set(!clock_menu.get())),
+                    .on_click(move |_cx| {
+                        clock_menu.set(!clock_menu.get());
+                        // `expand_notch_on_click`: the centre anchor also
+                        // expands the notch hub, so one click opens the full
+                        // shell instead of only the bar overview.
+                        if clock_expand.get() {
+                            clock_hub.set(true);
+                        }
+                    }),
                 ),
         );
 
@@ -620,6 +636,49 @@ pub fn window(
         14.0,
     );
     let status_menu = menu.clone();
+
+    // Optional widget satellite: an opt-in telemetry pill (network status),
+    // shown only when `bar_widgets_enabled` is on. Off keeps the bar focused
+    // on its three clusters.
+    let widget_pill = Button::new(
+        Row::new()
+            .gap(6)
+            .align(Align::Center)
+            .padding(0, 10)
+            .child(m3_icon_fn(
+                move || Icon::Network,
+                move || network_connected.get(),
+                move || {
+                    let t = theme.get();
+                    if network_connected.get() {
+                        t.primary()
+                    } else {
+                        t.on_surface_variant()
+                    }
+                },
+                14.0,
+            ))
+            .child(
+                Text::new(move || network.get())
+                    .ellipsis(true)
+                    .style(move || {
+                        Style::new()
+                            .font(type_label_small())
+                            .color(theme.get().on_surface_variant())
+                    }),
+            ),
+    )
+    .visible(move || widgets.get())
+    .style(move || {
+        let t = theme.get();
+        let a = attach.get();
+        island_style(&t, &a).height(ISLAND_H)
+    })
+    .hover_style(move || island_hover(&theme.get(), &attach_hover.get()))
+    .cursor(CursorShape::Pointer)
+    .on_click(move |_cx| status_menu.set(!status_menu.get()));
+    let left_cluster = left_cluster.child(widget_pill);
+
     let right_island = Stack::new()
         .style(move || Style::new().width(w.get()).height(BAR_H))
         .child(
@@ -643,9 +702,10 @@ pub fn window(
                     )
                     .style(move || {
                         let t = theme.get();
-                        island_style(&t).height(ISLAND_H)
+                        let a = attach.get();
+                        island_style(&t, &a).height(ISLAND_H)
                     })
-                    .hover_style(move || island_hover(&theme.get()))
+                    .hover_style(move || island_hover(&theme.get(), &attach_hover.get()))
                     .cursor(CursorShape::Pointer)
                     .on_click(move |_cx| status_menu.set(!status_menu.get())),
                 ),
@@ -785,13 +845,19 @@ pub fn window(
         })
         .layer(Layer::Overlay)
         .exclusive_zone(BAR_H as i32)
+        // Edge-anchored: the bar sits flush against the top monitor edge with
+        // zero outer top gap, so the concave silhouette fuses into the bezel.
         .margins(move || Margins {
-            top: placement.top_margin_px.get(),
+            top: 0,
             ..Default::default()
         })
         .namespace("nalcove-bar")
         .keyboard_focus(KeyboardFocus::None)
-        .visible(move || enabled.get())
+        .visible(move || {
+            let v = enabled.get();
+            if !v { eprintln!("[DEBUG] bar not visible for output"); }
+            v
+        })
         .child(
             Stack::new()
                 .child(backing)

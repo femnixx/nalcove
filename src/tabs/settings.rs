@@ -289,8 +289,32 @@ pub struct GeneralSettings {
     /// overflow the islands.
     #[serde(default)]
     pub bar_compact_labels: bool,
+    /// Concave corner scoop radius (logical px) for the edge-anchored bar's
+    /// "vampire ear" fillets. Clamped to 0..=24 at use time.
+    #[serde(default = "default_concave_radius")]
+    pub concave_radius: f32,
+    /// How island cards attach to the bar backing: `float` (detached M3
+    /// islands), `attached` (fused to the concave strip) or `none`.
+    #[serde(default = "default_card_attach_mode")]
+    pub card_attach_mode: String,
+    /// Clicking the centre clock/date anchor expands the notch hub alongside
+    /// the bar overview panel.
+    #[serde(default = "default_true_bool")]
+    pub expand_notch_on_click: bool,
+    /// Optional widget satellites around the bar. Off keeps the bar focused
+    /// on its three clusters.
+    #[serde(default)]
+    pub bar_widgets_enabled: bool,
     #[serde(default)]
     pub notch_outputs: HashMap<String, bool>,
+}
+
+fn default_concave_radius() -> f32 {
+    14.0
+}
+
+fn default_card_attach_mode() -> String {
+    "float".to_owned()
 }
 
 impl Default for GeneralSettings {
@@ -322,6 +346,10 @@ impl Default for GeneralSettings {
             bar_enabled: false,
             bar_taskbar_switcher: false,
             bar_compact_labels: false,
+            concave_radius: default_concave_radius(),
+            card_attach_mode: default_card_attach_mode(),
+            expand_notch_on_click: true,
+            bar_widgets_enabled: false,
             notch_outputs: HashMap::new(),
         }
     }
@@ -582,22 +610,39 @@ pub fn config_path() -> PathBuf {
 /// JSON file falls back to the text migration and then defaults.
 pub fn load_config_at(path: &Path) -> Config {
     let Ok(text) = std::fs::read_to_string(path) else {
+        eprintln!("[DEBUG] config read FAILED at {:?}: {:?}", path, std::fs::metadata(path).map(|m| m.len()));
         return Config::default();
     };
     let trimmed = text.trim_start();
-    if trimmed.starts_with('{') {
+    let mut cfg = if trimmed.starts_with('{') {
         match serde_json::from_str::<Config>(text.as_str()) {
             Ok(mut cfg) => {
+                eprintln!("[DEBUG] config parsed OK: shell_style={:?} bar_enabled={} path={:?}", cfg.general.shell_style, cfg.general.bar_enabled, path);
                 if cfg.version < CONFIG_VERSION {
                     cfg.version = CONFIG_VERSION;
                 }
                 cfg
             }
-            Err(_) => migrate_old_text(&text).unwrap_or_default(),
+            Err(e) => {
+                eprintln!("[DEBUG] config JSON parse failed: {e}");
+                migrate_old_text(&text).unwrap_or_default()
+            }
         }
     } else {
         migrate_old_text(&text).unwrap_or_default()
-    }
+    };
+    // `appearance.blur` is derived from the "Blurry background" toggle and
+    // nothing else writes it, so re-derive it on every load. Stale configs
+    // (or hand-edited files) can carry a non-zero blur with the toggle off;
+    // `theme::shell_opacity` reads `blur > 0` as "frost enabled" and scales
+    // every shell fill down to 62%, which made the whole shell look
+    // transparent even at 100% background/notch opacity.
+    cfg.appearance.blur = if cfg.general.blurry_bg {
+        BLURRY_BG_RADIUS
+    } else {
+        0.0
+    };
+    cfg
 }
 
 pub fn load_config() -> Config {
@@ -751,6 +796,18 @@ const GENERAL_SETTINGS: &[Setting] = &[
         label: "Compact bar labels",
         desc: "Tighter truncation for bar labels so noisy badges never overflow the islands.",
         keywords: "bar compact labels truncate emoji badge",
+    },
+    Setting {
+        key: "expand_notch_on_click",
+        label: "Expand notch on bar click",
+        desc: "Clicking the centre clock anchor opens the notch hub alongside the overview.",
+        keywords: "bar notch expand click hub clock",
+    },
+    Setting {
+        key: "bar_widgets_enabled",
+        label: "Bar widget satellites",
+        desc: "Optional widget cards around the bar; off keeps the bar focused on its clusters.",
+        keywords: "bar widgets satellites optional cards telemetry",
     },
     Setting {
         key: "compact_chips",
@@ -1054,6 +1111,8 @@ fn apply_toggle(cfg: &mut Config, key: &str, value: bool) -> bool {
         "bar_enabled" => cfg.general.bar_enabled = value,
         "bar_taskbar_switcher" => cfg.general.bar_taskbar_switcher = value,
         "bar_compact_labels" => cfg.general.bar_compact_labels = value,
+        "expand_notch_on_click" => cfg.general.expand_notch_on_click = value,
+        "bar_widgets_enabled" => cfg.general.bar_widgets_enabled = value,
         "lock_show_media" => cfg.modules.lock.show_media = value,
         "lock_show_power_actions" => cfg.modules.lock.show_power_actions = value,
         "lock_show_clock" => cfg.modules.lock.show_clock = value,
@@ -1112,6 +1171,10 @@ struct GeneralSignals {
     bar_enabled: Signal<bool>,
     bar_taskbar_switcher: Signal<bool>,
     bar_compact_labels: Signal<bool>,
+    concave_radius: Signal<f32>,
+    card_attach_mode: Signal<String>,
+    expand_notch_on_click: Signal<bool>,
+    bar_widgets_enabled: Signal<bool>,
     notch_outputs: Signal<HashMap<String, bool>>,
 }
 
@@ -1144,6 +1207,10 @@ impl GeneralSignals {
             bar_enabled: self.bar_enabled.get(),
             bar_taskbar_switcher: self.bar_taskbar_switcher.get(),
             bar_compact_labels: self.bar_compact_labels.get(),
+            concave_radius: self.concave_radius.get(),
+            card_attach_mode: self.card_attach_mode.get(),
+            expand_notch_on_click: self.expand_notch_on_click.get(),
+            bar_widgets_enabled: self.bar_widgets_enabled.get(),
             notch_outputs: self.notch_outputs.get(),
         }
     }
@@ -1268,6 +1335,10 @@ impl Draft {
             bar_enabled: cx.signal(config.general.bar_enabled),
             bar_taskbar_switcher: cx.signal(config.general.bar_taskbar_switcher),
             bar_compact_labels: cx.signal(config.general.bar_compact_labels),
+            concave_radius: cx.signal(config.general.concave_radius),
+            card_attach_mode: cx.signal(config.general.card_attach_mode),
+            expand_notch_on_click: cx.signal(config.general.expand_notch_on_click),
+            bar_widgets_enabled: cx.signal(config.general.bar_widgets_enabled),
             notch_outputs: cx.signal(config.general.notch_outputs.clone()),
         };
         let modules = ModuleSignals {
@@ -1373,6 +1444,8 @@ impl Draft {
             "bar_enabled" => self.general.bar_enabled,
             "bar_taskbar_switcher" => self.general.bar_taskbar_switcher,
             "bar_compact_labels" => self.general.bar_compact_labels,
+            "expand_notch_on_click" => self.general.expand_notch_on_click,
+            "bar_widgets_enabled" => self.general.bar_widgets_enabled,
             "lock_show_media" => self.lock_show_media,
             "lock_show_power_actions" => self.lock_show_power_actions,
             "lock_show_clock" => self.lock_show_clock,
@@ -1443,6 +1516,16 @@ impl Draft {
         self.general
             .bar_compact_labels
             .set(cfg.general.bar_compact_labels);
+        self.general.concave_radius.set(cfg.general.concave_radius);
+        self.general
+            .card_attach_mode
+            .set(cfg.general.card_attach_mode.clone());
+        self.general
+            .expand_notch_on_click
+            .set(cfg.general.expand_notch_on_click);
+        self.general
+            .bar_widgets_enabled
+            .set(cfg.general.bar_widgets_enabled);
         self.appearance
             .high_contrast
             .set(cfg.appearance.high_contrast);
@@ -1655,6 +1738,18 @@ impl Draft {
         self.persist(&cfg, &format!("window layer = {layer:?}"));
     }
 
+    /// Persist a new shell layout and restart the shell so the selected mode
+    /// is spawned fresh: the layout dispatch in `main.rs` reads
+    /// `shell_style` at startup, so a restart is what actually swaps the
+    /// running shell surface (bar vs notch pill).
+    fn set_shell_style(&self, style: ShellStyle) {
+        let mut cfg = self.snapshot();
+        cfg.general.shell_style = style;
+        self.sync_from_config(&cfg);
+        self.persist(&cfg, &format!("shell style = {style:?}"));
+        restart_shell();
+    }
+
     fn set_top_margin_px(&self, margin: i32) {
         let mut cfg = self.snapshot();
         cfg.general.top_margin_px = margin;
@@ -1823,6 +1918,19 @@ const SHELL_OPTIONS: &[(&str, &str)] = &[
     ("Minimal", "minimal"),
     ("Edge", "edge"),
 ];
+
+/// Relaunch this binary as a fresh shell instance and exit the current one.
+/// Used after a shell-layout change so the selected mode is spawned from a
+/// clean startup (the layout dispatch only runs at process start).
+fn restart_shell() {
+    eprintln!("[settings] restarting shell to apply the new layout");
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = Command::new(exe)
+            .args(std::env::args().skip(1))
+            .spawn();
+    }
+    std::process::exit(0);
+}
 
 const TONE_OPTIONS: &[(&str, &str)] = &[("Auto", "auto"), ("Dark", "dark"), ("Light", "light")];
 
@@ -3565,7 +3673,7 @@ fn custom_row(
                             "edge" => ShellStyle::Edge,
                             _ => ShellStyle::Notch,
                         };
-                        current_draft.general.shell_style.set(style);
+                        current_draft.set_shell_style(style);
                     },
                     theme_signal,
                     open,

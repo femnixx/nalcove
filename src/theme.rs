@@ -1608,3 +1608,35 @@ mod tests {
         assert!(css.contains("--md-sys-color-tertiary:"));
     }
 }
+
+#[cfg(test)]
+mod debug_print {
+    use super::*;
+    #[test]
+    fn print_mocha_surface_colors() {
+        let palette = palette_by_id("catppuccin-mocha").unwrap();
+        let t = &palette.tonal;
+        println!("surface_container: {:?}", t.surface_container);
+        println!("surface_container_high: {:?}", t.surface_container_high);
+        println!("surface: {:?}", t.surface);
+        println!("bg: {:?}", palette.bg);
+        println!("primary: {:?}", t.primary);
+    }
+}
+
+#[cfg(test)]
+mod debug_print2 {
+    use super::*;
+    #[test]
+    fn print_more() {
+        let palette = palette_by_id("catppuccin-mocha").unwrap();
+        let t = &palette.tonal;
+        println!("lowest: {:?}", t.surface_container_lowest);
+        println!("low: {:?}", t.surface_container_low);
+        println!("container: {:?}", t.surface_container);
+        println!("high: {:?}", t.surface_container_high);
+        println!("highest: {:?}", t.surface_container_highest);
+        println!("outline_variant: {:?}", t.outline_variant);
+        println!("outline: {:?}", t.outline);
+    }
+}
