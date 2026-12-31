@@ -183,7 +183,6 @@ pub fn window(
     expand_notch_on_click: Signal<bool>,
     widgets: Signal<bool>,
 ) -> PanelWindow {
-    eprintln!("[DEBUG] bar::window called for output {}", o.name());
     // Output width, so the bar spans the full monitor and every derived size
     // (island caps, overview width, dip width) scales with it.
     let output_name = o.name();
@@ -853,11 +852,7 @@ pub fn window(
         })
         .namespace("nalcove-bar")
         .keyboard_focus(KeyboardFocus::None)
-        .visible(move || {
-            let v = enabled.get();
-            if !v { eprintln!("[DEBUG] bar not visible for output"); }
-            v
-        })
+        .visible(move || enabled.get())
         .child(
             Stack::new()
                 .child(backing)

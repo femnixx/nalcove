@@ -610,23 +610,18 @@ pub fn config_path() -> PathBuf {
 /// JSON file falls back to the text migration and then defaults.
 pub fn load_config_at(path: &Path) -> Config {
     let Ok(text) = std::fs::read_to_string(path) else {
-        eprintln!("[DEBUG] config read FAILED at {:?}: {:?}", path, std::fs::metadata(path).map(|m| m.len()));
         return Config::default();
     };
     let trimmed = text.trim_start();
     let mut cfg = if trimmed.starts_with('{') {
         match serde_json::from_str::<Config>(text.as_str()) {
             Ok(mut cfg) => {
-                eprintln!("[DEBUG] config parsed OK: shell_style={:?} bar_enabled={} path={:?}", cfg.general.shell_style, cfg.general.bar_enabled, path);
                 if cfg.version < CONFIG_VERSION {
                     cfg.version = CONFIG_VERSION;
                 }
                 cfg
             }
-            Err(e) => {
-                eprintln!("[DEBUG] config JSON parse failed: {e}");
-                migrate_old_text(&text).unwrap_or_default()
-            }
+            Err(_e) => migrate_old_text(&text).unwrap_or_default(),
         }
     } else {
         migrate_old_text(&text).unwrap_or_default()

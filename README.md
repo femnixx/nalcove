@@ -168,3 +168,8 @@ binds {
 ## Credits
 
 Design inspiration: **Crabshell**, **Alcove** (macOS), **NotchX** (Windows), **Noctalia** / **end-4**.
+
+## Image-to-UI Replication Rules
+- When given a reference UI image, replicate its layout structure, proportions, and hierarchy in Rust using `crabshell` (`crabshell-ui` / `crabshell-reactive`)—never generate HTML/CSS or external frameworks.
+- Map all colors, corner radii, fonts, and spacing to existing tokens in `src/theme.rs` and `src/globals.rs` (do not hardcode hex colors from the reference image).
+- Reuse existing icons, assets, and Niri/system state hooks already in `src/` so the new component matches the rest of `nalcove`.

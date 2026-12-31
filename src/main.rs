@@ -141,7 +141,6 @@ fn main() {
         // bar so it is always reachable. Compact/Minimal additionally force
         // their label/widget variants.
         let shell_style = cfg0.general.shell_style;
-        eprintln!("[DEBUG] cfg shell_style={:?} bar_enabled={} concave_radius={}", cfg0.general.shell_style, cfg0.general.bar_enabled, cfg0.general.concave_radius);
         let bar_mode = !matches!(shell_style, crate::tabs::settings::ShellStyle::Notch);
         let bar_compact_forced = matches!(
             shell_style,
