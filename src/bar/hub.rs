@@ -117,28 +117,6 @@ pub fn window(
     .on_click(close);
 
     let hovered_tab = cx.signal(String::new());
-    let header = Row::new()
-        .gap(8)
-        .align(Align::Center)
-        .style(Style::new().width(PANEL_W - 2.0 * PAD).height(HEADER_H))
-        .child(
-            Row::new().gap(6).align(Align::Center).child(
-                Text::new(move || {
-                    let hovered = hovered_tab.get();
-                    if hovered.is_empty() {
-                        current_tab.get()
-                    } else {
-                        hovered
-                    }
-                })
-                .style(move || {
-                    let t = theme.get();
-                    Style::new().color(t.palette.text).font(type_tab_title())
-                }),
-            ),
-        )
-        .child(Spacer::new().style(Style::new().grow(1.0)))
-        .child(close_button);
 
     let rail = Column::new()
         .gap(ITEM_GAP as u32)
@@ -172,24 +150,22 @@ pub fn window(
             Style::new()
                 .width(RAIL_W)
                 .height(BODY_H)
-                .padding(RAIL_PAD as u32, RAIL_PAD as u32)
                 .background(with_alpha(t.surface_container_low(), 255))
-                .border(1.0, Theme::card_border())
-                .radius(RAIL_RADIUS)
         })
         .child(
             ScrollView::new(rail)
                 .scroll_bar(Style::new().width(0.0))
                 .style(
                     Style::new()
-                        .width(RAIL_W - 2.0 * RAIL_PAD)
+                        .width(RAIL_W)
                         .height(BODY_H)
+                        .padding(RAIL_PAD as u32, RAIL_PAD as u32)
                         .clip(true),
                 ),
         );
 
-    let content = Column::new()
-        .style(move || Style::new().width(CONTENT_W).height(BODY_H))
+    let tab_body = Column::new()
+        .style(move || Style::new().width(CONTENT_W).height(BODY_H - 36.0 - GAP as f32))
         .children_keyed(
             move || vec![(current_tab.get(), true)],
             |(tab, _)| (tab.clone(), true),
@@ -210,11 +186,42 @@ pub fn window(
             },
         );
 
+    let header = Row::new()
+        .gap(8)
+        .align(Align::Center)
+        .style(Style::new().width(CONTENT_W).height(36.0))
+        .child(
+            Text::new(move || {
+                let hovered = hovered_tab.get();
+                if hovered.is_empty() {
+                    current_tab.get()
+                } else {
+                    hovered
+                }
+            })
+            .style(move || {
+                let t = theme.get();
+                Style::new().color(t.palette.text).font(type_tab_title())
+            }),
+        )
+        .child(Spacer::new().style(Style::new().grow(1.0)))
+        .child(close_button);
+
+    let content = Column::new()
+        .style(move || Style::new().width(CONTENT_W).height(BODY_H))
+        .child(header)
+        .child(Spacer::new().style(Style::new().height(GAP as f32)))
+        .child(tab_body);
+
+    let divider = Column::new()
+        .style(move || Style::new().width(1.0).height(BODY_H).background(Theme::card_border()));
+
     let body = Row::new()
-        .gap(GAP as u32)
         .align(Align::Start)
         .style(Style::new().width(PANEL_W - 2.0 * PAD).height(BODY_H))
         .child(rail_panel)
+        .child(divider)
+        .child(Spacer::new().style(Style::new().width(GAP as f32).height(BODY_H)))
         .child(content);
 
     let panel_content = Column::new()
@@ -228,7 +235,6 @@ pub fn window(
                 .border(0.0, Color::rgba(0, 0, 0, 0))
                 .radius(0.0),
         )
-        .child(header)
         .child(body);
     let panel = Stack::new()
         .style(
@@ -242,7 +248,8 @@ pub fn window(
         .child(panel_content);
 
     PanelWindow::new(o)
-        .anchors(Edge::Top | Edge::Left | Edge::Right)
+        .anchors(Edge::Top | Edge::Left)
+        .width(PANEL_W as u32)
         .height(move || (BAR_H + PANEL_H * open_p.get() + BOTTOM_MARGIN).max(1.0) as u32)
         .layer(move || {
             let base = match placement.window_layer.get() {
@@ -261,6 +268,7 @@ pub fn window(
         })
         .exclusive_zone(|| 0)
         .margins(move || Margins {
+            left: panel_left.get().round() as i32,
             top: placement.top_margin_px.get(),
             ..Default::default()
         })
