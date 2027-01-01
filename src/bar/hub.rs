@@ -11,14 +11,14 @@ use crabshell_reactive::Memo;
 use crabshell_reactive::Signal;
 
 const PANEL_W: f32 = crate::theme::HUB_W;
-const PANEL_H: f32 = 520.0;
+const PANEL_H: f32 = 470.0;
 const RAIL_W: f32 = 52.0;
 const PAD: f32 = 12.0;
 const HEADER_H: f32 = 28.0;
 const GAP: f32 = 10.0;
-const BODY_H: f32 = PANEL_H - 2.0 * PAD - HEADER_H - GAP;
-const CONTENT_W: f32 = PANEL_W - 2.0 * PAD - RAIL_W - GAP;
-const CONTENT_H: f32 = BODY_H;
+const BODY_H: f32 = PANEL_H - 2.0 * PAD;
+const CONTENT_W: f32 = PANEL_W - 2.0 * PAD - RAIL_W;
+const CONTENT_H: f32 = BODY_H - HEADER_H - GAP;
 const BOTTOM_MARGIN: f32 = 0.0;
 const RADIUS: f32 = 20.0;
 const EAR: f32 = 16.0;
@@ -151,6 +151,7 @@ pub fn window(
                 .width(RAIL_W)
                 .height(BODY_H)
                 .background(with_alpha(t.surface_container_low(), 255))
+                .border(1.0, t.card_border())
         })
         .child(
             ScrollView::new(rail)
@@ -159,17 +160,13 @@ pub fn window(
                     Style::new()
                         .width(RAIL_W)
                         .height(BODY_H)
-                        .padding(RAIL_PAD as u32, RAIL_PAD as u32)
+                        .padding(8, RAIL_PAD as u32)
                         .clip(true),
                 ),
         );
 
     let tab_body = Column::new()
-        .style(move || {
-            Style::new()
-                .width(CONTENT_W)
-                .height(BODY_H - 36.0 - GAP as f32)
-        })
+        .style(move || Style::new().width(CONTENT_W).height(CONTENT_H))
         .children_keyed(
             move || vec![(current_tab.get(), true)],
             |(tab, _)| (tab.clone(), true),
@@ -193,7 +190,7 @@ pub fn window(
     let header = Row::new()
         .gap(8)
         .align(Align::Center)
-        .style(Style::new().width(CONTENT_W).height(36.0))
+        .style(Style::new().width(CONTENT_W).height(HEADER_H))
         .child(
             Text::new(move || {
                 let hovered = hovered_tab.get();
@@ -217,19 +214,10 @@ pub fn window(
         .child(Spacer::new().style(Style::new().height(GAP as f32)))
         .child(tab_body);
 
-    let divider = Column::new().style(move || {
-        Style::new()
-            .width(1.0)
-            .height(BODY_H)
-            .background(theme.get().card_border())
-    });
-
     let body = Row::new()
         .align(Align::Start)
         .style(Style::new().width(PANEL_W - 2.0 * PAD).height(BODY_H))
         .child(rail_panel)
-        .child(divider)
-        .child(Spacer::new().style(Style::new().width(GAP as f32).height(BODY_H)))
         .child(content);
 
     let panel_content = Column::new()

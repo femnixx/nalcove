@@ -15,8 +15,14 @@ use crabshell::prelude::*;
 
 const GAP: u32 = 10;
 const BANNER_H: f32 = 130.0;
+const WORKSPACE_H: f32 = 38.0;
+const MEDIA_H: f32 = 104.0;
+const CLOCK_H: f32 = 96.0;
 const TILE_H: f32 = 68.0;
 const TILE_GAP: f32 = 8.0;
+const LEFT_W: f32 = 366.0;
+const RIGHT_W: f32 = 268.0;
+const COL_GAP: f32 = 10.0;
 
 fn read_uptime_secs() -> f64 {
     std::fs::read_to_string("/proc/uptime")
@@ -196,7 +202,10 @@ pub fn home_tab(
     });
 
     let niri = cx.niri();
-    let niri_ws = cx.memo(move || niri.workspaces().get().len());
+    let niri_ws = cx.memo({
+        let niri = niri.clone();
+        move || niri.workspaces().get().len()
+    });
 
     let active_player =
         cx.memo(move || players.with(|list| crate::tabs::media::select_display_player(list)));
@@ -269,17 +278,16 @@ pub fn home_tab(
     let w = layout.content_width;
     let h = layout.content_height;
     let banner_h = BANNER_H.min(h * 0.42).max(96.0);
-    let bottom_h = (h - banner_h - GAP as f32).max(0.0);
-    let media_h = ((bottom_h - GAP as f32) * 0.52).clamp(96.0, BANNER_H);
-    let clock_h = (bottom_h - GAP as f32 - media_h).max(0.0);
-    let tile_h = ((bottom_h - 2.0 * TILE_GAP) / 3.0).clamp(40.0, TILE_H);
+    let workspace_h = WORKSPACE_H.min(h - banner_h - 2.0 * GAP as f32).max(0.0);
+    let bottom_h = (h - banner_h - workspace_h - 2.0 * GAP as f32).max(0.0);
+    let tile_h = TILE_H.min((bottom_h - 2.0 * TILE_GAP) / 3.0).max(0.0);
     let grid_h = 3.0 * tile_h + 2.0 * TILE_GAP;
-    let left_w = (w * 0.58).floor();
-    let right_w = (w - left_w - GAP as f32).max(0.0);
+    let left_w = LEFT_W.min((w - COL_GAP - RIGHT_W).max(0.0));
+    let right_w = (w - left_w - COL_GAP).max(0.0);
     let tile_w = ((right_w - TILE_GAP) / 2.0).max(0.0);
     let media_content_w = (left_w - 28.0).max(1.0);
-    let buttons_w = 34.0;
-    let text_w = (media_content_w - 12.0 - buttons_w - 12.0).max(1.0);
+    let transport_w = 108.0;
+    let text_w = (media_content_w - 64.0 - 12.0 - transport_w - 12.0).max(1.0);
 
     let ap_prev = active_player.clone();
     let ap_play = active_player.clone();
@@ -399,16 +407,15 @@ pub fn home_tab(
                 .radius(CARD_RADIUS)
                 .clip(true)
                 .width(left_w)
-                .height(media_h),
+                .height(MEDIA_H),
         )
         .padding(14, 14)
-        .gap(12)
-        .child(art_tile())
         .child(
             Row::new()
                 .gap(12)
                 .align(Align::Center)
-                .style(Style::new().width(media_content_w).height(media_h - 28.0))
+                .style(Style::new().width(media_content_w).height(MEDIA_H - 28.0))
+                .child(art_tile())
                 .child(
                     Column::new()
                         .align(Align::Start)
@@ -488,9 +495,10 @@ pub fn home_tab(
                         ),
                 )
                 .child(
-                    Column::new()
+                    Row::new()
                         .gap(6)
                         .align(Align::Center)
+                        .style(Style::new().width(transport_w).height(MEDIA_H - 28.0))
                         .child(transport_button(
                             theme,
                             move || Icon::SkipPrevious,
@@ -533,14 +541,14 @@ pub fn home_tab(
                 .radius(CARD_RADIUS)
                 .clip(true)
                 .width(left_w)
-                .height(clock_h),
+                .height(CLOCK_H),
         )
         .padding(14, 14)
         .child(
             Row::new()
                 .gap(14)
                 .align(Align::Center)
-                .style(Style::new().width(media_content_w).height(clock_h - 28.0))
+                .style(Style::new().width(media_content_w).height(CLOCK_H - 28.0))
                 .child(
                     Column::new()
                         .align(Align::Center)
@@ -787,6 +795,100 @@ pub fn home_tab(
                 ),
         );
 
+    let workspace_strip = {
+        let niri = niri.clone();
+        let workspaces = niri.workspaces();
+        let theme = theme.clone();
+        Column::new()
+            .style(move || {
+                let t = theme.get();
+                Style::new()
+                    .width(w)
+                    .height(WORKSPACE_H)
+                    .background(t.surface_container())
+                    .border(1.0, t.card_border())
+                    .radius(CARD_RADIUS)
+                    .clip(true)
+            })
+            .padding(0, 8)
+            .align(Align::Center)
+            .justify(Justify::Center)
+            .child(
+                Row::new()
+                    .gap(6)
+                    .align(Align::Center)
+                    .style(Style::new().width((w - 16.0).max(1.0)).height(24.0))
+                    .children_keyed(
+                        move || (1u32..=9).collect::<Vec<_>>(),
+                        |idx| *idx,
+                        move |_cx, idx| {
+                            let idx = idx.get();
+                            let workspaces = workspaces.clone();
+                            let theme = theme.clone();
+                            let niri = niri.clone();
+                            Button::new(
+                                Column::new()
+                                    .align(Align::Center)
+                                    .justify(Justify::Center)
+                                    .child(Text::new(idx.to_string()).style(move || {
+                                        let ws = workspaces.with(|list| {
+                                            list.iter().find(|w| w.idx == idx).cloned()
+                                        });
+                                        let focused =
+                                            ws.as_ref().map(|w| w.is_focused).unwrap_or(false);
+                                        let occupied = ws
+                                            .map(|w| w.active_window_id.is_some())
+                                            .unwrap_or(false);
+                                        let t = theme.get();
+                                        let fg = if focused {
+                                            t.on_primary()
+                                        } else if occupied {
+                                            t.palette.text
+                                        } else {
+                                            t.palette.text_muted
+                                        };
+                                        Style::new().font(type_label_small()).color(fg)
+                                    })),
+                            )
+                            .style(move || {
+                                let ws = workspaces
+                                    .with(|list| list.iter().find(|w| w.idx == idx).cloned());
+                                let focused = ws.as_ref().map(|w| w.is_focused).unwrap_or(false);
+                                let occupied =
+                                    ws.map(|w| w.active_window_id.is_some()).unwrap_or(false);
+                                let t = theme.get();
+                                let (bg, fg, border) = if focused {
+                                    (t.primary(), t.on_primary(), t.primary())
+                                } else if occupied {
+                                    (t.surface_container_high(), t.palette.text, t.card_border())
+                                } else {
+                                    (
+                                        t.surface_container_lowest(),
+                                        t.palette.text_muted,
+                                        t.card_border(),
+                                    )
+                                };
+                                Style::new()
+                                    .width(64.0)
+                                    .height(24.0)
+                                    .radius(8.0)
+                                    .background(bg)
+                                    .border(1.0, border)
+                                    .color(fg)
+                            })
+                            .cursor(CursorShape::Pointer)
+                            .on_click(move |_| {
+                                if let Some(w) = workspaces
+                                    .with(|list| list.iter().find(|w| w.idx == idx).cloned())
+                                {
+                                    niri.focus_workspace(w.id);
+                                }
+                            })
+                        },
+                    ),
+            )
+    };
+
     let left_col = Column::new()
         .style(Style::new().width(left_w).height(bottom_h))
         .gap(GAP as u32)
@@ -803,6 +905,7 @@ pub fn home_tab(
         .gap(GAP as u32)
         .style(Style::new().width(w).height(h))
         .child(banner)
+        .child(workspace_strip)
         .child(
             Row::new()
                 .gap(GAP as u32)
