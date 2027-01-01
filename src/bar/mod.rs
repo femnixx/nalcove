@@ -37,6 +37,7 @@ pub fn window(
     bar_expanded: Signal<bool>,
     peek: Signal<bool>,
     current_tab: Signal<String>,
+    bar_enabled: Signal<bool>,
 ) -> PanelWindow {
     let theme = globals.current_theme;
     let output_name = o.name().to_owned();
@@ -382,7 +383,7 @@ pub fn window(
         .namespace("nalcove-bar")
         .keyboard_focus(move || KeyboardFocus::None)
         .mask(move || Some(mask_region.get()))
-        .visible(move || true)
+        .visible(move || bar_enabled.get())
         .style(TRANSPARENT)
         .child(content)
 }

@@ -120,10 +120,6 @@ fn default_window_layer() -> WindowLayer {
     WindowLayer::Overlay
 }
 
-fn default_true_bool() -> bool {
-    true
-}
-
 fn default_default_peek_tab() -> String {
     "Nook".to_owned()
 }
@@ -254,6 +250,14 @@ pub struct GeneralSettings {
     pub wallpaper_strip_enabled: bool,
     #[serde(default)]
     pub notch_outputs: HashMap<String, bool>,
+    /// Whether the top bar window is loaded. When false the app runs in
+    /// pure notch mode (no bar, notch always visible unless the hub opens).
+    #[serde(default = "default_true_bool")]
+    pub bar: bool,
+}
+
+fn default_true_bool() -> bool {
+    true
 }
 
 impl Default for GeneralSettings {
@@ -282,6 +286,7 @@ impl Default for GeneralSettings {
             launcher_enabled: false,
             wallpaper_strip_enabled: false,
             notch_outputs: HashMap::new(),
+            bar: true,
         }
     }
 }
@@ -467,6 +472,7 @@ pub fn migrate_old_text(text: &str) -> Option<Config> {
             "blurry_bg" => cfg.general.blurry_bg = parse_bool(value),
             "compact_chips" => cfg.general.compact_chips = parse_bool(value),
             "show_seconds" => cfg.general.show_seconds = parse_bool(value),
+            "bar" => cfg.general.bar = parse_bool(value),
             "auto_collapse_delay_ms" => {
                 cfg.general.auto_collapse_delay_ms =
                     value.parse().unwrap_or(default_auto_collapse_delay_ms())
@@ -698,6 +704,12 @@ const GENERAL_SETTINGS: &[Setting] = &[
         label: "Show seconds in clock",
         desc: "Display seconds in the hub date/time.",
         keywords: "clock time seconds date",
+    },
+    Setting {
+        key: "bar",
+        label: "Enable top bar",
+        desc: "Show the top bar and hub. Turn off for pure notch mode.",
+        keywords: "bar top bar notch mode enable disable",
     },
 ];
 
@@ -1007,6 +1019,7 @@ fn apply_toggle(cfg: &mut Config, key: &str, value: bool) -> bool {
         "hover_peek" => cfg.keybinds.hover_peek = value,
         "wheel_scrolls" => cfg.keybinds.wheel_scrolls = value,
         "click_outside_collapse" => cfg.keybinds.click_outside_collapse = value,
+        "bar" => cfg.general.bar = value,
         _ => return false,
     }
     true
@@ -1041,6 +1054,7 @@ struct GeneralSignals {
     launcher_enabled: Signal<bool>,
     wallpaper_strip_enabled: Signal<bool>,
     notch_outputs: Signal<HashMap<String, bool>>,
+    bar: Signal<bool>,
 }
 
 impl GeneralSignals {
@@ -1069,6 +1083,7 @@ impl GeneralSignals {
             launcher_enabled: self.launcher_enabled.get(),
             wallpaper_strip_enabled: self.wallpaper_strip_enabled.get(),
             notch_outputs: self.notch_outputs.get(),
+            bar: self.bar.get(),
         }
     }
 }
@@ -1189,6 +1204,7 @@ impl Draft {
             launcher_enabled: cx.signal(config.general.launcher_enabled),
             wallpaper_strip_enabled: cx.signal(config.general.wallpaper_strip_enabled),
             notch_outputs: cx.signal(config.general.notch_outputs.clone()),
+            bar: cx.signal(config.general.bar),
         };
         let modules = ModuleSignals {
             hub: cx.signal(config.modules.hub),
@@ -1311,6 +1327,7 @@ impl Draft {
             "hover_peek" => self.keybinds.hover_peek,
             "wheel_scrolls" => self.keybinds.wheel_scrolls,
             "click_outside_collapse" => self.keybinds.click_outside_collapse,
+            "bar" => self.general.bar,
             _ => self.general.auto_collapse,
         }
     }
@@ -1353,6 +1370,7 @@ impl Draft {
         self.general
             .notch_outputs
             .set(cfg.general.notch_outputs.clone());
+        self.general.bar.set(cfg.general.bar);
         self.appearance
             .high_contrast
             .set(cfg.appearance.high_contrast);

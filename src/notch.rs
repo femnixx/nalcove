@@ -138,6 +138,7 @@ pub fn window(
     expanded: Signal<bool>,
     bar_expanded: Signal<bool>,
     bar_hub_active: Signal<bool>,
+    bar_enabled: Signal<bool>,
     peek_locked: crate::globals::RwSignal<bool>,
     toggle_pin: Rc<dyn Fn()>,
     any_hovered: Signal<bool>,
@@ -663,7 +664,7 @@ pub fn window(
             }
         })
         .mask(move || Some(mask_region.get()))
-        .visible(move || show_notch.get() && !bar_hub_active.get())
+        .visible(move || show_notch.get() && !bar_hub_active.get() && !bar_enabled.get())
         .on_key(move |_cx, e| {
             if e.key == Key::Escape {
                 // Collapse to the pill when unlocked, or keep the peek_locked peek

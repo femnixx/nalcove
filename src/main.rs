@@ -102,6 +102,7 @@ fn main() {
         cx.after(Duration::from_millis(500), restore);
         cx.after(Duration::from_millis(100), || crate::pill::prime_weather());
         let cfg0 = crate::tabs::load_config();
+        let bar_enabled = cx.signal(cfg0.general.bar);
         // The pin lock is one shared signal, like `peek` and `expanded`:
         // `peek` and `expanded` are shared across outputs, so a per-output
         // lock let another output's grace timer collapse a locked peek.
@@ -201,6 +202,7 @@ fn main() {
                     bar_expanded.clone(),
                     peek.clone(),
                     current_tab.clone(),
+                    bar_enabled.clone(),
                 ),
                 notch::window(
                     cx,
@@ -209,6 +211,7 @@ fn main() {
                     expanded.clone(),
                     bar_expanded.clone(),
                     bar_hub_active.clone(),
+                    bar_enabled.clone(),
                     peek_locked,
                     toggle_pin,
                     any_hovered,

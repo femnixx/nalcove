@@ -4,7 +4,9 @@ use crate::globals::AppearanceGlobals;
 use crate::header::all_tabs;
 use crate::icons::Icon;
 use crate::shell::{TabLayout, WindowPlacement};
-use crate::theme::{BAR_H, FLARE, TRANSPARENT, Theme, type_label_medium, type_label_small, with_alpha};
+use crate::theme::{
+    BAR_H, FLARE, TRANSPARENT, Theme, type_label_medium, type_label_small, with_alpha,
+};
 use crate::ui::m3_icon_fn;
 use crabshell::prelude::*;
 use crabshell_reactive::Memo;
