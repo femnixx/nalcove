@@ -956,10 +956,31 @@ fn tray_column(
         )
 }
 
+const REMINDER_MAX_WORDS: usize = 4;
+const REMINDER_ROW_W: f32 = 202.0;
+const REMINDER_PAD: f32 = CARD_PADDING_COMPACT;
+const REMINDER_GAP: f32 = 8.0;
+const REMINDER_DOT_W: f32 = 7.0;
+const REMINDER_TITLE_GAP: f32 = 8.0;
+const REMINDER_TIME_W: f32 = 44.0;
+
+fn fit_reminder_title(title: &str, max_words: usize) -> String {
+    let words: Vec<&str> = title.split_whitespace().collect();
+    if words.len() <= max_words {
+        title.to_string()
+    } else if max_words == 0 {
+        "…".to_string()
+    } else {
+        format!("{}…", words[..max_words].join(" "))
+    }
+}
+
 /// Center column (Calendar): bold month beside a 5-day week strip, with
 /// today's reminders listed beneath Dec.
 fn calendar_column(reminders: Memo<Vec<(String, String, String)>>, theme: Memo<Theme>) -> Column {
     let week = week_days();
+    let reminder_title_w =
+        REMINDER_ROW_W - 2.0 * REMINDER_PAD - 2.0 * REMINDER_GAP - REMINDER_DOT_W - REMINDER_TIME_W;
 
     Column::new()
         .align(Align::Start)
@@ -1001,22 +1022,22 @@ fn calendar_column(reminders: Memo<Vec<(String, String, String)>>, theme: Memo<T
                                             move |_cx, r| {
                                                 let r = r.get();
                                                 Row::new()
-                                                    .gap(8)
+                                                    .gap(REMINDER_GAP as u32)
                                                     .align(Align::Center)
                                                     .justify(Justify::SpaceBetween)
                                                     .style(move || {
                                                         let t = theme.get();
                                                         Style::new()
-                                                            .width(202.0)
+                                                            .width(REMINDER_ROW_W)
                                                             .height(22.0)
-                                                            .padding(0, CARD_PADDING_COMPACT as u32)
+                                                            .padding(0, REMINDER_PAD as u32)
                                                             .background(t.palette.surface_alt)
                                                             .border(1.0, t.palette.border)
                                                             .radius(RADIUS_SM)
                                                     })
                                                     .child(
                                                         Row::new()
-                                                            .gap(8)
+                                                            .gap(REMINDER_TITLE_GAP as u32)
                                                             .align(Align::Center)
                                                             .child(m3_icon_fn(
                                                                 move || Icon::Circle,
@@ -1024,14 +1045,20 @@ fn calendar_column(reminders: Memo<Vec<(String, String, String)>>, theme: Memo<T
                                                                 move || theme.get().palette.accent,
                                                                 7.0,
                                                             ))
-                                                            .child(Text::new(r.1.clone()).style(
-                                                                move || {
+                                                            .child(
+                                                                Text::new(fit_reminder_title(
+                                                                    &r.1,
+                                                                    REMINDER_MAX_WORDS,
+                                                                ))
+                                                                .elide(Elide::End)
+                                                                .style(move || {
                                                                     let t = theme.get();
                                                                     Style::new()
                                                                         .color(t.palette.text)
                                                                         .font(type_label_small())
-                                                                },
-                                                            )),
+                                                                        .width(reminder_title_w)
+                                                                }),
+                                                            ),
                                                     )
                                                     .child(Text::new(r.2.clone()).style(
                                                         move || {
@@ -1039,6 +1066,8 @@ fn calendar_column(reminders: Memo<Vec<(String, String, String)>>, theme: Memo<T
                                                             Style::new()
                                                                 .color(t.palette.accent)
                                                                 .font(type_label_small())
+                                                                .width(REMINDER_TIME_W)
+                                                                .text_align(TextAlign::End)
                                                         },
                                                     ))
                                             },

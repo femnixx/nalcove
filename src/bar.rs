@@ -10,7 +10,7 @@ use crate::shell::WindowPlacement;
 use crate::theme::*;
 use crate::ui::m3_icon_fn;
 use crabshell::prelude::*;
-use crabshell_ui::TextAlign;
+use crabshell_ui::{Elide, TextAlign};
 
 const BAR_H: f32 = 36.0;
 const BAR_PILL_W: f32 = 250.0;
@@ -33,6 +33,10 @@ pub fn window(
     o: &Output,
     placement: WindowPlacement,
     globals: AppearanceGlobals,
+    expanded: Signal<bool>,
+    bar_expanded: Signal<bool>,
+    peek: Signal<bool>,
+    current_tab: Signal<String>,
 ) -> PanelWindow {
     let theme = globals.current_theme;
     let output_name = o.name().to_owned();
@@ -50,8 +54,7 @@ pub fn window(
     // reference).
     let clock = cx.clock(Precision::Minute);
     let date_text = move || clock.with(|c| c.strftime("%a, %b %-d").to_string());
-    let time_text =
-        move || clock.with(|c| c.strftime("%H:%M").to_string().replace(':', "·"));
+    let time_text = move || clock.with(|c| c.strftime("%H:%M").to_string().replace(':', "·"));
 
     // Weather: seed from the shared cache, refresh in the background, then
     // mirror the cache into signals (same pattern as the notch pill).
@@ -87,9 +90,50 @@ pub fn window(
     // Status memos live on AppearanceSignals.
     let volume = globals.signals.volume;
     let bluetooth = globals.signals.bluetooth;
+    let network = globals.signals.network;
     let notifications = cx.notifications();
     let notif_list = notifications.list();
     let notif_count = cx.memo(move || notif_list.get().len());
+
+    // Quick actions open the matching tab in the bar-extension hub and
+    // close the notch hub so the two hubs never overlap.
+    let open_tab = {
+        let expanded = expanded.clone();
+        let bar_expanded = bar_expanded.clone();
+        let peek = peek.clone();
+        let current_tab = current_tab.clone();
+        move |label: &str| {
+            current_tab.set(label.to_owned());
+            bar_expanded.set(true);
+            expanded.set(false);
+            peek.set(false);
+        }
+    };
+    let open_settings = move |_: &Cx| open_tab("Settings");
+    let open_clipboard = move |_: &Cx| open_tab("Clipboard");
+    let open_notifs = move |_: &Cx| open_tab("Notifs");
+    let open_bluetooth = move |_: &Cx| open_tab("Bluetooth");
+    let open_network = move |_: &Cx| open_tab("Network");
+    let screenshot = {
+        move |_: &Cx| {
+            let home = std::env::home_dir().unwrap_or_default();
+            let downloads = home.join("Downloads");
+            let filename = format!(
+                "Screenshot-{}.png",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0)
+            );
+            let out = downloads.join(&filename);
+            let cmd = crate::tabs::screenshot_capture_command(
+                &filename,
+                "~/Downloads",
+                &out.to_string_lossy(),
+            );
+            let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn();
+        }
+    };
 
     // Left cluster: pencil / clipboard / camera quick actions.
     let h_edit = cx.signal(false);
@@ -100,34 +144,76 @@ pub fn window(
         .align(Align::Center)
         .style(Style::new().left(SPACE_MD as f32).top(0.0).height(BAR_H))
         .child(
-            Button::new(raw_icon("edit", 17.0, move || theme.get().palette.text_muted))
-                .hovered(h_edit)
-                .cursor(CursorShape::Pointer),
+            Button::new(raw_icon("edit", 17.0, move || {
+                theme.get().palette.text_muted
+            }))
+            .style(Style::new().padding(5, 5))
+            .hovered(h_edit)
+            .cursor(CursorShape::Pointer)
+            .on_click(open_settings),
         )
         .child(
-            Button::new(raw_icon("content_paste", 17.0, move || theme.get().palette.text_muted))
-                .hovered(h_paste)
-                .cursor(CursorShape::Pointer),
+            Button::new(raw_icon("content_paste", 17.0, move || {
+                theme.get().palette.text_muted
+            }))
+            .style(Style::new().padding(5, 5))
+            .hovered(h_paste)
+            .cursor(CursorShape::Pointer)
+            .on_click(open_clipboard),
         )
         .child(
-            Button::new(raw_icon("photo_camera", 17.0, move || theme.get().palette.text_muted))
-                .hovered(h_camera)
-                .cursor(CursorShape::Pointer),
+            Button::new(raw_icon("photo_camera", 17.0, move || {
+                theme.get().palette.text_muted
+            }))
+            .style(Style::new().padding(5, 5))
+            .hovered(h_camera)
+            .cursor(CursorShape::Pointer)
+            .on_click(screenshot),
         );
+
+    // Center status pill: opens or closes the bar-extension hub.
+    let toggle_bar_hub = {
+        let expanded = expanded.clone();
+        let bar_expanded = bar_expanded.clone();
+        let peek = peek.clone();
+        let current_tab = current_tab.clone();
+        move |_: &Cx| {
+            if bar_expanded.get_untracked() {
+                bar_expanded.set(false);
+                expanded.set(false);
+                peek.set(false);
+            } else {
+                bar_expanded.set(true);
+                expanded.set(false);
+                peek.set(false);
+                current_tab.set(current_tab.get_untracked());
+            }
+        }
+    };
 
     // Center status pill.
     let pill = Stack::new()
         .style(move || {
-            let t = theme.get();
             Style::new()
                 .width(BAR_PILL_W)
                 .height(BAR_PILL_H)
                 .left((output_w.get() - BAR_PILL_W) / 2.0)
                 .top((BAR_H - BAR_PILL_H) / 2.0)
-                .background(t.palette.surface_alt)
-                .border(1.0, t.palette.border)
-                .radius(RADIUS_PILL)
+                .background(Color::rgba(0, 0, 0, 0))
+                .border(0.0, Color::rgba(0, 0, 0, 0))
+                .radius(0.0)
         })
+        .child(
+            Button::new(Spacer::new().style(Style::new().width(1.0).height(1.0)))
+                .style(
+                    Style::new()
+                        .width(BAR_PILL_W)
+                        .height(BAR_PILL_H)
+                        .background(Color::rgba(0, 0, 0, 0))
+                        .border(0.0, Color::rgba(0, 0, 0, 0)),
+                )
+                .on_click(toggle_bar_hub),
+        )
         .child(
             Row::new()
                 .gap(SPACE_SM as u32)
@@ -136,24 +222,26 @@ pub fn window(
                 .style(Style::new().width(BAR_PILL_W).height(BAR_PILL_H))
                 .child(
                     Text::new(move || format!("{}  {}", wt.get(), wc.get()))
+                        .elide(Elide::End)
                         .style(move || {
                             let t = theme.get();
                             Style::new().color(t.palette.text).font(type_label_medium())
                         }),
                 )
-                .child_when(move || notif_count.get() > 0, move |_cx| {
-                    let n = notif_count.get();
-                    Stack::new()
-                        .style(move || {
-                            let t = theme.get();
-                            Style::new()
-                                .width(14.0)
-                                .height(14.0)
-                                .radius(RADIUS_PILL)
-                                .background(t.palette.accent)
-                        })
-                        .child(
-                            Text::new(move || format!("{n}")).style(move || {
+                .child_when(
+                    move || notif_count.get() > 0,
+                    move |_cx| {
+                        let n = notif_count.get();
+                        Stack::new()
+                            .style(move || {
+                                let t = theme.get();
+                                Style::new()
+                                    .width(14.0)
+                                    .height(14.0)
+                                    .radius(RADIUS_PILL)
+                                    .background(t.palette.accent)
+                            })
+                            .child(Text::new(move || format!("{n}")).style(move || {
                                 let t = theme.get();
                                 Style::new()
                                     .width(14.0)
@@ -161,36 +249,63 @@ pub fn window(
                                     .color(t.palette.accent_text)
                                     .font(type_label_small())
                                     .text_align(TextAlign::Center)
-                            }),
-                        )
-                })
+                            }))
+                    },
+                )
                 .child(Spacer::new())
                 .child(
-                    Text::new(move || format!("{}%", volume.get().round() as u32))
-                        .style(move || {
+                    Text::new(move || format!("{}%", volume.get().round() as u32)).style(
+                        move || {
                             let t = theme.get();
-                            Style::new().color(t.palette.text_muted).font(type_label_small())
-                        }),
+                            Style::new()
+                                .color(t.palette.text_muted)
+                                .font(type_label_small())
+                        },
+                    ),
                 )
-                .child(m3_icon_fn(
-                    move || Icon::Bluetooth,
-                    move || bluetooth.get(),
-                    move || {
-                        let t = theme.get();
-                        if bluetooth.get() {
-                            t.palette.accent
-                        } else {
-                            t.palette.text_muted
-                        }
-                    },
-                    15.0,
-                ))
-                .child(m3_icon_fn(
-                    move || Icon::Network,
-                    move || false,
-                    move || theme.get().palette.text_muted,
-                    15.0,
-                )),
+                .child(
+                    Button::new(m3_icon_fn(
+                        move || Icon::Bluetooth,
+                        move || bluetooth.get(),
+                        move || {
+                            let t = theme.get();
+                            if bluetooth.get() {
+                                t.palette.accent
+                            } else {
+                                t.palette.text_muted
+                            }
+                        },
+                        15.0,
+                    ))
+                    .style(Style::new().padding(5, 5))
+                    .cursor(CursorShape::Pointer)
+                    .on_click(open_bluetooth),
+                )
+                .child(
+                    Button::new(m3_icon_fn(
+                        move || Icon::Network,
+                        move || {
+                            let status = network.get();
+                            !status.is_empty() && status != "Wi-Fi Off" && status != "No Wi-Fi"
+                        },
+                        move || {
+                            let connected = {
+                                let status = network.get();
+                                !status.is_empty() && status != "Wi-Fi Off" && status != "No Wi-Fi"
+                            };
+                            let t = theme.get();
+                            if connected {
+                                t.palette.accent
+                            } else {
+                                t.palette.text_muted
+                            }
+                        },
+                        15.0,
+                    ))
+                    .style(Style::new().padding(5, 5))
+                    .cursor(CursorShape::Pointer)
+                    .on_click(open_network),
+                ),
         );
 
     // Right cluster: date, clock, notification bell.
@@ -199,18 +314,16 @@ pub fn window(
         .gap(SPACE_MD as u32)
         .align(Align::Center)
         .style(Style::new().right(SPACE_MD as f32).top(0.0).height(BAR_H))
-        .child(
-            Text::new(date_text).style(move || {
-                let t = theme.get();
-                Style::new().color(t.palette.text_muted).font(type_body_small())
-            }),
-        )
-        .child(
-            Text::new(time_text).style(move || {
-                let t = theme.get();
-                Style::new().color(t.palette.text).font(type_title_small())
-            }),
-        )
+        .child(Text::new(date_text).style(move || {
+            let t = theme.get();
+            Style::new()
+                .color(t.palette.text_muted)
+                .font(type_body_small())
+        }))
+        .child(Text::new(time_text).style(move || {
+            let t = theme.get();
+            Style::new().color(t.palette.text).font(type_title_small())
+        }))
         .child(
             Button::new(m3_icon_fn(
                 move || Icon::Notifications,
@@ -218,30 +331,15 @@ pub fn window(
                 move || theme.get().palette.text_muted,
                 17.0,
             ))
+            .style(Style::new().padding(5, 5))
             .hovered(h_bell)
-            .cursor(CursorShape::Pointer),
+            .cursor(CursorShape::Pointer)
+            .on_click(open_notifs),
         );
 
     let content = Stack::new()
         .style(move || Style::new().width(output_w.get()).height(BAR_H))
-        .child(
-            // Bar strip: translucent surface fill, rounded bottom "vampire"
-            // corners and a hairline rim.
-            Stack::new().style(move || {
-                let t = theme.get();
-                Style::new()
-                    .width(output_w.get())
-                    .height(BAR_H)
-                    .background(t.notch_fill())
-                    .radii(0.0, 0.0, RADIUS_LG, RADIUS_LG)
-                    .border_sides([
-                        BorderSide::new(0.0, t.palette.border),
-                        BorderSide::new(0.0, t.palette.border),
-                        BorderSide::new(1.0, t.palette.border),
-                        BorderSide::new(0.0, t.palette.border),
-                    ])
-            }),
-        )
+        .child(crate::shape::bar_shape(output_w, BAR_H, RADIUS_LG, theme))
         .child(left)
         .child(pill)
         .child(right);
@@ -253,7 +351,7 @@ pub fn window(
     let fullscreen = placement.fullscreen;
     let mask_region = cx.memo(move || {
         Region::rect(0, 0, output_w.get().round().max(1.0) as u32, BAR_H as u32)
-            .radii(0.0, 0.0, RADIUS_LG, RADIUS_LG)
+            .radii(FLARE, FLARE, RADIUS_LG, RADIUS_LG)
     });
     PanelWindow::new(o)
         .anchors(Edge::Top | Edge::Left | Edge::Right)

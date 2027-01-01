@@ -214,24 +214,37 @@ pub fn power_tab(cx: &Cx, locked: Signal<bool>, theme: Memo<Theme>, layout: TabL
                 return (0u32, None);
             };
             let _ = d;
-            let health_ratio = std::fs::read_dir("/sys/class/power_supply")
-                .ok()
-                .and_then(|entries| {
-                    entries.flatten().find_map(|entry| {
-                        let p = entry.path();
-                        let name = p.file_name()?.to_str()?;
-                        if !name.starts_with("BAT") {
-                            return None;
-                        }
-                        let read_pair = |full_name: &str, design_name: &str| -> Option<f64> {
-                            let full: f64 = std::fs::read_to_string(p.join(full_name)).ok()?.trim().parse().ok()?;
-                            let design: f64 = std::fs::read_to_string(p.join(design_name)).ok()?.trim().parse().ok()?;
-                            if design > 0.0 { Some(full / design) } else { None }
-                        };
-                        read_pair("energy_full", "energy_full_design")
-                            .or_else(|| read_pair("charge_full", "charge_full_design"))
-                    })
-                });
+            let health_ratio =
+                std::fs::read_dir("/sys/class/power_supply")
+                    .ok()
+                    .and_then(|entries| {
+                        entries.flatten().find_map(|entry| {
+                            let p = entry.path();
+                            let name = p.file_name()?.to_str()?;
+                            if !name.starts_with("BAT") {
+                                return None;
+                            }
+                            let read_pair = |full_name: &str, design_name: &str| -> Option<f64> {
+                                let full: f64 = std::fs::read_to_string(p.join(full_name))
+                                    .ok()?
+                                    .trim()
+                                    .parse()
+                                    .ok()?;
+                                let design: f64 = std::fs::read_to_string(p.join(design_name))
+                                    .ok()?
+                                    .trim()
+                                    .parse()
+                                    .ok()?;
+                                if design > 0.0 {
+                                    Some(full / design)
+                                } else {
+                                    None
+                                }
+                            };
+                            read_pair("energy_full", "energy_full_design")
+                                .or_else(|| read_pair("charge_full", "charge_full_design"))
+                        })
+                    });
             let Some(ratio) = health_ratio else {
                 return (0u32, None);
             };

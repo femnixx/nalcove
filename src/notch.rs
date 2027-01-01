@@ -15,6 +15,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::globals::AppearanceGlobals;
+use crate::header::header as header_widget;
 use crate::peek::peek as peek_widget;
 use crate::pill::pill;
 use crate::shape::notch_shape;
@@ -135,11 +136,14 @@ pub fn window(
     o: &Output,
     peek: Signal<bool>,
     expanded: Signal<bool>,
+    bar_expanded: Signal<bool>,
+    bar_hub_active: Signal<bool>,
     peek_locked: crate::globals::RwSignal<bool>,
     toggle_pin: Rc<dyn Fn()>,
     any_hovered: Signal<bool>,
     hovereds: Rc<RefCell<Vec<Signal<bool>>>>,
     ocr_texts: Signal<HashMap<u64, String>>,
+    current_tab: Signal<String>,
     placement: WindowPlacement,
     globals: AppearanceGlobals,
 ) -> PanelWindow {
@@ -159,7 +163,6 @@ pub fn window(
     // `peek_locked` and `toggle_pin` are shared across outputs (created in
     // `main`), so one output's pin state and config save are the same as
     // every other output's.
-    let current_tab = cx.signal(crate::tabs::default_hub_tab());
     let pill_mode = cx.signal(crate::pill::PillMode::Media);
     let drag_over_notch = cx.signal(false);
     let cfg0 = load_config();
@@ -430,6 +433,7 @@ pub fn window(
         stop_grace_open();
         expanded.set(true);
         peek.set(false);
+        bar_expanded.set(false);
         just_expanded.set(true);
         let guard = just_expanded;
         _cx.after(Duration::from_millis(300), move || {
@@ -442,6 +446,7 @@ pub fn window(
     let stop_grace_close = Rc::clone(&stop_grace);
     let close = move |_cx: &Cx| {
         stop_grace_close();
+        bar_expanded.set(false);
         if peek_locked.get_untracked() {
             log("close -> state 1 (peek), stays peek_locked");
             expanded.set(false);
@@ -482,6 +487,7 @@ pub fn window(
                 stop();
                 expanded.set(false);
                 peek.set(true);
+                bar_expanded.set(false);
                 just_expanded.set(true);
                 let guard = just_expanded;
                 cx.after(Duration::from_millis(300), move || guard.set(false));
@@ -494,7 +500,9 @@ pub fn window(
     let toggle_pin_for_header = toggle_pin.clone();
     // Register the IPC handlers once with this window's live signals.
     let toggle_pin_ipc = toggle_pin.clone();
-    crate::ipc::register(cx, peek, expanded, current_tab, move || toggle_pin_ipc());
+    crate::ipc::register(cx, peek, expanded, bar_expanded, current_tab, move || {
+        toggle_pin_ipc()
+    });
 
     // Animated shape goals for the active state.
     let w = cx.spring(
@@ -609,7 +617,6 @@ pub fn window(
     let top_margin_px = placement.top_margin_px;
     let fullscreen = placement.fullscreen;
     let close_escape = Rc::new(close.clone());
-    let close_escape_for_hub = close_escape.clone();
     // "Blurry background" (theme.blur) deliberately does NOT ask the compositor
     // to blur. Niri blurs only the backdrop behind a layer surface — the
     // wallpaper — so a blur region reads as a flat grey slab that matches the
@@ -656,7 +663,7 @@ pub fn window(
             }
         })
         .mask(move || Some(mask_region.get()))
-        .visible(move || show_notch.get())
+        .visible(move || show_notch.get() && !bar_hub_active.get())
         .on_key(move |_cx, e| {
             if e.key == Key::Escape {
                 // Collapse to the pill when unlocked, or keep the peek_locked peek
@@ -804,7 +811,7 @@ pub fn window(
                         let tab_layout = cx.memo(move || {
                             if state() == 2 {
                                 TabLayout {
-                                    content_width: HUB_W - 68.0,
+                                    content_width: HUB_W - 24.0,
                                     content_height: HUB_BODY_H - HUB_BODY_PAD_BOTTOM,
                                 }
                             } else {
@@ -815,149 +822,52 @@ pub fn window(
                                 }
                             }
                         });
-                        let _collapse_to_peek_header = make_collapse_to_peek();
-                        let _toggle_pin_header = toggle_pin_for_header.clone();
-                        let rail_tabs: Vec<(&str, crate::icons::Icon)> = vec![
-                            ("Home", crate::icons::Icon::Home),
-                            ("Media", crate::icons::Icon::Media),
-                            ("Audio", crate::icons::Icon::Audio),
-                            ("Bluetooth", crate::icons::Icon::Bluetooth),
-                            ("Notes", crate::icons::Icon::Notes),
-                            ("Workspaces", crate::icons::Icon::Shelf),
-                            ("System", crate::icons::Icon::System),
-                        ];
-                        let theme_for_rail = theme.clone();
-                        let rail = Column::new()
-                            .gap(6)
-                            .padding(8, 0)
-                            .style(Style::new().width(44.0).height(HUB_BODY_H));
-                        let rail = rail.children_keyed(
-                            move || rail_tabs.clone(),
-                            |(label, _)| label.to_string(),
-                            move |_cx: &Cx, item: Memo<(&str, crate::icons::Icon)>| {
-                                let (label, icon) = item.get();
-                                let label = label.to_string();
-                                let label_color = label.clone();
-                                let label_style = label.clone();
-                                let theme_color = theme_for_rail.clone();
-                                let theme_style = theme_for_rail.clone();
-                                let tab_select = on_select.clone();
-                                let lbl = label.clone();
-                                Button::new(crate::ui::m3_icon_fn(
-                                    move || icon,
-                                    move || false,
-                                    move || {
-                                        if current_tab.get() == label_color {
-                                            theme_color.get().primary()
-                                        } else {
-                                            theme_color.get().on_surface_variant()
-                                        }
-                                    },
-                                    18.0,
-                                ))
-                                .style(move || {
-                                    if current_tab.get() == label_style {
-                                        Style::new()
-                                            .width(36.0)
-                                            .height(36.0)
-                                            .radius(12.0)
-                                            .background(theme_style.get().secondary_container())
-                                    } else {
-                                        Style::new().width(36.0).height(36.0).radius(12.0)
-                                    }
-                                })
-                                .on_click(move |_cx| {
-                                    tab_select(&lbl);
-                                })
-                            },
+                        let collapse_to_peek_header = make_collapse_to_peek();
+                        let toggle_pin_header = toggle_pin_for_header.clone();
+                        let header = header_widget(
+                            cx,
+                            current_tab,
+                            on_select,
+                            peek_locked,
+                            move || toggle_pin_header(),
+                            collapse_to_peek_header,
+                            close.clone(),
+                            more_expanded,
+                            move || header_h.get(),
+                            theme,
                         );
-                        let close_escape_hub = close_escape_for_hub.clone();
-                        let content = Column::new()
-                            .style(move || {
-                                Style::new()
-                                    .width((w_now.get() - 44.0 - 12.0).max(1.0))
-                                    .height(h_now.get())
-                                    .clip(true)
-                                    .opacity(hub_a.get() * opacity_signal.get())
-                            })
-                            .child(
-                                Row::new()
-                                    .style(Style::new().height(30.0))
-                                    .align(Align::Center)
-                                    .justify(Justify::SpaceBetween)
-                                    .child(Text::new(move || current_tab.get()).style(move || {
-                                        let t = notch_theme.get();
-                                        Style::new()
-                                            .font(type_title_medium())
-                                            .color(t.on_surface())
-                                    }))
-                                    .child(
-                                        Row::new().gap(6).child(
-                                            Button::new(crate::ui::m3_icon_fn(
-                                                move || crate::icons::Icon::Close,
-                                                || false,
-                                                move || notch_theme.get().on_surface(),
-                                                16.0,
-                                            ))
-                                            .style(move || {
-                                                Style::new()
-                                                    .width(28.0)
-                                                    .height(28.0)
-                                                    .radius(10.0)
-                                                    .background(notch_theme.get().surface_container_high())
-                                            })
-                                            .on_click({
-                                                let ce = close_escape_hub.clone();
-                                                move |cx| {
-                                                    (*ce)(cx);
-                                                }
-                                            }),
-                                        ),
-                                    ),
-                            )
-                            .child(
-                                Column::new()
-                                    .style(move || {
-                                        Style::new()
-                                            .width((w_now.get() - 44.0 - 12.0).max(1.0))
-                                            .height((h_now.get() - 30.0).max(0.0))
-                                            .padding(0, 12)
-                                            .padding_bottom(HUB_BODY_PAD_BOTTOM as u32)
-                                    })
-                                    .children_keyed(
-                                        move || vec![(current_tab.get(), state() == 2)],
-                                        |(tab, expanded)| (tab.clone(), *expanded),
-                                        move |cx, item| {
-                                            let (tab, _expanded) = item.get();
-                                            let tab = tab.as_str();
-                                            crate::hub::tab_body(
-                                                cx,
-                                                tab,
-                                                globals.clone(),
-                                                theme,
-                                                tab_layout.get(),
-                                                ocr_texts.clone(),
-                                                on_select.clone(),
-                                            )
-                                        },
-                                    ),
-                            );
-                        let content = Row::new()
+                        let body = Column::new()
                             .style(move || {
                                 Style::new()
                                     .width(w_now.get())
-                                    .height(h_now.get())
-                                    .clip(true)
-                                    .opacity(hub_a.get() * opacity_signal.get())
+                                    .height((h_now.get() - header_h.get()).max(0.0))
+                                    .padding(0, 12)
+                                    .padding_bottom(HUB_BODY_PAD_BOTTOM as u32)
                             })
-                            .child(rail)
-                            .child(Column::new().style(move || {
-                                Style::new()
-                                    .width(1.0)
-                                    .height(HUB_BODY_H)
-                                    .background(notch_theme.get().outline_variant())
-                            }))
-                            .child(content);
+                            .children_keyed(
+                                move || vec![(current_tab.get(), state() == 2)],
+                                |(tab, expanded)| (tab.clone(), *expanded),
+                                move |cx, item| {
+                                    let (tab, _expanded) = item.get();
+                                    let tab = tab.as_str();
+                                    crate::hub::tab_body(
+                                        cx,
+                                        tab,
+                                        globals.clone(),
+                                        theme,
+                                        tab_layout.get(),
+                                        ocr_texts.clone(),
+                                        on_select.clone(),
+                                    )
+                                },
+                            );
+                        let content = Column::new().child(header).child(body).style(move || {
+                            Style::new()
+                                .width(w_now.get())
+                                .height(h_now.get())
+                                .clip(true)
+                                .opacity(hub_a.get() * opacity_signal.get())
+                        });
                         let stop_grace_background_click = Rc::clone(&stop_grace_background);
                         let close_bg = Rc::new(close.clone());
                         let background =

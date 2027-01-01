@@ -595,11 +595,7 @@ pub fn default_hub_tab() -> String {
     let configured = load_config().general.default_peek_tab;
     match configured.as_str() {
         "Nook" | "" => "Home".to_owned(),
-        label
-            if HUB_TABS.contains(&label) =>
-        {
-            label.to_owned()
-        }
+        label if HUB_TABS.contains(&label) => label.to_owned(),
         _ => "Home".to_owned(),
     }
 }

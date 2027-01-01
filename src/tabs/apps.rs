@@ -357,11 +357,7 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Button {
                     out.push(app);
                 }
             }
-            if out.is_empty() {
-                all
-            } else {
-                out
-            }
+            if out.is_empty() { all } else { out }
         } else if mode == "Providers" {
             all.into_iter()
                 .filter(|app| app.exec.to_lowercase().contains("flatpak"))

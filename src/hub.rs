@@ -3,14 +3,13 @@
 use crate::globals::AppearanceGlobals;
 use crate::shell::TabLayout;
 use crate::tabs::{
-    apps_tab, audio_tab, bluetooth_tab, calendar_tab, clipboard_tab, home_tab, media_tab, monitor_tab,
-    network_tab, notes_tab, notifs_tab, power_tab, settings_tab, shelf_tab, system_tab, timer_tab,
-    wallpaper_tab, weather_tab,
+    apps_tab, audio_tab, bluetooth_tab, calendar_tab, clipboard_tab, home_tab, media_tab,
+    monitor_tab, network_tab, notes_tab, notifs_tab, power_tab, settings_tab, shelf_tab,
+    system_tab, timer_tab, wallpaper_tab, weather_tab,
 };
 use crate::theme::Theme;
 use crabshell::prelude::*;
 use crabshell_reactive::Memo;
-
 
 #[allow(dead_code)]
 pub fn tab_body(

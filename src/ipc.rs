@@ -11,6 +11,7 @@ pub fn register(
     cx: &Cx,
     peek: Signal<bool>,
     expanded: Signal<bool>,
+    bar_expanded: Signal<bool>,
     current_tab: Signal<String>,
     toggle_pin: impl Fn() + 'static + Clone,
 ) {
@@ -23,12 +24,14 @@ pub fn register(
 
     // `crabshell ipc notch peek` -> force the peek state open.
     cx.ipc("notch", "peek", move |_| {
+        bar_expanded.set(false);
         peek.set(true);
         Ok("peek".into())
     });
 
     // `crabshell ipc notch expand` -> expand into the full hub (state 2).
     cx.ipc("notch", "expand", move |_| {
+        bar_expanded.set(false);
         expanded.set(true);
         peek.set(false);
         Ok("expand".into())
@@ -36,6 +39,7 @@ pub fn register(
 
     // `crabshell ipc notch collapse` -> close back to the pill.
     cx.ipc("notch", "collapse", move |_| {
+        bar_expanded.set(false);
         expanded.set(false);
         peek.set(false);
         Ok("collapse".into())
@@ -45,6 +49,7 @@ pub fn register(
     cx.ipc("notch", "tab", move |args| {
         let name = args.first().cloned().unwrap_or_default();
         current_tab.set(name.clone());
+        bar_expanded.set(false);
         expanded.set(true);
         peek.set(false);
         Ok(name)

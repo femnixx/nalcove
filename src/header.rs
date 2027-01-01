@@ -4,8 +4,8 @@
 //! Two rows: the primary tabs (Home … Monitor) plus a More toggle that shows
 //! the secondary overflow row (Clipboard … Settings), and a top-right status
 //! cluster with the date/time, a battery pill, and pin / collapse-to-peek /
-//! close actions. All eleven primary tabs are functional; the secondary row
-//! renders placeholders.
+//! close actions. All eighteen tabs are functional; the secondary row is
+//! revealed by the More toggle.
 //!
 //! Icons come from the typed [`Icon`] enum rendered by [`crate::ui::m3_icon_fn`
 //! with Material Symbols Rounded: active tabs use a `secondary_container` pill
@@ -21,7 +21,7 @@ use crate::ui::{expressive_spring, m3_icon, m3_icon_fn, state_layer_transition};
 use crabshell::prelude::*;
 
 /// Primary tab order, matching `NotchXHeader.qml`'s first row.
-const PRIMARY_TABS: [(&str, Icon); 11] = [
+pub(crate) const PRIMARY_TABS: [(&str, Icon); 11] = [
     ("Home", Icon::Home),
     ("Media", Icon::Media),
     ("Shelf", Icon::Shelf),
@@ -36,7 +36,7 @@ const PRIMARY_TABS: [(&str, Icon); 11] = [
 ];
 
 /// Secondary tab order, matching the QML's More row.
-const SECONDARY_TABS: [(&str, Icon); 7] = [
+pub(crate) const SECONDARY_TABS: [(&str, Icon); 7] = [
     ("Clipboard", Icon::Clipboard),
     ("Bluetooth", Icon::Bluetooth),
     ("Network", Icon::Network),
@@ -47,7 +47,7 @@ const SECONDARY_TABS: [(&str, Icon); 7] = [
 ];
 
 /// Functional tabs (all primary tabs plus the secondary overflow tabs).
-fn is_functional(label: &str) -> bool {
+pub(crate) fn is_functional(label: &str) -> bool {
     matches!(
         label,
         "Home"
@@ -69,6 +69,34 @@ fn is_functional(label: &str) -> bool {
             | "Weather"
             | "Settings"
     )
+}
+
+pub(crate) fn all_tabs(current_tab: Signal<String>) -> Vec<(&'static str, Icon)> {
+    let visible = crate::tabs::visible_hub_tabs();
+    let visible_label = |label: &str| visible.is_empty() || visible.iter().any(|tab| tab == label);
+    let mut tabs: Vec<(&'static str, Icon)> = PRIMARY_TABS
+        .iter()
+        .copied()
+        .chain(SECONDARY_TABS.iter().copied())
+        .filter(|(label, _)| visible_label(label))
+        .collect();
+    let current = current_tab.get();
+    if !visible.iter().any(|tab| tab == &current) && is_functional(&current) {
+        if let Some((label, icon)) = PRIMARY_TABS
+            .iter()
+            .copied()
+            .find(|(label, _)| *label == current)
+        {
+            tabs.push((label, icon));
+        } else if let Some((label, icon)) = SECONDARY_TABS
+            .iter()
+            .copied()
+            .find(|(label, _)| *label == current)
+        {
+            tabs.push((label, icon));
+        }
+    }
+    tabs
 }
 
 fn has_active_secondary(current_tab: Signal<String>) -> impl Fn() -> bool + Copy + 'static {

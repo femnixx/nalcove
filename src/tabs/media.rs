@@ -320,7 +320,7 @@ pub fn media_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     };
     let len_secs = length.get().map_or(0.0, |d| d.as_secs_f32());
     let _pos_secs = position.get().map_or(0.0, |d| d.as_secs_f32());
-    let content_w = layout.content_width - layout.content_height - 300.0 - 40.0;
+    let content_w = layout.content_width - layout.content_height - 300.0 - 2.0 * SPACE_XL;
 
     let scrub_row = Row::new()
         .gap(PANE_GAP as u32)

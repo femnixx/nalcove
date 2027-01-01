@@ -89,11 +89,13 @@ pub fn panel(cx: &Cx) -> Stack {
                         move || theme_close.on_surface(),
                         16.0,
                     ))
-                    .style(Style::new()
-                        .width(28.0)
-                        .height(28.0)
-                        .radius(14.0)
-                        .background(theme_close_bg.surface_container_high())),
+                    .style(
+                        Style::new()
+                            .width(28.0)
+                            .height(28.0)
+                            .radius(14.0)
+                            .background(theme_close_bg.surface_container_high()),
+                    ),
                 ),
             ),
     );

@@ -4,6 +4,7 @@
 
 mod art;
 mod bar;
+mod bar_hub;
 mod control_center;
 mod globals;
 mod header;
@@ -38,6 +39,9 @@ fn main() {
     crabshell::run(|cx| {
         let peek = cx.signal(false);
         let expanded = cx.signal(false);
+        let bar_expanded = cx.signal(false);
+        let bar_hub_active = cx.signal(false);
+        let current_tab = cx.signal(crate::tabs::default_hub_tab());
         // True while any output's notch is hovered. The peek/expanded state is
         // shared by the per-output windows, but each output must not collapse
         // it while another output is being hovered (that loop is the bug).
@@ -189,19 +193,41 @@ fn main() {
             let globals = globals.clone();
             let toggle_pin = Rc::clone(&toggle_pin);
             vec![
-                bar::window(cx, o, placement, globals.clone()),
+                bar::window(
+                    cx,
+                    o,
+                    placement,
+                    globals.clone(),
+                    expanded.clone(),
+                    bar_expanded.clone(),
+                    peek.clone(),
+                    current_tab.clone(),
+                ),
                 notch::window(
                     cx,
                     o,
                     peek,
-                    expanded,
+                    expanded.clone(),
+                    bar_expanded.clone(),
+                    bar_hub_active.clone(),
                     peek_locked,
                     toggle_pin,
                     any_hovered,
                     Rc::clone(&windows_hovereds),
                     ocr_texts,
+                    current_tab.clone(),
                     placement,
                     globals.clone(),
+                ),
+                bar_hub::window(
+                    cx,
+                    o,
+                    placement,
+                    globals.clone(),
+                    bar_expanded.clone(),
+                    bar_hub_active.clone(),
+                    current_tab.clone(),
+                    ocr_texts.clone(),
                 ),
                 osd_for_output.window(cx, o, osd_enabled),
                 crate::control_center::ControlCenter::new(cx, &globals).window(

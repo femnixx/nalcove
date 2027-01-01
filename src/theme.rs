@@ -24,6 +24,7 @@ pub const ICON_MICROPHONE_MUTED: &str = "mic_off";
 // ---- Geometry ----
 pub const PILL_W: f32 = 290.0;
 pub const PILL_H: f32 = 38.0;
+pub const BAR_H: f32 = 28.0;
 pub const PEEK_W: f32 = 495.0;
 pub const PEEK_H: f32 = 158.0;
 // Peek (state 1) body layout: media column | calendar column, with the
@@ -41,7 +42,7 @@ pub const FLARE: f32 = 12.0;
 // State 2 (expanded hub) geometry. The hub is 1040 wide; the body is the
 // shared tab budget. The monitor inspector scrolls internally, so the body
 // stays compact instead of growing to fit its content.
-pub const HUB_W: f32 = 620.0;
+pub const HUB_W: f32 = 1040.0;
 pub const HUB_BODY_H: f32 = 304.0;
 pub const HUB_BODY_PAD_BOTTOM: f32 = 12.0;
 // Header spacing: asymmetric vertical padding, roomy chips and a clear gap
