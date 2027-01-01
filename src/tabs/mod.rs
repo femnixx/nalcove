@@ -53,7 +53,7 @@ pub(crate) fn card(_width: f32, _height: f32, _radius: f32, theme: Memo<Theme>) 
         .style(
             Style::new()
                 .background(theme.get().card_fill())
-                .border(1.0, Theme::card_border())
+                .border(1.0, theme.get().card_border())
                 .radius(CARD_RADIUS),
         )
         .padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)

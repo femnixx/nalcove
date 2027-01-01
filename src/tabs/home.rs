@@ -17,10 +17,6 @@ const GAP: u32 = 10;
 const BANNER_H: f32 = 130.0;
 const TILE_H: f32 = 68.0;
 const TILE_GAP: f32 = 8.0;
-const TILE_RADIUS: f32 = RADIUS_MD;
-const TILE_ACTIVE_BG: Color = Color::rgba(245, 230, 153, 255);
-const TILE_ACTIVE_INK: Color = Color::rgba(24, 26, 40, 255);
-const CARD_SURFACE: Color = Color::rgba(27, 29, 43, 255);
 
 fn read_uptime_secs() -> f64 {
     std::fs::read_to_string("/proc/uptime")
@@ -131,74 +127,6 @@ fn transport_button(
     })
     .cursor(CursorShape::Pointer)
     .on_click(move |_cx| on_click())
-}
-
-fn quick_tile(
-    theme: Memo<Theme>,
-    label: &'static str,
-    glyph: &'static str,
-    active: impl Fn() -> bool + 'static + Clone,
-    on_click: impl Fn() + 'static + Clone,
-    width: f32,
-    height: f32,
-) -> Button {
-    let active_icon = active.clone();
-    let active_label = active.clone();
-    let active_style = active.clone();
-    let on_click = on_click.clone();
-    Button::new(
-        Column::new()
-            .gap(3)
-            .align(Align::Center)
-            .justify(Justify::Center)
-            .child(
-                Text::new(move || glyph.to_string())
-                    .selectable(false)
-                    .style(move || {
-                        let on = active_icon();
-                        Style::new()
-                            .width(18.0)
-                            .height(18.0)
-                            .font(crate::icons::icon_font(18.0, on))
-                            .color(if on {
-                                TILE_ACTIVE_INK
-                            } else {
-                                theme.get().palette.text_muted
-                            })
-                    }),
-            )
-            .child(Text::new(label).style(move || {
-                let on = active_label();
-                Style::new().font(type_label_small()).color(if on {
-                    TILE_ACTIVE_INK
-                } else {
-                    theme.get().palette.text_muted
-                })
-            })),
-    )
-    .style(move || {
-        let on = active_style();
-        Style::new()
-            .width(width)
-            .height(height)
-            .radius(TILE_RADIUS)
-            .background(if on { TILE_ACTIVE_BG } else { CARD_SURFACE })
-            .border(
-                1.0,
-                if on {
-                    TILE_ACTIVE_BG
-                } else {
-                    Color::rgba(255, 255, 255, 20)
-                },
-            )
-            .color(if on {
-                TILE_ACTIVE_INK
-            } else {
-                theme.get().palette.text_muted
-            })
-    })
-    .cursor(CursorShape::Pointer)
-    .on_click(move |_| on_click())
 }
 
 pub fn home_tab(
@@ -466,8 +394,8 @@ pub fn home_tab(
     let media_card = m3_card(theme)
         .style(
             Style::new()
-                .background(CARD_SURFACE)
-                .border(1.0, Color::rgba(255, 255, 255, 20))
+                .background(theme.get().card_fill())
+                .border(1.0, theme.get().card_border())
                 .radius(CARD_RADIUS)
                 .clip(true)
                 .width(left_w)
@@ -600,8 +528,8 @@ pub fn home_tab(
     let clock_card = m3_card(theme)
         .style(
             Style::new()
-                .background(CARD_SURFACE)
-                .border(1.0, Color::rgba(255, 255, 255, 20))
+                .background(theme.get().card_fill())
+                .border(1.0, theme.get().card_border())
                 .radius(CARD_RADIUS)
                 .clip(true)
                 .width(left_w)
@@ -730,7 +658,7 @@ pub fn home_tab(
                 4 => dnd_click.update(|v| *v = !*v),
                 _ => perf_click.update(|v| *v = !*v),
             };
-            quick_tile(theme, label, glyph, active, on_click, tile_w, tile_h)
+            m3_quick_tile(theme, label, glyph, active, on_click, tile_w, tile_h)
         }
     };
 
@@ -752,12 +680,12 @@ pub fn home_tab(
                 .gradient(
                     Gradient::linear(
                         90.0,
-                        Color::rgba(36, 58, 104, 240),
-                        Color::rgba(19, 21, 32, 240),
+                        theme.get().surface_container_high(),
+                        theme.get().surface_container_lowest(),
                     )
-                    .stop(0.35, Color::rgba(44, 70, 124, 220)),
+                    .stop(0.35, theme.get().surface_container()),
                 )
-                .border(1.0, Color::rgba(255, 255, 255, 20))
+                .border(1.0, theme.get().card_border())
                 .radius(CARD_RADIUS)
                 .clip(true)
                 .width(w)
@@ -775,7 +703,9 @@ pub fn home_tab(
                                 .width(40.0)
                                 .height(40.0)
                                 .radius(20.0)
-                                .background(Color::rgba(255, 255, 255, 24)),
+                                .background(
+                                    theme.get().surface_container_highest().with_alpha(0.5),
+                                ),
                         )
                         .align(Align::Center)
                         .justify(Justify::Center)

@@ -111,7 +111,7 @@ pub fn window(
             .padding(0, 0)
             .radius(8.0)
             .background(t.palette.tonal.surface_container_highest.with_alpha(a))
-            .border(1.0, Theme::card_border())
+            .border(1.0, t.card_border())
     })
     .on_click(close);
 
@@ -220,7 +220,7 @@ pub fn window(
         Style::new()
             .width(1.0)
             .height(BODY_H)
-            .background(Theme::card_border())
+            .background(theme.get().card_border())
     });
 
     let body = Row::new()
@@ -322,7 +322,7 @@ fn hub_panel_bg(theme: Memo<Theme>) -> Canvas {
         let t = theme.get();
         let path = hub_panel_path(PANEL_W, PANEL_H, RADIUS);
         pen.fill(&path, t.hub_surface());
-        pen.stroke(&path, &Stroke::new(1.0, Theme::card_border()));
+        pen.stroke(&path, &Stroke::new(1.0, t.card_border()));
     })
     .style(Style::new().width(PANEL_W).height(PANEL_H).clip(true))
 }

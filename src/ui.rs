@@ -235,8 +235,8 @@ pub fn surface_card(
     })
 }
 
-/// Default card: `#1B1D2B` fill with a 1px white 8% rim, 14dp radius and
-/// 14dp padding, filling its parent bounds.
+/// Default card: elevated surface fill with a 1px outline rim, 14dp radius
+/// and 14dp padding, filling its parent bounds.
 pub fn m3_card(theme: Memo<Theme>) -> Column {
     Column::new()
         .padding(CARD_PADDING as u32, CARD_PADDING as u32)
@@ -244,7 +244,7 @@ pub fn m3_card(theme: Memo<Theme>) -> Column {
             let t = theme.get();
             Style::new()
                 .background(t.card_fill())
-                .border(1.0, Theme::card_border())
+                .border(1.0, t.card_border())
                 .radius(CARD_RADIUS)
                 .clip(true)
         })
@@ -258,10 +258,104 @@ pub fn m3_card_compact(theme: Memo<Theme>) -> Column {
             let t = theme.get();
             Style::new()
                 .background(t.card_fill())
-                .border(1.0, Theme::card_border())
+                .border(1.0, t.card_border())
                 .radius(CARD_RADIUS)
                 .clip(true)
         })
+}
+
+/// Reusable quick-toggle tile: icon over a label, solid primary/accent when
+/// active and the card surface with an outline rim when inactive.
+pub fn m3_quick_tile(
+    theme: Memo<Theme>,
+    label: &'static str,
+    glyph: &'static str,
+    active: impl Fn() -> bool + 'static + Clone,
+    on_click: impl Fn() + 'static + Clone,
+    width: f32,
+    height: f32,
+) -> Button {
+    let active_icon = active.clone();
+    let active_label = active.clone();
+    let active_style = active.clone();
+    let on_click = on_click.clone();
+    Button::new(
+        Column::new()
+            .gap(3)
+            .align(Align::Center)
+            .justify(Justify::Center)
+            .child(
+                Text::new(move || glyph.to_string())
+                    .selectable(false)
+                    .style(move || {
+                        let on = active_icon();
+                        Style::new()
+                            .width(18.0)
+                            .height(18.0)
+                            .font(crate::icons::icon_font(18.0, on))
+                            .color(if on {
+                                theme.get().on_primary()
+                            } else {
+                                theme.get().palette.text_muted
+                            })
+                    }),
+            )
+            .child(Text::new(label).style(move || {
+                let on = active_label();
+                Style::new().font(type_label_small()).color(if on {
+                    theme.get().on_primary()
+                } else {
+                    theme.get().palette.text_muted
+                })
+            })),
+    )
+    .style(move || {
+        let on = active_style();
+        Style::new()
+            .width(width)
+            .height(height)
+            .radius(RADIUS_MD)
+            .background(if on {
+                theme.get().primary()
+            } else {
+                theme.get().card_fill()
+            })
+            .border(
+                1.0,
+                if on {
+                    theme.get().primary()
+                } else {
+                    theme.get().card_border()
+                },
+            )
+            .color(if on {
+                theme.get().on_primary()
+            } else {
+                theme.get().palette.text_muted
+            })
+    })
+    .cursor(CursorShape::Pointer)
+    .on_click(move |_| on_click())
+}
+
+/// Section header: title on the left and a row of actions on the right.
+#[allow(dead_code)]
+pub fn m3_section_header(
+    theme: Memo<Theme>,
+    title: impl Into<String>,
+    actions: impl Fn() -> Row + 'static + Clone,
+) -> Row {
+    Row::new()
+        .gap(8)
+        .align(Align::Center)
+        .style(Style::new().width(TAB_CONTENT_W).height(28.0))
+        .child(Text::new(title.into()).style(move || {
+            Style::new()
+                .font(type_tab_title())
+                .color(theme.get().palette.text)
+        }))
+        .child(Spacer::new().style(Style::new().grow(1.0)))
+        .child(actions())
 }
 
 /// M3 NavigationDrawer-style pill row. Active items use

@@ -17,7 +17,7 @@
 //! outer silhouette (ear curves, walls, bottom corners) but skips the top
 //! edge, so the notch fuses into the bezel.
 
-use crate::theme::{FLARE, Theme, with_alpha};
+use crate::theme::{FLARE, Theme};
 use crabshell::prelude::*;
 use crabshell_ui::Gradient;
 
@@ -204,12 +204,19 @@ fn bar_outer_path_inset(w: f32, h: f32, r: f32, d: f32) -> Path {
 /// Builds the bar backing `Canvas` with the notch's vampire-ear top corners and
 /// rounded bottom corners. The canvas is exactly the bar strip, so the silhouette
 /// is the whole surface.
-pub fn bar_shape(w: Memo<f32>, h: f32, r: f32, theme: Memo<Theme>) -> Canvas {
+pub fn bar_shape(
+    w: Memo<f32>,
+    h: f32,
+    r: f32,
+    theme: Memo<Theme>,
+    hub_open: Signal<bool>,
+) -> Canvas {
     Canvas::new(move |pen| {
         let w = w.get();
         let theme = theme.get();
+        let fill = theme.hub_surface();
         let outer = bar_outer_path(w, h, r);
-        pen.fill(&outer, with_alpha(theme.surface_container_high(), 255));
+        pen.fill(&outer, fill);
         let sheen = Gradient::linear(
             180.0,
             Color::rgba(255, 255, 255, 20),
@@ -221,6 +228,14 @@ pub fn bar_shape(w: Memo<f32>, h: f32, r: f32, theme: Memo<Theme>) -> Canvas {
         pen.stroke(&outer, &stroke);
         let inner = bar_outer_path_inset(w, h, r, 1.0);
         pen.stroke(&inner, &Stroke::new(1.0, theme.specular_rim()));
+        if hub_open.get() {
+            // Erase the bar's bottom rim across the throat so the hub ears and
+            // walls continue the outline instead of meeting a horizontal line.
+            let gap = crate::theme::HUB_W.min(w);
+            let x0 = (w - gap) / 2.0;
+            let throat = Path::rect(Rect::new(x0, h - 1.0, gap, 1.0));
+            pen.fill(&throat, fill);
+        }
     })
     .style(move || {
         let w = w.get();

@@ -340,7 +340,13 @@ pub fn window(
 
     let content = Stack::new()
         .style(move || Style::new().width(bar_w.get()).height(BAR_H))
-        .child(crate::shape::bar_shape(bar_w, BAR_H, 12.0, theme))
+        .child(crate::shape::bar_shape(
+            bar_w,
+            BAR_H,
+            12.0,
+            theme,
+            bar_expanded.clone(),
+        ))
         .child(left)
         .child(pill)
         .child(right);

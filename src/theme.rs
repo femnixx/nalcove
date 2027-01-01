@@ -88,8 +88,6 @@ pub const TAB_CONTENT_W: f32 = EXPANDED_W - (TAB_MARGIN_X * 2.0);
 pub const TAB_CONTENT_H: f32 = EXPANDED_H - TAB_MARGIN_TOP - TAB_MARGIN_BOTTOM;
 pub const PANE_GAP: f32 = 10.0;
 pub const CARD_RADIUS: f32 = 14.0;
-pub const CARD_BG: Color = Color::hex("#1B1D2B");
-pub const HUB_BG: Color = Color::hex("#131520");
 pub const CARD_PADDING: f32 = 14.0;
 pub const CARD_PADDING_COMPACT: f32 = 14.0;
 
@@ -1155,9 +1153,9 @@ impl Theme {
         }
     }
 
-    /// Shared 1px card rim.
-    pub fn card_border() -> Color {
-        Color::rgba(255, 255, 255, 20)
+    /// Shared 1px card rim from the outline token at low alpha.
+    pub fn card_border(&self) -> Color {
+        self.palette.border.with_alpha(0.18)
     }
 
     /// Translucent raised-card fill in the card surface tone, slightly more
@@ -1165,14 +1163,17 @@ impl Theme {
     pub fn card_fill(&self) -> Color {
         let base = (self.effective_background_opacity() + 0.05).min(1.0);
         let base = self.shell_opacity(base);
-        with_alpha(CARD_BG, (base * 255.0).round() as u8)
+        with_alpha(self.surface_container(), (base * 255.0).round() as u8)
     }
 
-    /// Translucent hub/bar base fill in the hub surface tone.
+    /// Translucent hub/bar base fill in the lowest surface tone.
     pub fn hub_surface(&self) -> Color {
         let base = (self.effective_background_opacity() + 0.05).min(1.0);
         let base = self.shell_opacity(base);
-        with_alpha(HUB_BG, (base * 255.0).round() as u8)
+        with_alpha(
+            self.surface_container_lowest(),
+            (base * 255.0).round() as u8,
+        )
     }
 
     /// Translucent recessed control fill, slightly more opaque than the base.
