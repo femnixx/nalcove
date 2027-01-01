@@ -4,7 +4,7 @@ use crate::globals::AppearanceGlobals;
 use crate::header::all_tabs;
 use crate::icons::Icon;
 use crate::shell::{TabLayout, WindowPlacement};
-use crate::theme::{BAR_H, TRANSPARENT, Theme, type_label_medium, type_label_small, with_alpha};
+use crate::theme::{BAR_H, FLARE, TRANSPARENT, Theme, type_label_medium, type_label_small, with_alpha};
 use crate::ui::m3_icon_fn;
 use crabshell::prelude::*;
 use crabshell_reactive::Memo;
@@ -278,15 +278,27 @@ pub fn window(
 }
 
 fn hub_panel_path(w: f32, h: f32, r: f32) -> Path {
+    let x0 = FLARE;
+    let x1 = w - FLARE;
     Path::new()
+        // Left vampire ear: outer top-left -> body wall.
         .move_to(Point::new(0.0, 0.0))
-        .line_to(Point::new(w, 0.0))
-        .line_to(Point::new(w, h - r))
-        .arc(Point::new(w - r, h - r), r, 90.0, -90.0)
-        .line_to(Point::new(r, h))
-        .arc(Point::new(r, h - r), r, 180.0, -90.0)
-        .line_to(Point::new(0.0, h - r))
-        .close()
+        .cubic_to(
+            Point::new(FLARE * 0.65, 0.0),
+            Point::new(x0, FLARE * 0.35),
+            Point::new(x0, FLARE),
+        )
+        .line_to(Point::new(x0, h - r))
+        .arc(Point::new(x0 + r, h - r), r, 180.0, -90.0)
+        .line_to(Point::new(x1 - r, h))
+        .arc(Point::new(x1 - r, h - r), r, 90.0, -90.0)
+        .line_to(Point::new(x1, FLARE))
+        // Right vampire ear: body wall -> outer top-right.
+        .cubic_to(
+            Point::new(x1, FLARE * 0.35),
+            Point::new(w - FLARE * 0.65, 0.0),
+            Point::new(w, 0.0),
+        )
 }
 
 fn hub_panel_bg(theme: Memo<Theme>) -> Canvas {

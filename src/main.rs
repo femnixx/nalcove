@@ -4,7 +4,6 @@
 
 mod art;
 mod bar;
-mod bar_hub;
 mod control_center;
 mod globals;
 mod header;
@@ -219,7 +218,7 @@ fn main() {
                     placement,
                     globals.clone(),
                 ),
-                bar_hub::window(
+                bar::hub::window(
                     cx,
                     o,
                     placement,
