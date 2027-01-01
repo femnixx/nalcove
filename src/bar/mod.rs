@@ -360,7 +360,7 @@ pub fn window(
     });
     PanelWindow::new(o)
         .anchors(Edge::Top | Edge::Left)
-        .width(move || bar_w.get().round().max(1.0) as u32)
+        .width(bar_w.get().round().max(1.0) as u32)
         .margins(move || {
             Margins::new(
                 0,
