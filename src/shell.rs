@@ -18,6 +18,7 @@ pub struct TabLayout {
     pub content_height: f32,
 }
 
+#[allow(dead_code)]
 impl TabLayout {
     /// `true` when the tab should use its compact (single-column) layout.
     pub fn is_compact(&self) -> bool {

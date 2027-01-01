@@ -1,23 +1,26 @@
-//! Tab 1 — Home: the five-column bento grid from `HomeTab.qml`.
+//! Tab 1 — Home: the compact bento grid described for Noctalia v5.8.0.
 //!
-//! Clock/status, output+input sliders with device dropdowns and brightness,
-//! a recent-notes card, Bluetooth devices, and a right column with the
-//! 2x5 workspace grid plus the 2x3 quick-toggle grid. Uses [`crate::ui`]
-//! primitives throughout so nothing can overflow `layout.content_width × layout.content_height`.
+//! A full-width system banner, a bottom row split 58/42 between a stacked
+//! media + clock/weather column and a 2x3 quick-toggle grid. Everything is
+//! sized from `TabLayout` so the hub stays inside its width/height budget.
 
 use std::time::{Duration, Instant};
 
 use crate::globals::AppearanceGlobals;
 use crate::icons::Icon;
 use crate::shell::TabLayout;
-use crate::tabs::{notes_path, run, small_icon_button, watch_change};
 use crate::theme::*;
 use crate::ui::*;
 use crabshell::prelude::*;
 
 const GAP: u32 = 10;
-#[allow(dead_code)]
-const CARD_RADIUS: f32 = RADIUS_LG;
+const BANNER_H: f32 = 130.0;
+const TILE_H: f32 = 68.0;
+const TILE_GAP: f32 = 8.0;
+const TILE_RADIUS: f32 = RADIUS_MD;
+const TILE_ACTIVE_BG: Color = Color::rgba(245, 230, 153, 255);
+const TILE_ACTIVE_INK: Color = Color::rgba(24, 26, 40, 255);
+const CARD_SURFACE: Color = Color::rgba(27, 29, 43, 255);
 
 fn read_uptime_secs() -> f64 {
     std::fs::read_to_string("/proc/uptime")
@@ -27,7 +30,6 @@ fn read_uptime_secs() -> f64 {
 }
 
 fn fetch_wifi_on() -> bool {
-    // Preferred: NetworkManager reports the radio state.
     if let Ok(out) = std::process::Command::new("nmcli")
         .args(["radio", "wifi"])
         .output()
@@ -35,13 +37,11 @@ fn fetch_wifi_on() -> bool {
         let text = String::from_utf8_lossy(&out.stdout);
         return text.trim().eq_ignore_ascii_case("enabled");
     }
-    // Fallback: rfkill lists blocked state.
     if let Ok(out) = std::process::Command::new("rfkill")
         .args(["list", "wifi"])
         .output()
     {
         let text = String::from_utf8_lossy(&out.stdout);
-        // "Soft blocked: no" / "Hard blocked: no" => radio is on.
         let soft_blocked = text
             .lines()
             .any(|l| l.trim().eq_ignore_ascii_case("Soft blocked: yes"));
@@ -50,7 +50,6 @@ fn fetch_wifi_on() -> bool {
             .any(|l| l.trim().eq_ignore_ascii_case("Hard blocked: yes"));
         !soft_blocked && !hard_blocked
     } else {
-        // No way to query; assume on so the UI isn't misleadingly off.
         true
     }
 }
@@ -63,6 +62,16 @@ fn format_uptime(secs: f64) -> String {
         format!("{}h {:02}m", h, m)
     } else {
         format!("{:02}m", m)
+    }
+}
+
+fn fmt_duration(d: Option<Duration>) -> String {
+    match d {
+        Some(d) => {
+            let secs = d.as_secs();
+            format!("{}:{:02}", secs / 60, secs % 60)
+        }
+        None => "--:--".to_string(),
     }
 }
 
@@ -93,6 +102,105 @@ fn condition_label(cond: Condition) -> &'static str {
     }
 }
 
+fn transport_button(
+    theme: Memo<Theme>,
+    icon: impl Fn() -> Icon + 'static + Clone,
+    filled: bool,
+    color: impl Fn() -> Color + 'static + Clone,
+    size: f32,
+    on_click: impl Fn() + 'static + Clone,
+) -> Button {
+    let icon = icon.clone();
+    let color_icon = color.clone();
+    let color_style = color.clone();
+    let on_click = on_click.clone();
+    Button::new(m3_icon_fn(
+        move || icon(),
+        move || filled,
+        move || color_icon(),
+        size,
+    ))
+    .style(move || {
+        Style::new()
+            .width(size)
+            .height(size)
+            .radius(size / 2.0)
+            .background(theme.get().surface_container_highest())
+            .border(0.0, Color::rgba(0, 0, 0, 0))
+            .color(color_style())
+    })
+    .cursor(CursorShape::Pointer)
+    .on_click(move |_cx| on_click())
+}
+
+fn quick_tile(
+    theme: Memo<Theme>,
+    label: &'static str,
+    glyph: &'static str,
+    active: impl Fn() -> bool + 'static + Clone,
+    on_click: impl Fn() + 'static + Clone,
+    width: f32,
+    height: f32,
+) -> Button {
+    let active_icon = active.clone();
+    let active_label = active.clone();
+    let active_style = active.clone();
+    let on_click = on_click.clone();
+    Button::new(
+        Column::new()
+            .gap(3)
+            .align(Align::Center)
+            .justify(Justify::Center)
+            .child(
+                Text::new(move || glyph.to_string())
+                    .selectable(false)
+                    .style(move || {
+                        let on = active_icon();
+                        Style::new()
+                            .width(18.0)
+                            .height(18.0)
+                            .font(crate::icons::icon_font(18.0, on))
+                            .color(if on {
+                                TILE_ACTIVE_INK
+                            } else {
+                                theme.get().palette.text_muted
+                            })
+                    }),
+            )
+            .child(Text::new(label).style(move || {
+                let on = active_label();
+                Style::new().font(type_label_small()).color(if on {
+                    TILE_ACTIVE_INK
+                } else {
+                    theme.get().palette.text_muted
+                })
+            })),
+    )
+    .style(move || {
+        let on = active_style();
+        Style::new()
+            .width(width)
+            .height(height)
+            .radius(TILE_RADIUS)
+            .background(if on { TILE_ACTIVE_BG } else { CARD_SURFACE })
+            .border(
+                1.0,
+                if on {
+                    TILE_ACTIVE_BG
+                } else {
+                    Color::rgba(255, 255, 255, 20)
+                },
+            )
+            .color(if on {
+                TILE_ACTIVE_INK
+            } else {
+                theme.get().palette.text_muted
+            })
+    })
+    .cursor(CursorShape::Pointer)
+    .on_click(move |_| on_click())
+}
+
 pub fn home_tab(
     cx: &Cx,
     globals: AppearanceGlobals,
@@ -100,188 +208,33 @@ pub fn home_tab(
     layout: TabLayout,
     _on_select: impl Fn(&str) + 'static + Clone,
 ) -> Column {
-    let audio = cx.audio();
-    let niri = cx.niri();
-    let bluetooth = cx.bluetooth();
+    let mpris = cx.mpris();
+    let players = mpris.players();
 
-    let blue_light = globals.signals.blue_light;
+    let blue_light = globals.signals.blue_light.clone();
+    let bluetooth_on = globals.signals.bluetooth.clone();
+    let bluetooth_powered = cx.signal(bluetooth_on.get());
 
-    let out_vol = cx.signal(50.0);
-    let in_vol = cx.signal(100.0);
-    let brightness_service = cx.brightness();
-    let brightness_service_for_effect = brightness_service.clone();
-    let brightness_devices = brightness_service.devices();
-    let initial_brightness = brightness_devices
-        .get()
-        .first()
-        .map(|device| device.brightness as f32 * 100.0 / device.max_brightness.max(1) as f32)
-        .unwrap_or(50.0);
-    let bright = cx.signal(initial_brightness);
-    let mut brightness_seeded = false;
-    let cols = layout.columns() as usize;
-    let card_w = layout.card_width(cols, GAP as f32);
-    let two_w = layout.card_width(2, GAP as f32);
-    let compact = layout.is_compact();
-    cx.effect(move || {
-        if !brightness_seeded {
-            if let Some(device) = brightness_devices.get().first() {
-                bright.set(device.brightness as f32 * 100.0 / device.max_brightness.max(1) as f32);
-                brightness_seeded = true;
-            }
-        }
-    });
-    let last_brightness_apply = std::cell::Cell::new(None::<u32>);
-    cx.effect(move || {
-        let percent = bright.get().round().clamp(0.0, 100.0) as u32;
-        let previous = last_brightness_apply.get();
-        last_brightness_apply.set(Some(percent));
-        if previous.is_none() {
-            return;
-        }
-        if previous != Some(percent) {
-            if let Some(device) = brightness_devices.get_untracked().first() {
-                brightness_service_for_effect.set(
-                    &device.name,
-                    (percent as f32 / 100.0 * device.max_brightness as f32).round() as u32,
-                );
-            }
-        }
-    });
-    let caffeine = cx.signal(false);
-    let mic_muted = cx.signal(false);
-    let out_muted = cx.signal(false);
-    let active_ws = cx.signal(1u32);
-    let notifs_dnd = cx.signal(false);
-    // Real-time Wi-Fi state: fetched via `nmcli radio wifi` (falls back to
-    // `rfkill list wifi` when nmcli is absent), polled every 3s and refreshed
-    // on toggle so the button reflects the live status.
     let wifi_on = cx.signal(fetch_wifi_on());
-    // Poll the live Wi-Fi state so the button tracks real hardware status.
     {
-        let wifi_on = wifi_on;
+        let wifi_on = wifi_on.clone();
         let poll = cx.interval(Duration::from_secs(3), move || {
             wifi_on.set(fetch_wifi_on());
         });
         let _ = poll;
     }
-    // Pomodoro: 25-minute focus session. The tick drops the remaining
-    // seconds; when it reaches zero the session stops and a notification fires.
-    // "Taken from timer.rs" (`cx.interval(Duration::from_secs(1), ...)` pattern).
-    let pomodoro = cx.signal(false);
-    let pomodoro_left = cx.signal(25u32 * 60);
-    {
-        let pomodoro = pomodoro;
-        let pomodoro_left = pomodoro_left;
-        let tick = cx.interval(Duration::from_secs(1), move || {
-            if !pomodoro.get() {
-                return;
-            }
-            if pomodoro_left.get() > 1 {
-                pomodoro_left.set(pomodoro_left.get() - 1);
-            } else {
-                pomodoro.set(false);
-                pomodoro_left.set(25u32 * 60);
-                let _ = std::process::Command::new("notify-send")
-                    .args([
-                        "-a",
-                        "Notch",
-                        "Pomodoro complete",
-                        "Your focus session is finished.",
-                    ])
-                    .spawn();
-            }
-        });
-        let _ = tick;
-    }
-    let niri_for_ws = niri.clone();
-    cx.effect(move || {
-        let all = niri_for_ws.workspaces().get();
-        if let Some(fw) = all.iter().find(|w| w.is_focused) {
-            active_ws.set(fw.idx);
-        }
-    });
 
-    let out_default = audio.default_sink();
-    let in_default = audio.default_source();
-    let sinks = audio.sinks();
-    let sources = audio.sources();
+    let caffeine = cx.signal(false);
+    let notifs_dnd = cx.signal(false);
+    let performance = cx.signal(false);
 
-    let out_percent =
-        cx.memo(move || out_default.with(|s| s.as_ref().map_or(50.0, |s| s.volume_percent as f32)));
-    let in_percent =
-        cx.memo(move || in_default.with(|s| s.as_ref().map_or(100.0, |s| s.volume_percent as f32)));
-
-    cx.effect(move || {
-        out_vol.set(out_percent.get());
-    });
-    cx.effect(move || {
-        in_vol.set(in_percent.get());
-    });
-    cx.effect(move || {
-        mic_muted.set(in_default.with(|s| s.as_ref().map_or(false, |s| s.muted)));
-    });
-    cx.effect(move || {
-        out_muted.set(out_default.with(|s| s.as_ref().map_or(false, |s| s.muted)));
-    });
-
-    let audio_out = audio.clone();
-    watch_change(cx, out_vol, move |v| {
-        if let Some(sink) = out_default.with(|s| s.clone()) {
-            audio_out.set_sink_volume(&sink.name, v as u32);
-        }
-    });
-    let audio_in = audio.clone();
-    watch_change(cx, in_vol, move |v| {
-        if let Some(source) = in_default.with(|s| s.clone()) {
-            audio_in.set_source_volume(&source.name, v as u32);
-        }
-    });
-    let audio_out_m = audio.clone();
-    let out_name_m = audio.default_sink();
-    cx.effect(move || {
-        let muted = out_muted.get();
-        if let Some(sink) = out_name_m.with(|s| s.clone()) {
-            audio_out_m.set_sink_mute(&sink.name, muted);
-        }
-    });
-    let audio_in_m = audio.clone();
-    let in_name_m = audio.default_source();
-    cx.effect(move || {
-        let muted = mic_muted.get();
-        if let Some(source) = in_name_m.with(|s| s.clone()) {
-            audio_in_m.set_source_mute(&source.name, muted);
-        }
-    });
-
-    let sink_label = move || {
-        let name = out_default.with(|s| s.as_ref().map(|s| s.name.clone()));
-        let desc = sinks.with(|list| {
-            name.as_ref().and_then(|n| {
-                list.iter()
-                    .find(|s| &s.name == n)
-                    .map(|s| s.description.clone())
-            })
-        });
-        desc.unwrap_or_else(|| name.unwrap_or_else(|| "Default Output".to_string()))
-    };
-    let source_label = move || {
-        in_default.with(|s| {
-            s.as_ref()
-                .map(|s| s.description.clone())
-                .unwrap_or_else(|| "Default Input".to_string())
-        })
-    };
-
-    // Clock + status.
     let clock = cx.clock(Precision::Second);
 
-    // Uptime signal.
     let uptime_secs = cx.signal(0.0f64);
     let _uptime_tick = cx.interval(Duration::from_secs(60), move || {
         uptime_secs.set(read_uptime_secs());
     });
 
-    // Weather signal (read location from ~/.config/notch-niri/weather.json, fall back to Berlin).
     let weather_location = std::fs::read_to_string(format!(
         "{}/.config/notch-niri/weather.json",
         std::env::var("HOME").unwrap_or_else(|_| ".".to_string())
@@ -310,23 +263,16 @@ pub fn home_tab(
         Some((temperature, Condition::from_wmo(code)))
     });
     weather_http.refresh();
-    let refresh_weather = move || weather_http.refresh();
     let _weather_interval = cx.interval(Duration::from_secs(60), move || {
         weather_http.refresh();
     });
 
-    // MPRIS media signals for mini player.
-    let mpris = cx.mpris();
-    let players = mpris.players();
-    // Pick the track to surface: the longest playing source, or the longest
-    // paused one if nothing is playing (so the user can hit play to resume).
-    // `None` only when there is no playing/paused player at all, in which case
-    // the widget shows an idle placeholder instead of a stale track/duration.
+    let niri = cx.niri();
+    let niri_ws = cx.memo(move || niri.workspaces().get().len());
+
     let active_player =
         cx.memo(move || players.with(|list| crate::tabs::media::select_display_player(list)));
     let mpris_length = cx.memo(move || active_player.with(|p| p.as_ref().and_then(|p| p.length)));
-    // Position is recomputed from the player's timestamp on every clock tick,
-    // so it never retains a stale position/duration from an old source.
     let mpris_clock = cx.clock(Precision::Second);
     let mpris_position = cx.memo(move || {
         let _ = mpris_clock.get();
@@ -392,1178 +338,548 @@ pub fn home_tab(
         }
     });
 
-    let clock_card = m3_card(theme)
+    let w = layout.content_width;
+    let h = layout.content_height;
+    let banner_h = BANNER_H.min(h * 0.42).max(96.0);
+    let bottom_h = (h - banner_h - GAP as f32).max(0.0);
+    let media_h = ((bottom_h - GAP as f32) * 0.52).clamp(96.0, BANNER_H);
+    let clock_h = (bottom_h - GAP as f32 - media_h).max(0.0);
+    let tile_h = ((bottom_h - 2.0 * TILE_GAP) / 3.0).clamp(40.0, TILE_H);
+    let grid_h = 3.0 * tile_h + 2.0 * TILE_GAP;
+    let left_w = (w * 0.58).floor();
+    let right_w = (w - left_w - GAP as f32).max(0.0);
+    let tile_w = ((right_w - TILE_GAP) / 2.0).max(0.0);
+    let media_content_w = (left_w - 28.0).max(1.0);
+    let buttons_w = 34.0;
+    let text_w = (media_content_w - 12.0 - buttons_w - 12.0).max(1.0);
+
+    let ap_prev = active_player.clone();
+    let ap_play = active_player.clone();
+    let ap_next = active_player.clone();
+    let mpris_prev = mpris.clone();
+    let mpris_play = mpris.clone();
+    let mpris_next = mpris.clone();
+    let on_prev = move || {
+        ap_prev.with(|p| {
+            if let Some(p) = p.as_ref() {
+                mpris_prev.previous(&p.id);
+            }
+        });
+    };
+    let on_play = move || {
+        ap_play.with(|p| {
+            if let Some(p) = p.as_ref() {
+                mpris_play.play_pause(&p.id);
+            }
+        });
+    };
+    let on_next = move || {
+        ap_next.with(|p| {
+            if let Some(p) = p.as_ref() {
+                mpris_next.next(&p.id);
+            }
+        });
+    };
+    let play_icon = move || {
+        if playing.get() {
+            Icon::Pause
+        } else {
+            Icon::Play
+        }
+    };
+    let status_word = move || {
+        if !has_player.get() {
+            "Nothing playing"
+        } else if playing.get() {
+            "Playing"
+        } else {
+            "Paused"
+        }
+    };
+
+    let art_tile = {
+        let theme = theme.clone();
+        let mpris_art = mpris_art.clone();
+        let art_reload = art_reload.clone();
+        move || {
+            let theme_memo = theme.clone();
+            Column::new()
+                .style(
+                    Style::new()
+                        .width(64.0)
+                        .height(64.0)
+                        .radius(10.0)
+                        .clip(true),
+                )
+                .children_keyed(
+                    move || {
+                        let path = mpris_art.get();
+                        let reload = art_reload.get();
+                        match path.as_ref().filter(|p| p.exists()) {
+                            Some(p) => vec![(p.clone(), reload)],
+                            None => vec![(std::path::PathBuf::new(), u32::MAX)],
+                        }
+                    },
+                    |(path, reload)| (path.clone(), *reload),
+                    move |_cx, item| {
+                        let (path, _reload) = item.get();
+                        let t = theme_memo.get();
+                        if path.as_os_str().is_empty() {
+                            Column::new()
+                                .style(
+                                    Style::new()
+                                        .width(64.0)
+                                        .height(64.0)
+                                        .radius(10.0)
+                                        .background(t.surface_container_highest()),
+                                )
+                                .align(Align::Center)
+                                .justify(Justify::Center)
+                                .child(m3_icon_fn(
+                                    move || Icon::Album,
+                                    move || true,
+                                    move || t.palette.accent,
+                                    24.0,
+                                ))
+                        } else {
+                            Column::new()
+                                .style(
+                                    Style::new()
+                                        .width(64.0)
+                                        .height(64.0)
+                                        .radius(10.0)
+                                        .clip(true),
+                                )
+                                .child(
+                                    Image::new(path.clone())
+                                        .decode_size((64, 64))
+                                        .fit(Fit::Cover)
+                                        .width(64)
+                                        .height(64),
+                                )
+                        }
+                    },
+                )
+        }
+    };
+
+    let media_card = m3_card(theme)
         .style(
             Style::new()
-                .width(if compact { two_w } else { card_w.min(140.0) })
-                .height(if compact { 70.0 } else { layout.content_height }),
+                .background(CARD_SURFACE)
+                .border(1.0, Color::rgba(255, 255, 255, 20))
+                .radius(CARD_RADIUS)
+                .clip(true)
+                .width(left_w)
+                .height(media_h),
         )
-        .padding(10, 8)
-        .gap(10)
+        .padding(14, 14)
+        .gap(12)
+        .child(art_tile())
         .child(
-            // Section 1: Clock + date + status pill + uptime.
-            Column::new()
+            Row::new()
+                .gap(12)
                 .align(Align::Center)
-                .gap(4)
+                .style(Style::new().width(media_content_w).height(media_h - 28.0))
                 .child(
-                    Row::new()
+                    Column::new()
+                        .align(Align::Start)
                         .gap(2)
-                        .align(Align::Center)
-                        .style(Style::new().height(30.0))
+                        .style(Style::new().width(text_w).clip(true))
                         .child(
-                            Text::new(move || clock.with(|c| c.strftime("%I:%M").to_string()))
+                            Text::new(move || mpris_title.get())
+                                .elide(Elide::End)
                                 .style(
                                     Style::new()
                                         .color(theme.get().palette.text)
-                                        .font(text_bold(22.0)),
+                                        .font(text_bold(15.0)),
                                 ),
                         )
                         .child(
-                            Text::new(move || clock.with(|c| c.strftime("%p").to_string())).style(
-                                Style::new()
-                                    .color(theme.get().palette.accent)
-                                    .font(text_bold(14.0)),
-                            ),
-                        ),
-                )
-                .child(
-                    Text::new(move || clock.with(|c| c.strftime("%A, %-d %b").to_string()))
-                        .elide(Elide::End)
-                        .style(
-                            Style::new()
-                                .color(theme.get().palette.text_muted)
-                                .font(text(14.0)),
-                        ),
-                )
-                .child(
-                    Row::new()
-                        .gap(8)
-                        .align(Align::Center)
-                        .style(Style::new().height(20.0))
-                        .child(
-                            Row::new()
-                                .gap(4)
-                                .align(Align::Center)
-                                .justify(Justify::Center)
+                            Text::new(move || mpris_artist.get())
+                                .elide(Elide::End)
                                 .style(
                                     Style::new()
-                                        .height(20.0)
-                                        .padding(0, 8)
-                                        .radius(RADIUS_SM)
-                                        .background(theme.get().palette.surface_alt)
-                                        .border(0.0, Color::rgba(0, 0, 0, 0)),
-                                )
-                                .child(
-                                    Column::new().style(
-                                        Style::new()
-                                            .width(6.0)
-                                            .height(6.0)
-                                            .radius(3.0)
-                                            .background(theme.get().palette.accent),
-                                    ),
-                                )
-                                .child(
-                                    Text::new("Niri · Wayland").style(
-                                        Style::new()
-                                            .color(theme.get().palette.text_muted)
-                                            .font(text(9.0)),
-                                    ),
-                                ),
-                        )
-                        .child(m3_icon_fn(
-                            move || Icon::Schedule,
-                            move || false,
-                            move || theme.get().palette.text_muted,
-                            12.0,
-                        ))
-                        .child(
-                            Text::new(move || format_uptime(uptime_secs.get())).style(
-                                Style::new()
-                                    .color(theme.get().palette.text_muted)
-                                    .font(text(9.0)),
-                            ),
-                        ),
-                ),
-        )
-        .child(
-            // Section 2: Weather Glance sub-card.
-            Column::new()
-                .align(Align::Center)
-                .gap(6)
-                .style(
-                    Style::new()
-                        .width(124.0)
-                        .background(theme.get().surface_container_highest())
-                        .border(0.0, Color::rgba(0, 0, 0, 0))
-                        .radius(RADIUS_MD),
-                )
-                .padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
-                .child(
-                    Row::new()
-                        .gap(4)
-                        .align(Align::Center)
-                        .style(Style::new().height(20.0))
-                        .child(m3_icon_fn(
-                            move || {
-                                weather_icon(
-                                    weather_now.with(|now| now.as_ref().map(|(_, cond)| *cond)),
-                                )
-                            },
-                            move || true,
-                            move || theme.get().palette.accent,
-                            18.0,
-                        ))
-                        .child(
-                            Text::new(move || {
-                                weather_now.with(|now| {
-                                    now.as_ref().map_or_else(
-                                        || "--°".to_string(),
-                                        |(temp, _)| format!("{:.0}°", temp),
-                                    )
-                                })
-                            })
-                            .style(
-                                Style::new()
-                                    .color(theme.get().palette.text)
-                                    .font(text_bold(14.0)),
-                            ),
-                        )
-                        .child(
-                            Text::new(move || {
-                                weather_now.with(|now| {
-                                    now.as_ref().map_or_else(
-                                        || "--".to_string(),
-                                        |(_, cond)| condition_label(*cond).to_string(),
-                                    )
-                                })
-                            })
-                            .elide(Elide::End)
-                            .style(
-                                Style::new()
-                                    .color(theme.get().palette.text_muted)
-                                    .font(text(10.0)),
-                            ),
-                        )
-                        .child(small_icon_button(Icon::Refresh, refresh_weather, theme)),
-                ),
-        )
-        .child(
-            // Section 3: Mini media player sub-card.
-            Column::new()
-                .align(Align::Center)
-                .gap(8)
-                .style(
-                    Style::new()
-                        .width(124.0)
-                        .background(theme.get().surface_container_highest())
-                        .border(0.0, Color::rgba(0, 0, 0, 0))
-                        .radius(RADIUS_MD),
-                )
-                .padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
-                .child(
-                    // Row 1: Track info (always visible; shows a "Nothing playing"
-                    // placeholder when idle, matching the peek Nook).
-                    Row::new()
-                        .gap(8)
-                        .align(Align::Center)
-                        .child(
-                            Column::new()
-                                .align(Align::Center)
-                                .justify(Justify::Center)
-                                .style(
-                                    Style::new()
-                                        .width(28.0)
-                                        .height(28.0)
-                                        .radius(6.0)
-                                        .background(theme.get().secondary_container()),
-                                )
-                                .children_keyed(
-                                    move || {
-                                        let path = mpris_art.get();
-                                        let reload = art_reload.get();
-                                        match path.as_ref().filter(|p| p.exists()) {
-                                            Some(p) => vec![(Some(p.clone()), reload)],
-                                            None => vec![(None, u32::MAX)],
-                                        }
-                                    },
-                                    |(path, reload)| (path.clone(), *reload),
-                                    move |_cx, item| {
-                                        let (path, _reload) = item.get();
-                                        Column::new().child(match path {
-                                            Some(p) => Column::new()
-                                                .align(Align::Center)
-                                                .justify(Justify::Center)
-                                                .child(
-                                                    Image::new(p.clone())
-                                                        .decode_size((28, 28))
-                                                        .fit(Fit::Cover)
-                                                        .width(28)
-                                                        .height(28),
-                                                ),
-                                            None => Column::new()
-                                                .align(Align::Center)
-                                                .justify(Justify::Center)
-                                                .child(m3_icon_fn(
-                                                    move || Icon::Media,
-                                                    move || true,
-                                                    move || theme.get().on_secondary_container(),
-                                                    14.0,
-                                                )),
-                                        })
-                                    },
+                                        .color(theme.get().palette.text_muted)
+                                        .font(text(11.0)),
                                 ),
                         )
                         .child(
-                            Column::new()
-                                .align(Align::Start)
-                                .gap(1)
-                                .style(Style::new().width(64.0).clip(true))
-                                .child(
-                                    Text::new(move || mpris_title.get())
-                                        .elide(Elide::End)
-                                        .style(
-                                            Style::new()
-                                                .color(theme.get().palette.text)
-                                                .font(text_bold(12.0)),
-                                        ),
-                                )
-                                .child(
-                                    Text::new(move || mpris_artist.get())
-                                        .elide(Elide::End)
-                                        .style(
-                                            Style::new()
-                                                .color(theme.get().palette.text_muted)
-                                                .font(text(10.0)),
-                                        ),
-                                ),
-                        ),
-                )
-                .child(
-                    // Thin progress bar, driven by the live position so it
-                    // never retains a stale value from a previous track.
-                    Row::new()
-                        .style(
-                            Style::new()
-                                .width(100.0)
-                                .height(3.0)
-                                .radius(RADIUS_PILL)
-                                .background(theme.get().surface_container()),
-                        )
-                        .child(Column::new().style(move || {
-                            let len = mpris_length.get().map_or(0.0, |d| d.as_secs_f32());
-                            let pos = mpris_position.get().map_or(0.0, |d| d.as_secs_f32());
-                            let frac = if len > 0.0 {
-                                (pos / len).clamp(0.0, 1.0)
-                            } else {
-                                0.0
-                            };
-                            Style::new()
-                                .width((100.0_f32 * frac).max(0.0))
-                                .height(3.0)
-                                .radius(RADIUS_PILL)
-                                .background(theme.get().palette.accent)
-                        }))
-                        .visible(move || has_player.get()),
-                )
-                .child(
-                    // Row 2: Transport controls.
-                    Row::new()
-                        .gap(12)
-                        .justify(Justify::Center)
-                        .align(Align::Center)
-                        .visible(move || has_player.get())
-                        .child(
-                            Button::new(m3_icon_fn(
-                                move || Icon::SkipPrevious,
-                                move || false,
-                                move || theme.get().palette.text_muted,
-                                14.0,
-                            ))
-                            .style(
-                                Style::new()
-                                    .width(28.0)
-                                    .height(28.0)
-                                    .radius(14.0)
-                                    .background(Color::rgba(0, 0, 0, 0))
-                                    .border(0.0, Color::rgba(0, 0, 0, 0)),
-                            )
-                            .cursor(CursorShape::Pointer)
-                            .on_click({
-                                let m_prev = mpris.clone();
-                                move |_| {
-                                    active_player.with(|p| {
-                                        if let Some(p) = p.as_ref() {
-                                            m_prev.previous(&p.id);
-                                        }
-                                    });
-                                }
-                            }),
-                        )
-                        .child(
-                            Button::new(m3_icon_fn(
-                                move || {
-                                    if playing.get() {
-                                        Icon::Pause
-                                    } else {
-                                        Icon::Play
-                                    }
-                                },
-                                move || true,
-                                move || theme.get().palette.text,
-                                16.0,
-                            ))
-                            .style(
-                                Style::new()
-                                    .width(32.0)
-                                    .height(32.0)
-                                    .radius(16.0)
-                                    .background(theme.get().surface_container_highest())
-                                    .border(0.0, Color::rgba(0, 0, 0, 0)),
-                            )
-                            .cursor(CursorShape::Pointer)
-                            .on_click({
-                                let m_play = mpris.clone();
-                                move |_| {
-                                    active_player.with(|p| {
-                                        if let Some(p) = p.as_ref() {
-                                            m_play.play_pause(&p.id);
-                                        }
-                                    });
-                                }
-                            }),
-                        )
-                        .child(
-                            Button::new(m3_icon_fn(
-                                move || Icon::SkipNext,
-                                move || false,
-                                move || theme.get().palette.text_muted,
-                                14.0,
-                            ))
-                            .style(
-                                Style::new()
-                                    .width(28.0)
-                                    .height(28.0)
-                                    .radius(14.0)
-                                    .background(Color::rgba(0, 0, 0, 0))
-                                    .border(0.0, Color::rgba(0, 0, 0, 0)),
-                            )
-                            .cursor(CursorShape::Pointer)
-                            .on_click({
-                                let m_next = mpris.clone();
-                                move |_| {
-                                    active_player.with(|p| {
-                                        if let Some(p) = p.as_ref() {
-                                            m_next.next(&p.id);
-                                        }
-                                    });
-                                }
-                            }),
-                        ),
-                ),
-        )
-        .child(Spacer::new().style(Style::new().grow(1.0)));
-
-    let audio_out = audio.clone();
-    let audio_in = audio.clone();
-    let brightness_service_for_bright = brightness_service.clone();
-
-    // Audio card: output/input sliders + device dropdowns + brightness.
-    let output_row = Row::new()
-        .gap(8)
-        .align(Align::Center)
-        .style(Style::new().width(200.0).height(20.0))
-        .child(
-            Button::new(
-                Text::new(move || {
-                    if out_muted.get() {
-                        ICON_SPEAKER_MUTED.to_string()
-                    } else {
-                        ICON_SPEAKER.to_string()
-                    }
-                })
-                .style(move || {
-                    Style::new().font(icon(13.0)).color(if out_muted.get() {
-                        theme.get().palette.danger
-                    } else {
-                        theme.get().palette.text_muted
-                    })
-                }),
-            )
-            .style(Style::new().width(18.0).height(24.0).radius(4.0))
-            .cursor(CursorShape::Pointer)
-            .on_click(move |_| out_muted.update(|v| *v = !*v)),
-        )
-        .child(m3_slider(cx, theme, out_vol, 0.0, 100.0, 128.0, move |v| {
-            if let Some(sink) = out_default.with(|s| s.clone()) {
-                audio_out.set_sink_volume(&sink.name, v as u32);
-            }
-        }))
-        .child(
-            Text::new(move || format!("{}%", out_vol.get().round() as u32)).style(move || {
-                let t = theme.get();
-                Style::new()
-                    .color(t.palette.text_muted)
-                    .font(text(13.0))
-                    .width(36.0)
-            }),
-        );
-
-    let mic_row = Row::new()
-        .gap(8)
-        .align(Align::Center)
-        .style(Style::new().width(200.0).height(20.0))
-        .child(
-            Button::new(
-                Text::new(move || {
-                    if mic_muted.get() {
-                        ICON_MICROPHONE_MUTED.to_string()
-                    } else {
-                        ICON_MICROPHONE.to_string()
-                    }
-                })
-                .style(move || {
-                    Style::new().font(icon(13.0)).color(if mic_muted.get() {
-                        theme.get().palette.danger
-                    } else {
-                        theme.get().palette.text_muted
-                    })
-                }),
-            )
-            .style(Style::new().width(18.0).height(24.0).radius(4.0))
-            .cursor(CursorShape::Pointer)
-            .on_click(move |_| mic_muted.update(|v| *v = !*v)),
-        )
-        .child(m3_slider(cx, theme, in_vol, 0.0, 100.0, 128.0, move |v| {
-            if let Some(source) = in_default.with(|s| s.clone()) {
-                audio_in.set_source_volume(&source.name, v as u32);
-            }
-        }))
-        .child(
-            Text::new(move || format!("{}%", in_vol.get().round() as u32)).style(move || {
-                let t = theme.get();
-                Style::new()
-                    .color(t.palette.text_muted)
-                    .font(text(13.0))
-                    .width(36.0)
-            }),
-        );
-
-    let brightness_row = Row::new()
-        .gap(8)
-        .align(Align::Center)
-        .style(Style::new().width(200.0).height(20.0))
-        .child(crate::ui::icon_text_fn(
-            move || crate::icons::Icon::Brightness,
-            move || false,
-            move || theme.get().palette.text_muted,
-            13.0,
-        ))
-        .child(m3_slider(cx, theme, bright, 0.0, 100.0, 128.0, move |v| {
-            if let Some(device) = brightness_devices.get_untracked().first() {
-                brightness_service_for_bright.set(
-                    &device.name,
-                    (v as f32 / 100.0 * device.max_brightness as f32).round() as u32,
-                );
-            }
-        }))
-        .child(
-            Text::new(move || format!("{}%", bright.get().round() as u32)).style(move || {
-                let t = theme.get();
-                Style::new()
-                    .color(t.palette.text_muted)
-                    .font(text(13.0))
-                    .width(36.0)
-            }),
-        );
-
-    // Device pickers: true toggleable M3 dropdowns.
-    let sink_audio = audio.clone();
-    let source_audio = audio.clone();
-    let out_open = cx.signal(false);
-    let in_open = cx.signal(false);
-    let sink_items = {
-        let sinks = sinks.clone();
-        move || {
-            sinks.with(|list| {
-                list.iter()
-                    .map(|s| (s.name.clone(), s.description.clone()))
-                    .collect::<Vec<_>>()
-            })
-        }
-    };
-    let source_items = {
-        let sources = sources.clone();
-        move || {
-            sources.with(|list| {
-                list.iter()
-                    .map(|s| (s.name.clone(), s.description.clone()))
-                    .collect::<Vec<_>>()
-            })
-        }
-    };
-    let sink_pick = {
-        let audio = sink_audio.clone();
-        let streams = audio.streams();
-        move |n: String| {
-            audio.set_default_sink(&n);
-            for stream in streams.with(|s| s.clone()) {
-                audio.move_stream(stream.index, &n);
-            }
-        }
-    };
-    let source_pick = {
-        let audio = source_audio.clone();
-        move |n: String| audio.set_default_source(&n)
-    };
-
-    let sink_dropdown = m3_dropdown(
-        cx,
-        theme,
-        out_open,
-        sink_label,
-        sink_items,
-        200.0,
-        PILL_BTN_H,
-        type_label_small,
-        move |n| {
-            sink_pick(n);
-            out_open.set(false);
-        },
-    );
-
-    let source_dropdown = m3_dropdown(
-        cx,
-        theme,
-        in_open,
-        source_label,
-        source_items,
-        200.0,
-        PILL_BTN_H,
-        type_label_small,
-        move |n| {
-            source_pick(n);
-            in_open.set(false);
-        },
-    );
-
-    let audio_card = m3_card(theme)
-        .style(
-            Style::new()
-                .width(if compact { two_w } else { card_w.min(215.0) })
-                .height(if compact {
-                    100.0
-                } else {
-                    layout.content_height
-                }),
-        )
-        .padding(CARD_PADDING_COMPACT as u32, 8)
-        .gap(PANE_GAP as u32)
-        .justify(Justify::Center)
-        .child(output_row)
-        .child(sink_dropdown)
-        .child(mic_row)
-        .child(source_dropdown)
-        .child(brightness_row);
-
-    // NOTES card with recent lines + quick-open.
-    let notes_file = cx.file_view(notes_path());
-    let note_text = notes_file.text();
-    let recent = cx.memo(move || {
-        note_text.with(|t| {
-            t.as_deref()
-                .map(|t| {
-                    t.lines()
-                        .filter(|l| !l.trim().is_empty())
-                        .take(3)
-                        .map(|l| l.trim().to_string())
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default()
-        })
-    });
-    let notes_card = m3_card(theme)
-        .style(
-            Style::new()
-                .width(if compact { two_w } else { card_w.min(200.0) })
-                .height(if compact {
-                    100.0
-                } else {
-                    layout.content_height
-                }),
-        )
-        .padding(CARD_PADDING as u32, 8)
-        .gap(PANE_GAP as u32)
-        .child(
-            Row::new()
-                .gap(8)
-                .align(Align::Center)
-                .style(Style::new().height(24.0))
-                .child(
-                    Text::new("Notes").style(
-                        Style::new()
-                            .color(theme.get().palette.text_muted)
-                            .font(type_label_small()),
-                    ),
-                )
-                .child(Spacer::new().style(Style::new().grow(1.0)))
-                .child(small_icon_button(
-                    Icon::Notes,
-                    move || _on_select("Notes"),
-                    theme,
-                )),
-        )
-        .child(
-            Column::new()
-                .gap(4)
-                .padding(CARD_PADDING_COMPACT as u32, 8)
-                .style(
-                    Style::new()
-                        .width(181.0)
-                        .background(theme.get().surface_container_high())
-                        .radius(RADIUS_MD),
-                )
-                .children_keyed(
-                    move || recent.get(),
-                    |note| note.clone(),
-                    move |_cx, note| {
-                        let note = note.get();
-                        Column::new().align(Align::Start).gap(1).child(
-                            Text::new(note).elide(Elide::End).style(
-                                Style::new()
-                                    .color(theme.get().palette.text)
-                                    .font(text(13.0)),
-                            ),
-                        )
-                    },
-                )
-                .child(
-                    Text::new("No notes yet")
-                        .style(
-                            Style::new()
-                                .color(theme.get().palette.text_muted)
-                                .font(text(11.0)),
-                        )
-                        .visible(move || recent.get().is_empty()),
-                ),
-        );
-
-    // Bluetooth card.
-    let bt_devices = bluetooth.devices();
-    // Keep the default adapter scanning so the list shows real devices and
-    // tracks their state, and let the refresh button force a fresh scan.
-    let _ = bluetooth.discovery();
-    let bluetooth_scan = bluetooth.clone();
-    let adapter_path = cx.memo(move || {
-        bluetooth_scan
-            .adapters()
-            .get()
-            .first()
-            .map(|adapter| adapter.path.clone())
-            .unwrap_or_default()
-    });
-    let refresh_bluetooth = {
-        let bluetooth = bluetooth.clone();
-        move || {
-            let path = adapter_path.get();
-            if path.is_empty() {
-                let _ = bluetooth.discovery();
-            } else {
-                bluetooth.start_discovery(&path);
-            }
-        }
-    };
-    let bt_card = m3_card(theme)
-        .style(
-            Style::new()
-                .width(if compact { two_w } else { card_w.min(140.0) })
-                .height(if compact { 90.0 } else { layout.content_height }),
-        )
-        .padding(CARD_PADDING_COMPACT as u32, 8)
-        .gap(PANE_GAP as u32)
-        .child(
-            Row::new()
-                .gap(4)
-                .align(Align::Center)
-                .style(Style::new().height(24.0))
-                .child(
-                    Text::new("Bluetooth").elide(Elide::End).style(
-                        Style::new()
-                            .color(theme.get().palette.text_muted)
-                            .font(type_title_small()),
-                    ),
-                )
-                .child(Spacer::new().style(Style::new().grow(1.0)))
-                .child(small_icon_button(Icon::Refresh, refresh_bluetooth, theme))
-                .child(small_icon_button(
-                    Icon::Bluetooth,
-                    || run("blueman-manager", &[]),
-                    theme,
-                )),
-        )
-        .child(
-            Column::new()
-                .gap(4)
-                .children_keyed(
-                    move || bt_devices.with(|d| d.clone()),
-                    |d| d.path.clone(),
-                    move |_cx, device| {
-                        let device = device.get();
-                        let bluetooth = bluetooth.clone();
-                        Button::new(
                             Row::new()
-                                .gap(8)
+                                .gap(6)
                                 .align(Align::Center)
-                                .style(Style::new().height(40.0).padding(
-                                    CARD_PADDING_COMPACT as u32,
-                                    CARD_PADDING_COMPACT as u32,
-                                ))
-                                .child(crate::ui::icon_text_fn(
-                                    move || crate::icons::Icon::Bluetooth,
-                                    move || false,
-                                    move || {
-                                        if device.connected {
+                                .child(Column::new().style(move || {
+                                    Style::new().width(6.0).height(6.0).radius(3.0).background(
+                                        if playing.get() {
                                             theme.get().palette.accent
                                         } else {
                                             theme.get().palette.text_muted
-                                        }
-                                    },
-                                    13.0,
-                                ))
+                                        },
+                                    )
+                                }))
                                 .child(
-                                    Column::new()
-                                        .align(Align::Start)
-                                        .gap(0)
-                                        .style(Style::new().grow(1.0))
-                                        .child(
-                                            Text::new(device.name.clone()).elide(Elide::End).style(
-                                                Style::new()
-                                                    .color(theme.get().palette.text)
-                                                    .font(text(13.0)),
-                                            ),
+                                    Text::new(move || {
+                                        format!(
+                                            "{} • {}/{}",
+                                            status_word(),
+                                            fmt_duration(mpris_position.get()),
+                                            fmt_duration(mpris_length.get())
                                         )
-                                        .child(
-                                            Text::new(if device.connected {
-                                                match device.battery {
-                                                    Some(b) => format!("Connected · {b}%"),
-                                                    None => "Connected".to_string(),
-                                                }
-                                            } else {
-                                                "Paired".to_string()
-                                            })
-                                            .style(
-                                                Style::new()
-                                                    .color(if device.connected {
-                                                        theme.get().palette.accent
-                                                    } else {
-                                                        theme.get().palette.text_muted
-                                                    })
-                                                    .font(text(10.0)),
-                                            ),
-                                        ),
+                                    })
+                                    .style(
+                                        Style::new()
+                                            .color(theme.get().palette.text_muted)
+                                            .font(text(11.0)),
+                                    ),
                                 ),
                         )
-                        .style(move || {
-                            Style::new()
-                                .height(34.0)
-                                .background(if device.connected {
-                                    theme.get().palette.surface_alt
-                                } else {
-                                    theme.get().palette.surface_alt
-                                })
-                                .border(
-                                    1.0,
-                                    if device.connected {
-                                        theme.get().palette.accent
+                        .child(
+                            Stack::new()
+                                .style(Style::new().width(text_w).height(3.0))
+                                .child(Column::new().style(move || {
+                                    Style::new()
+                                        .width(text_w)
+                                        .height(3.0)
+                                        .radius(RADIUS_PILL)
+                                        .background(theme.get().surface_container())
+                                }))
+                                .child(Column::new().style(move || {
+                                    let len = mpris_length.get().map_or(0.0, |d| d.as_secs_f32());
+                                    let pos = mpris_position.get().map_or(0.0, |d| d.as_secs_f32());
+                                    let frac = if len > 0.0 {
+                                        (pos / len).clamp(0.0, 1.0)
                                     } else {
-                                        theme.get().palette.border
-                                    },
-                                )
-                                .radius(RADIUS_SM)
-                                .color(theme.get().palette.text)
-                        })
-                        .cursor(CursorShape::Pointer)
-                        .on_click(move |_| {
-                            if device.connected {
-                                bluetooth.disconnect(&device.address);
-                            } else {
-                                bluetooth.connect(&device.address);
-                            }
-                        })
-                    },
+                                        0.0
+                                    };
+                                    Style::new()
+                                        .width((text_w * frac).max(0.0))
+                                        .height(3.0)
+                                        .radius(RADIUS_PILL)
+                                        .background(theme.get().palette.accent)
+                                })),
+                        ),
                 )
                 .child(
-                    Text::new(if bt_devices.get().is_empty() {
-                        "No Bluetooth devices"
-                    } else {
-                        ""
-                    })
-                    .style(
-                        Style::new()
-                            .color(theme.get().palette.text_muted)
-                            .font(text(11.0)),
-                    )
-                    .visible(move || bt_devices.get().is_empty()),
+                    Column::new()
+                        .gap(6)
+                        .align(Align::Center)
+                        .child(transport_button(
+                            theme,
+                            move || Icon::SkipPrevious,
+                            false,
+                            move || theme.get().palette.text_muted,
+                            28.0,
+                            on_prev,
+                        ))
+                        .child(transport_button(
+                            theme,
+                            play_icon,
+                            true,
+                            move || theme.get().palette.text,
+                            34.0,
+                            on_play,
+                        ))
+                        .child(transport_button(
+                            theme,
+                            move || Icon::SkipNext,
+                            false,
+                            move || theme.get().palette.text_muted,
+                            28.0,
+                            on_next,
+                        )),
                 ),
         );
 
-    // Right column: workspace card + quick-toggle card.
-    let niri_grid = niri.clone();
-    let workspace_grid = Grid::new()
-        .columns(5)
-        .column_gap(2)
-        .row_gap(4)
-        .style(Style::new().width(184.0).height(56.0))
-        .children_keyed(
-            move || (1..=10u32).collect::<Vec<_>>(),
-            |id| *id,
-            move |_cx, id| {
-                let idx = id.get();
-                let niri = niri_grid.clone();
-                let active_ws = active_ws;
-                let all = niri.workspaces().get_untracked();
-                let focused_output = all
-                    .iter()
-                    .find(|w| w.is_focused)
-                    .and_then(|w| w.output.clone());
-                let ws_opt = all
-                    .iter()
-                    .find(|w| w.output == focused_output && w.idx == idx)
-                    .cloned();
-                let exists = ws_opt.is_some();
-                let ws_id = ws_opt.map(|w| w.id);
-                Button::new(Text::new(idx.to_string()).style(move || {
-                    Style::new()
-                        .color(if active_ws.get() == idx {
-                            theme.get().on_accent()
-                        } else {
-                            theme.get().palette.text_muted
-                        })
-                        .font(text_bold(15.0))
-                }))
-                .style(move || {
-                    let active = active_ws.get() == idx;
-                    Style::new()
-                        .width(35.0)
-                        .height(32.0)
-                        .radius(RADIUS_SM)
-                        .background(if active {
-                            theme.get().palette.accent
-                        } else {
-                            theme.get().palette.surface_alt
-                        })
-                        .border(
-                            1.0,
-                            if active {
-                                theme.get().palette.accent
-                            } else {
-                                theme.get().palette.border
-                            },
-                        )
-                        .color(if active {
-                            theme.get().on_accent()
-                        } else {
-                            theme.get().palette.text_muted
-                        })
-                })
-                .cursor(if exists {
-                    CursorShape::Pointer
-                } else {
-                    CursorShape::Default
-                })
-                .on_click(move |_| {
-                    if let Some(id) = ws_id {
-                        niri.focus_workspace(id);
-                    }
-                })
-            },
-        );
+    let weather_text = move || {
+        weather_now.with(|now| match now {
+            Some((temp, cond)) => format!("{:.0}° {}", temp, condition_label(*cond)),
+            None => "--° --".to_string(),
+        })
+    };
 
-    let niri_prev = niri.clone();
-    let niri_next = niri.clone();
-    let workspace_card = m3_card(theme)
+    let clock_card = m3_card(theme)
         .style(
             Style::new()
-                .width(if compact { two_w } else { card_w.min(200.0) })
-                .grow(1.0),
+                .background(CARD_SURFACE)
+                .border(1.0, Color::rgba(255, 255, 255, 20))
+                .radius(CARD_RADIUS)
+                .clip(true)
+                .width(left_w)
+                .height(clock_h),
         )
-        .padding(CARD_PADDING as u32, 8)
-        .gap(8)
-        .justify(Justify::SpaceBetween)
-        .child(workspace_grid)
+        .padding(14, 14)
         .child(
             Row::new()
-                .gap(4)
+                .gap(14)
                 .align(Align::Center)
-                .style(Style::new().height(24.0))
+                .style(Style::new().width(media_content_w).height(clock_h - 28.0))
                 .child(
-                    Text::new(move || format!("Workspace {}", active_ws.get())).style(
-                        Style::new()
-                            .color(theme.get().palette.text)
-                            .font(text_bold(11.0)),
-                    ),
+                    Column::new()
+                        .align(Align::Center)
+                        .style(Style::new().width(140.0))
+                        .child(
+                            Text::new(move || clock.with(|c| c.strftime("%H:%M").to_string()))
+                                .style(
+                                    Style::new()
+                                        .color(theme.get().palette.text)
+                                        .font(text_bold(28.0)),
+                                ),
+                        ),
                 )
-                .child(Spacer::new().style(Style::new().grow(1.0)))
-                .child(small_icon_button(
-                    Icon::ChevronLeft,
-                    move || {
-                        let all = niri_prev.workspaces().get_untracked();
-                        let focused_output = all
-                            .iter()
-                            .find(|w| w.is_focused)
-                            .and_then(|w| w.output.clone());
-                        let mut ws: Vec<_> = all
-                            .into_iter()
-                            .filter(|w| w.output == focused_output)
-                            .collect();
-                        ws.sort_by_key(|w| w.idx);
-                        if let Some(pos) = ws.iter().position(|w| w.is_focused) {
-                            if pos > 0 {
-                                niri_prev.focus_workspace(ws[pos - 1].id);
-                            }
-                        }
-                    },
-                    theme,
-                ))
-                .child(small_icon_button(
-                    Icon::ChevronRight,
-                    move || {
-                        let all = niri_next.workspaces().get_untracked();
-                        let focused_output = all
-                            .iter()
-                            .find(|w| w.is_focused)
-                            .and_then(|w| w.output.clone());
-                        let mut ws: Vec<_> = all
-                            .into_iter()
-                            .filter(|w| w.output == focused_output)
-                            .collect();
-                        ws.sort_by_key(|w| w.idx);
-                        if let Some(pos) = ws.iter().position(|w| w.is_focused) {
-                            if pos + 1 < ws.len() {
-                                niri_next.focus_workspace(ws[pos + 1].id);
-                            }
-                        }
-                    },
-                    theme,
-                )),
+                .child(
+                    Column::new()
+                        .align(Align::Start)
+                        .gap(4)
+                        .style(
+                            Style::new()
+                                .width(media_content_w - 140.0 - 14.0)
+                                .clip(true),
+                        )
+                        .child(
+                            Text::new(move || {
+                                clock.with(|c| c.strftime("%A, %m/%d/%Y").to_string())
+                            })
+                            .style(
+                                Style::new()
+                                    .color(theme.get().palette.text)
+                                    .font(text(12.0)),
+                            ),
+                        )
+                        .child(
+                            Row::new()
+                                .gap(6)
+                                .align(Align::Center)
+                                .child(m3_icon_fn(
+                                    move || {
+                                        weather_icon(
+                                            weather_now.with(|now| now.as_ref().map(|(_, c)| *c)),
+                                        )
+                                    },
+                                    move || false,
+                                    move || theme.get().palette.accent,
+                                    14.0,
+                                ))
+                                .child(
+                                    Text::new(weather_text).elide(Elide::End).style(
+                                        Style::new()
+                                            .color(theme.get().palette.text)
+                                            .font(text(12.0)),
+                                    ),
+                                ),
+                        ),
+                ),
         );
 
-    let quick_button = {
-        let caffeine = caffeine;
-        let notifs_dnd = notifs_dnd;
-        let pomodoro = pomodoro;
-        let pomodoro_left = pomodoro_left;
-        let wifi_on = wifi_on;
-        let blue_light = blue_light;
-        move |i: u32| -> Button {
-            let glyph = move |i: u32| -> &'static str {
-                match i {
-                    0 => "flash_on",
-                    1 => "do_not_disturb",
-                    2 => "timer",
-                    3 => "wifi",
-                    4 => "bluetooth",
-                    _ => "thermostat",
-                }
+    let make_tile = {
+        let theme = theme.clone();
+        let wifi_on = wifi_on.clone();
+        let bluetooth_powered = bluetooth_powered.clone();
+        let caffeine = caffeine.clone();
+        let blue_light = blue_light.clone();
+        let notifs_dnd = notifs_dnd.clone();
+        let performance = performance.clone();
+        move |idx: u32| -> Button {
+            let (label, glyph) = match idx {
+                0 => ("Wi-Fi", "wifi"),
+                1 => ("Bluetooth", "bluetooth"),
+                2 => ("Caffeine", "bolt"),
+                3 => ("Night Light", "brightness_low"),
+                4 => ("DND", "do_not_disturb"),
+                _ => ("Performance", "memory"),
             };
-            Button::new(Text::new(move || glyph(i).to_string()).style(move || {
-                Style::new()
-                    .font(icon(18.0))
-                    .line_height(0.85)
-                    .color(if i == 0 && caffeine.get() {
-                        theme.get().palette.accent
-                    } else if i == 1 && notifs_dnd.get() {
-                        theme.get().palette.danger
-                    } else if i == 2 && pomodoro.get() {
-                        theme.get().palette.accent
-                    } else if i == 3 && wifi_on.get() {
-                        theme.get().palette.accent
-                    } else if i == 5 && blue_light.get() {
-                        theme.get().palette.accent
-                    } else {
-                        theme.get().palette.text
-                    })
-            }))
-            .style(move || {
-                let bg = if i == 0 && caffeine.get() {
-                    theme.get().palette.surface_alt
-                } else if i == 1 && notifs_dnd.get() {
-                    Color::rgba(
-                        theme.get().palette.danger.r,
-                        theme.get().palette.danger.g,
-                        theme.get().palette.danger.b,
-                        0x3B,
-                    )
-                } else if i == 2 && pomodoro.get() {
-                    theme.get().palette.surface_alt
-                } else if i == 3 && wifi_on.get() {
-                    theme.get().palette.surface_alt
-                } else if i == 5 && blue_light.get() {
-                    theme.get().palette.surface_alt
-                } else {
-                    theme.get().palette.surface_alt
-                };
-                let border = if i == 0 && caffeine.get() {
-                    theme.get().palette.accent
-                } else if i == 1 && notifs_dnd.get() {
-                    theme.get().palette.danger
-                } else if i == 2 && pomodoro.get() {
-                    theme.get().palette.accent
-                } else if i == 3 && wifi_on.get() {
-                    theme.get().palette.accent
-                } else if i == 5 && blue_light.get() {
-                    theme.get().palette.accent
-                } else {
-                    theme.get().palette.border
-                };
-                let color = if i == 0 && caffeine.get() {
-                    theme.get().palette.accent
-                } else if i == 1 && notifs_dnd.get() {
-                    theme.get().palette.danger
-                } else if i == 2 && pomodoro.get() {
-                    theme.get().palette.accent
-                } else if i == 3 && wifi_on.get() {
-                    theme.get().palette.accent
-                } else if i == 5 && blue_light.get() {
-                    theme.get().palette.accent
-                } else {
-                    theme.get().palette.text
-                };
-                Style::new()
-                    .grow(1.0)
-                    .radius(RADIUS_MD)
-                    .background(bg)
-                    .border(1.0, border)
-                    .color(color)
-            })
-            .cursor(CursorShape::Pointer)
-            .on_click(move |_| match i {
-                0 => caffeine.update(|v| *v = !*v),
-                1 => notifs_dnd.update(|v| *v = !*v),
-                2 => {
-                    let now = pomodoro.get();
-                    if now {
-                        pomodoro.set(false);
-                        pomodoro_left.set(25u32 * 60);
-                    } else {
-                        pomodoro.set(true);
-                    }
-                }
-                3 => {
-                    let cmd = if wifi_on.get() {
-                        "nmcli radio wifi off"
-                    } else {
+            let wifi_active = wifi_on.clone();
+            let bt_active = bluetooth_powered.clone();
+            let caffeine_active = caffeine.clone();
+            let light_active = blue_light.clone();
+            let dnd_active = notifs_dnd.clone();
+            let perf_active = performance.clone();
+            let active = move || match idx {
+                0 => wifi_active.get(),
+                1 => bt_active.get(),
+                2 => caffeine_active.get(),
+                3 => light_active.get(),
+                4 => dnd_active.get(),
+                _ => perf_active.get(),
+            };
+            let wifi_click = wifi_on.clone();
+            let bt_click = bluetooth_powered.clone();
+            let caffeine_click = caffeine.clone();
+            let light_click = blue_light.clone();
+            let dnd_click = notifs_dnd.clone();
+            let perf_click = performance.clone();
+            let on_click = move || match idx {
+                0 => {
+                    let next = !wifi_click.get();
+                    wifi_click.set(next);
+                    let cmd = if next {
                         "nmcli radio wifi on"
-                    };
-                    if std::process::Command::new("sh")
-                        .args(["-c", cmd])
-                        .status()
-                        .is_ok()
-                    {
-                        wifi_on.set(!wifi_on.get());
                     } else {
-                        let _ = std::process::Command::new("rfkill")
-                            .args(["unblock", "wifi"])
-                            .status();
-                        wifi_on.set(true);
-                    }
+                        "nmcli radio wifi off"
+                    };
+                    let _ = std::process::Command::new("sh").args(["-c", cmd]).status();
                 }
-                4 => {
+                1 => {
+                    let next = !bt_click.get();
+                    bt_click.set(next);
                     let _ = std::process::Command::new("bluetoothctl")
                         .args(["power", "toggle"])
                         .status();
                 }
-                5 => blue_light.update(|v| *v = !*v),
-                _ => {}
-            })
+                2 => caffeine_click.update(|v| *v = !*v),
+                3 => light_click.update(|v| *v = !*v),
+                4 => dnd_click.update(|v| *v = !*v),
+                _ => perf_click.update(|v| *v = !*v),
+            };
+            quick_tile(theme, label, glyph, active, on_click, tile_w, tile_h)
         }
     };
 
-    let quick_grid = Column::new()
-        .gap(6)
-        .style(Style::new().grow(1.0).min_height(0.0))
-        .child(
-            Row::new()
-                .gap(8)
-                .style(Style::new().grow(1.0).min_height(0.0))
-                .child(quick_button(0))
-                .child(quick_button(1))
-                .child(quick_button(2)),
-        )
-        .child(
-            Row::new()
-                .gap(8)
-                .style(Style::new().grow(1.0).min_height(0.0))
-                .child(quick_button(3))
-                .child(quick_button(4))
-                .child(quick_button(5)),
+    let quick_grid = Grid::new()
+        .columns(2)
+        .column_gap(TILE_GAP as u32)
+        .row_gap(TILE_GAP as u32)
+        .style(Style::new().width(right_w).height(grid_h))
+        .children_keyed(
+            move || (0..6u32).collect::<Vec<_>>(),
+            |idx| *idx,
+            move |_cx, idx| make_tile(idx.get()),
         );
 
-    let quick_card = m3_card(theme)
-        .style(
+    let banner = Column::new()
+        .padding(14, 16)
+        .style(move || {
             Style::new()
-                .width(if compact { two_w } else { card_w.min(200.0) })
-                .grow(1.0),
-        )
-        .padding(CARD_PADDING as u32, 8)
-        .gap(8)
-        .justify(Justify::Center)
-        .child(quick_grid);
-
-    if compact {
-        let left_col = Column::new()
-            .gap(GAP)
-            .style(Style::new().width(two_w).height(layout.content_height))
-            .child(clock_card)
-            .child(audio_card)
-            .child(notes_card);
-        let right_col = Column::new()
-            .gap(GAP)
-            .style(Style::new().width(two_w).height(layout.content_height))
-            .child(bt_card)
-            .child(workspace_card)
-            .child(quick_card);
-        m3_tab_shell(
-            Row::new()
-                .gap(GAP)
-                .justify(Justify::Center)
-                .style(
-                    Style::new()
-                        .width(layout.content_width)
-                        .height(layout.content_height),
+                .gradient(
+                    Gradient::linear(
+                        90.0,
+                        Color::rgba(36, 58, 104, 240),
+                        Color::rgba(19, 21, 32, 240),
+                    )
+                    .stop(0.35, Color::rgba(44, 70, 124, 220)),
                 )
+                .border(1.0, Color::rgba(255, 255, 255, 20))
+                .radius(CARD_RADIUS)
+                .clip(true)
+                .width(w)
+                .height(banner_h)
+        })
+        .child(
+            Row::new()
+                .gap(12)
+                .align(Align::Center)
+                .style(Style::new().width(w - 32.0).height(banner_h - 28.0))
+                .child(
+                    Column::new()
+                        .style(
+                            Style::new()
+                                .width(40.0)
+                                .height(40.0)
+                                .radius(20.0)
+                                .background(Color::rgba(255, 255, 255, 24)),
+                        )
+                        .align(Align::Center)
+                        .justify(Justify::Center)
+                        .child(
+                            Text::new("a").style(
+                                Style::new()
+                                    .font(text_bold(18.0))
+                                    .color(theme.get().palette.text),
+                            ),
+                        ),
+                )
+                .child(
+                    Column::new()
+                        .align(Align::Start)
+                        .gap(1)
+                        .style(Style::new().width(190.0).clip(true))
+                        .child(
+                            Text::new("arch5").style(
+                                Style::new()
+                                    .font(text_bold(16.0))
+                                    .color(theme.get().palette.text),
+                            ),
+                        )
+                        .child(
+                            Text::new("arch5@cachyos-x8664").elide(Elide::End).style(
+                                Style::new()
+                                    .font(text(11.0))
+                                    .color(theme.get().palette.text_muted),
+                            ),
+                        ),
+                )
+                .child(Spacer::new().style(Style::new().grow(1.0)))
+                .child(
+                    Column::new()
+                        .align(Align::End)
+                        .gap(3)
+                        .child(
+                            Row::new()
+                                .gap(6)
+                                .align(Align::Center)
+                                .child(m3_icon_fn(
+                                    move || Icon::Schedule,
+                                    move || false,
+                                    move || theme.get().palette.text_muted,
+                                    12.0,
+                                ))
+                                .child(
+                                    Text::new(move || {
+                                        format!("Uptime {}", format_uptime(uptime_secs.get()))
+                                    })
+                                    .style(
+                                        Style::new()
+                                            .font(text(11.0))
+                                            .color(theme.get().palette.text),
+                                    ),
+                                ),
+                        )
+                        .child(
+                            Row::new()
+                                .gap(6)
+                                .align(Align::Center)
+                                .child(m3_icon_fn(
+                                    move || Icon::Monitor,
+                                    move || false,
+                                    move || theme.get().palette.text_muted,
+                                    12.0,
+                                ))
+                                .child(
+                                    Text::new(move || {
+                                        format!("Niri · {} workspaces", niri_ws.get())
+                                    })
+                                    .style(
+                                        Style::new()
+                                            .font(text(11.0))
+                                            .color(theme.get().palette.text_muted),
+                                    ),
+                                ),
+                        ),
+                ),
+        );
+
+    let left_col = Column::new()
+        .style(Style::new().width(left_w).height(bottom_h))
+        .gap(GAP as u32)
+        .child(media_card)
+        .child(clock_card);
+
+    let right_col = Column::new()
+        .style(Style::new().width(right_w).height(bottom_h))
+        .child(Spacer::new().style(Style::new().grow(1.0)))
+        .child(quick_grid)
+        .child(Spacer::new().style(Style::new().grow(1.0)));
+
+    let body = Column::new()
+        .gap(GAP as u32)
+        .style(Style::new().width(w).height(h))
+        .child(banner)
+        .child(
+            Row::new()
+                .gap(GAP as u32)
+                .style(Style::new().width(w).height(bottom_h))
                 .child(left_col)
                 .child(right_col),
-            layout.content_width,
-            layout.content_height,
-        )
-    } else {
-        let right_column = Column::new()
-            .gap(4)
-            .justify(Justify::SpaceBetween)
-            .style(
-                Style::new()
-                    .width(card_w.min(200.0))
-                    .height(layout.content_height),
-            )
-            .child(workspace_card)
-            .child(quick_card);
-        m3_tab_shell(
-            Row::new()
-                .gap(GAP)
-                .justify(Justify::Center)
-                .style(
-                    Style::new()
-                        .width(layout.content_width)
-                        .height(layout.content_height)
-                        .color(theme.get().palette.text),
-                )
-                .child(clock_card)
-                .child(audio_card)
-                .child(notes_card)
-                .child(bt_card)
-                .child(right_column),
-            layout.content_width,
-            layout.content_height,
-        )
-    }
+        );
+
+    m3_tab_shell(body, w, h)
 }

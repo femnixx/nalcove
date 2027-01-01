@@ -41,11 +41,12 @@ pub const RADIUS_COLLAPSED: f32 = 16.0;
 pub const RADIUS_BODY: f32 = 18.0;
 pub const FLARE: f32 = 12.0;
 
-// State 2 (expanded hub) geometry. The hub is fixed at 720 wide; the body
-// is the shared tab budget. The monitor inspector scrolls internally, so the
-// body stays compact instead of growing to fit its content.
+// State 2 (expanded hub) geometry. The hub is fixed at 720 wide and 520 tall
+// (header + body); the body is the shared tab budget. The monitor inspector
+// scrolls internally, so the body stays compact instead of growing to fit its
+// content.
 pub const HUB_W: f32 = 720.0;
-pub const HUB_BODY_H: f32 = 304.0;
+pub const HUB_BODY_H: f32 = 409.0;
 pub const HUB_BODY_PAD_BOTTOM: f32 = 12.0;
 // Header spacing: asymmetric vertical padding, roomy chips and a clear gap
 // between the primary and More rows. `header_h` in `notch.rs` and the header

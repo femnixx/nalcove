@@ -22,7 +22,6 @@ const CONTENT_H: f32 = BODY_H;
 const BOTTOM_MARGIN: f32 = 24.0;
 const RADIUS: f32 = 20.0;
 const EAR: f32 = 16.0;
-const RAIL_RADIUS: f32 = 10.0;
 const RAIL_PAD: f32 = 6.0;
 const ITEM_H: f32 = 36.0;
 const ITEM_GAP: f32 = 4.0;
@@ -165,7 +164,11 @@ pub fn window(
         );
 
     let tab_body = Column::new()
-        .style(move || Style::new().width(CONTENT_W).height(BODY_H - 36.0 - GAP as f32))
+        .style(move || {
+            Style::new()
+                .width(CONTENT_W)
+                .height(BODY_H - 36.0 - GAP as f32)
+        })
         .children_keyed(
             move || vec![(current_tab.get(), true)],
             |(tab, _)| (tab.clone(), true),
@@ -213,8 +216,12 @@ pub fn window(
         .child(Spacer::new().style(Style::new().height(GAP as f32)))
         .child(tab_body);
 
-    let divider = Column::new()
-        .style(move || Style::new().width(1.0).height(BODY_H).background(Theme::card_border()));
+    let divider = Column::new().style(move || {
+        Style::new()
+            .width(1.0)
+            .height(BODY_H)
+            .background(Theme::card_border())
+    });
 
     let body = Row::new()
         .align(Align::Start)
