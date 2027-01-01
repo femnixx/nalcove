@@ -46,6 +46,7 @@ pub const FLARE: f32 = 12.0;
 // scrolls internally, so the body stays compact instead of growing to fit its
 // content.
 pub const HUB_W: f32 = 720.0;
+pub const HUB_WINDOW_W: f32 = HUB_W + 2.0 * 16.0;
 pub const HUB_BODY_H: f32 = 409.0;
 pub const HUB_BODY_PAD_BOTTOM: f32 = 12.0;
 // Header spacing: asymmetric vertical padding, roomy chips and a clear gap

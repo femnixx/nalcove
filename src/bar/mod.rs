@@ -372,10 +372,9 @@ pub fn window(
     });
 
     PanelWindow::new(o)
-        .anchors(Edge::Top | Edge::Left)
-        .width(move || bar_w.get().round().max(1.0) as u32)
+        .anchors(Edge::Top | Edge::Left | Edge::Right)
+        .width(0)
         .height(BAR_H as u32)
-        .position(bar_pos)
         .layer(move || {
             let base = match window_layer.get() {
                 crate::tabs::settings::WindowLayer::Overlay => Layer::Overlay,

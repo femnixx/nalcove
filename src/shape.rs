@@ -231,7 +231,7 @@ pub fn bar_shape(
         if hub_open.get() {
             // Erase the bar's bottom rim across the throat so the hub ears and
             // walls continue the outline instead of meeting a horizontal line.
-            let gap = crate::theme::HUB_W.min(w);
+            let gap = crate::theme::HUB_WINDOW_W.min(w);
             let x0 = (w - gap) / 2.0;
             let throat = Path::rect(Rect::new(x0, h - 1.0, gap, 1.0));
             pen.fill(&throat, fill);

@@ -11,7 +11,7 @@ use crabshell_reactive::Memo;
 use crabshell_reactive::Signal;
 
 const PANEL_W: f32 = crate::theme::HUB_W;
-const PANEL_H: f32 = 580.0;
+const PANEL_H: f32 = 520.0;
 const RAIL_W: f32 = 52.0;
 const PAD: f32 = 12.0;
 const HEADER_H: f32 = 28.0;
@@ -19,7 +19,7 @@ const GAP: f32 = 10.0;
 const BODY_H: f32 = PANEL_H - 2.0 * PAD - HEADER_H - GAP;
 const CONTENT_W: f32 = PANEL_W - 2.0 * PAD - RAIL_W - GAP;
 const CONTENT_H: f32 = BODY_H;
-const BOTTOM_MARGIN: f32 = 24.0;
+const BOTTOM_MARGIN: f32 = 0.0;
 const RADIUS: f32 = 20.0;
 const EAR: f32 = 16.0;
 const RAIL_PAD: f32 = 6.0;
@@ -63,13 +63,14 @@ pub fn window(
                 .unwrap_or(1280.0)
         })
     });
-    let panel_left = cx.memo(move || ((output_w.get() - PANEL_W) / 2.0).max(0.0));
+    let window_left =
+        cx.memo(move || ((output_w.get() - crate::theme::HUB_WINDOW_W) / 2.0).max(0.0));
     let panel_top = BAR_H;
     let mask_region = cx.memo(move || {
         Region::rect(
-            panel_left.get().round().max(0.0) as i32,
+            0,
             panel_top.round() as i32,
-            PANEL_W.round() as u32,
+            crate::theme::HUB_WINDOW_W.round() as u32,
             PANEL_H.round() as u32,
         )
         .radii(
@@ -237,6 +238,7 @@ pub fn window(
             Style::new()
                 .width(PANEL_W)
                 .height(PANEL_H)
+                .left(EAR)
                 .padding(PAD as u32, PAD as u32)
                 .background(Color::rgba(0, 0, 0, 0))
                 .border(0.0, Color::rgba(0, 0, 0, 0))
@@ -246,17 +248,17 @@ pub fn window(
     let panel = Stack::new()
         .style(
             Style::new()
-                .left(panel_left.get())
+                .left(0.0)
                 .top(panel_top)
-                .width(PANEL_W)
+                .width(crate::theme::HUB_WINDOW_W)
                 .height(PANEL_H),
         )
         .child(hub_panel_bg(theme))
         .child(panel_content);
 
     PanelWindow::new(o)
-        .anchors(Edge::Top | Edge::Left)
-        .width(PANEL_W as u32)
+        .anchors(Edge::Top)
+        .width(crate::theme::HUB_WINDOW_W as u32)
         .height(move || (BAR_H + PANEL_H * open_p.get() + BOTTOM_MARGIN).max(1.0) as u32)
         .layer(move || {
             let base = match placement.window_layer.get() {
@@ -275,7 +277,7 @@ pub fn window(
         })
         .exclusive_zone(|| 0)
         .margins(move || Margins {
-            left: panel_left.get().round() as i32,
+            left: window_left.get().round() as i32,
             top: placement.top_margin_px.get(),
             ..Default::default()
         })
@@ -320,7 +322,7 @@ fn hub_panel_path(w: f32, h: f32, r: f32) -> Path {
 fn hub_panel_bg(theme: Memo<Theme>) -> Canvas {
     Canvas::new(move |pen| {
         let t = theme.get();
-        let path = hub_panel_path(PANEL_W, PANEL_H, RADIUS);
+        let path = hub_panel_path(crate::theme::HUB_WINDOW_W, PANEL_H, RADIUS);
         pen.fill(&path, t.hub_surface());
         pen.stroke(&path, &Stroke::new(1.0, t.card_border()));
     })
