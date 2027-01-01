@@ -279,7 +279,7 @@ impl Default for GeneralSettings {
             close_on_app_launch: default_close_on_app_launch(),
             window_layer: default_window_layer(),
             hide_on_fullscreen: false,
-            exclusive_zone: false,
+            exclusive_zone: true,
             top_margin_px: 0,
             osd_enabled: true,
             control_center_enabled: false,
@@ -3471,8 +3471,8 @@ fn custom_row(
             theme_signal,
         ),
         "general.exclusive_zone" => row_shell(
-            "Reserve notch space",
-            "Push tiled windows below the collapsed notch pill.",
+            "Reserve bar space",
+            "Push tiled windows below the bar.",
             Box::new(toggle_button(&draft, theme_signal, cx, "exclusive_zone")),
             row_w,
             48.0,
@@ -3948,7 +3948,7 @@ mod tests {
         assert!(defaults.general.close_on_app_launch);
         assert_eq!(defaults.general.window_layer, WindowLayer::Overlay);
         assert!(!defaults.general.hide_on_fullscreen);
-        assert!(!defaults.general.exclusive_zone);
+        assert!(defaults.general.exclusive_zone);
         assert_eq!(defaults.general.top_margin_px, 0);
 
         assert!(apply_toggle(&mut cfg, "hide_on_fullscreen", true));

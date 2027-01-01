@@ -4,18 +4,16 @@ use crate::globals::AppearanceGlobals;
 use crate::header::all_tabs;
 use crate::icons::Icon;
 use crate::shell::{TabLayout, WindowPlacement};
-use crate::theme::{
-    BAR_H, FLARE, TRANSPARENT, Theme, type_label_medium, type_label_small, with_alpha,
-};
+use crate::theme::{BAR_H, FLARE, TRANSPARENT, Theme, type_label_medium, with_alpha};
 use crate::ui::m3_icon_fn;
 use crabshell::prelude::*;
 use crabshell_reactive::Memo;
 use crabshell_reactive::Signal;
 
-const PANEL_W: f32 = 1200.0;
-const PANEL_H: f32 = 560.0;
+const PANEL_W: f32 = crate::theme::BAR_W;
+const PANEL_H: f32 = 500.0;
 const RAIL_W: f32 = 56.0;
-const PAD: f32 = 12.0;
+const PAD: f32 = 16.0;
 const HEADER_H: f32 = 40.0;
 const GAP: f32 = 12.0;
 const BODY_H: f32 = PANEL_H - 2.0 * PAD - HEADER_H - GAP;
@@ -25,9 +23,9 @@ const BOTTOM_MARGIN: f32 = 24.0;
 const RADIUS: f32 = 24.0;
 const RAIL_RADIUS: f32 = 12.0;
 const RAIL_PAD: f32 = 8.0;
-const ROW_H: f32 = 24.0;
-const ROW_GAP: f32 = 2.0;
-const ROW_PAD_Y: u32 = 4;
+const ROW_H: f32 = 21.0;
+const ROW_GAP: f32 = 1.0;
+const ROW_PAD_Y: u32 = 2;
 const ROW_PAD_X: u32 = 4;
 
 pub fn window(
@@ -123,29 +121,20 @@ pub fn window(
         .align(Align::Center)
         .style(Style::new().width(PANEL_W - 2.0 * PAD).height(HEADER_H))
         .child(
-            Row::new()
-                .gap(6)
-                .align(Align::Center)
-                .child(Text::new("Hub").style(move || {
+            Row::new().gap(6).align(Align::Center).child(
+                Text::new(move || {
+                    let hovered = hovered_tab.get();
+                    if hovered.is_empty() {
+                        current_tab.get()
+                    } else {
+                        hovered
+                    }
+                })
+                .style(move || {
                     let t = theme.get();
-                    Style::new()
-                        .color(t.palette.text_muted)
-                        .font(type_label_small())
-                }))
-                .child(
-                    Text::new(move || {
-                        let hovered = hovered_tab.get();
-                        if hovered.is_empty() {
-                            current_tab.get()
-                        } else {
-                            hovered
-                        }
-                    })
-                    .style(move || {
-                        let t = theme.get();
-                        Style::new().color(t.palette.text).font(type_label_medium())
-                    }),
-                ),
+                    Style::new().color(t.palette.text).font(type_label_medium())
+                }),
+            ),
         )
         .child(Spacer::new().style(Style::new().grow(1.0)))
         .child(close_button);
@@ -337,7 +326,7 @@ fn rail_row(
         move || {
             let t = theme.get();
             if active() {
-                t.on_accent()
+                t.on_secondary_container()
             } else {
                 t.palette.text_muted
             }
@@ -348,21 +337,27 @@ fn rail_row(
     .style(move || {
         let t = theme.get();
         let on = active();
+        let bg = if on {
+            t.secondary_container()
+        } else if hovered.get() {
+            with_alpha(t.surface_container_highest(), 140)
+        } else {
+            Color::rgba(0, 0, 0, 0)
+        };
+        let fg = if on {
+            t.on_secondary_container()
+        } else if hovered.get() {
+            t.palette.text
+        } else {
+            t.palette.text_muted
+        };
         Style::new()
             .width(RAIL_W - 2.0 * RAIL_PAD)
             .height(ROW_H)
             .padding(ROW_PAD_Y, ROW_PAD_X)
             .radius(8.0)
-            .background(if on {
-                t.palette.accent
-            } else {
-                Color::rgba(0, 0, 0, 0)
-            })
-            .color(if on {
-                t.on_accent()
-            } else {
-                t.palette.text_muted
-            })
+            .background(bg)
+            .color(fg)
     })
     .cursor(CursorShape::Pointer)
     .on_click(move |_| on_select(label))

@@ -12,7 +12,6 @@ use crate::ui::m3_icon_fn;
 use crabshell::prelude::*;
 use crabshell_ui::{Elide, TextAlign};
 
-const BAR_H: f32 = 36.0;
 const BAR_PILL_W: f32 = 250.0;
 const BAR_PILL_H: f32 = 26.0;
 
@@ -50,6 +49,7 @@ pub fn window(
                 .unwrap_or(1280.0)
         })
     });
+    let bar_w = cx.memo(move || BAR_W);
 
     // Clock: "Sun, Jul 19" date and "11·53" time (middle dot like the
     // reference).
@@ -198,7 +198,7 @@ pub fn window(
             Style::new()
                 .width(BAR_PILL_W)
                 .height(BAR_PILL_H)
-                .left((output_w.get() - BAR_PILL_W) / 2.0)
+                .left((BAR_W - BAR_PILL_W) / 2.0)
                 .top((BAR_H - BAR_PILL_H) / 2.0)
                 .background(Color::rgba(0, 0, 0, 0))
                 .border(0.0, Color::rgba(0, 0, 0, 0))
@@ -339,8 +339,8 @@ pub fn window(
         );
 
     let content = Stack::new()
-        .style(move || Style::new().width(output_w.get()).height(BAR_H))
-        .child(crate::shape::bar_shape(output_w, BAR_H, RADIUS_LG, theme))
+        .style(move || Style::new().width(BAR_W).height(BAR_H))
+        .child(crate::shape::bar_shape(bar_w, BAR_H, RADIUS_LG, theme))
         .child(left)
         .child(pill)
         .child(right);
@@ -351,12 +351,23 @@ pub fn window(
     let top_margin_px = placement.top_margin_px;
     let fullscreen = placement.fullscreen;
     let mask_region = cx.memo(move || {
-        Region::rect(0, 0, output_w.get().round().max(1.0) as u32, BAR_H as u32)
+        Region::rect(0, 0, BAR_W.round().max(1.0) as u32, BAR_H as u32)
             .radii(FLARE, FLARE, RADIUS_LG, RADIUS_LG)
     });
+    let bar_x = ((output_w.get() - BAR_W) / 2.0).round() as i32;
+    let bar_pos = cx.signal(Point::new(bar_x as f32, top_margin_px.get() as f32));
+    let out_for_pos = output_w.clone();
+    let margin_for_pos = top_margin_px.clone();
+    cx.effect(move || {
+        let x = ((out_for_pos.get() - BAR_W) / 2.0).round() as i32;
+        bar_pos.set(Point::new(x as f32, margin_for_pos.get() as f32));
+    });
+
     PanelWindow::new(o)
-        .anchors(Edge::Top | Edge::Left | Edge::Right)
-        .height(move || BAR_H as u32)
+        .anchors(Edge::Top | Edge::Left)
+        .width(BAR_W as u32)
+        .height(BAR_H as u32)
+        .position(bar_pos)
         .layer(move || {
             let base = match window_layer.get() {
                 crate::tabs::settings::WindowLayer::Overlay => Layer::Overlay,
@@ -375,10 +386,6 @@ pub fn window(
             } else {
                 0
             }
-        })
-        .margins(move || Margins {
-            top: top_margin_px.get(),
-            ..Default::default()
         })
         .namespace("nalcove-bar")
         .keyboard_focus(move || KeyboardFocus::None)

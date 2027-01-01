@@ -163,7 +163,7 @@ fn bar_outer_path(w: f32, h: f32, r: f32) -> Path {
         // Right ear: body wall (x1, FLARE) -> outer top-right (w, 0).
         .cubic_to(
             Point::new(x1, FLARE * 0.35),
-            Point::new(w - FLARE - FLARE * 0.65, 0.0),
+            Point::new(w - FLARE * 0.65, 0.0),
             Point::new(w, 0.0),
         )
 }
@@ -196,7 +196,7 @@ fn bar_outer_path_inset(w: f32, h: f32, r: f32, d: f32) -> Path {
         .line_to(Point::new(x1, FLARE + d))
         .cubic_to(
             Point::new(x1, d + FLARE * 0.35),
-            Point::new(w - d - FLARE - FLARE * 0.65, d),
+            Point::new(w - d - FLARE * 0.65, d),
             Point::new(w - d, d),
         )
 }

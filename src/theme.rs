@@ -25,7 +25,10 @@ pub const ICON_MICROPHONE_MUTED: &str = "mic_off";
 pub const PILL_W: f32 = 290.0;
 pub const PILL_H: f32 = 38.0;
 pub const BAR_H: f32 = 28.0;
+pub const BAR_W: f32 = 1040.0;
 pub const PEEK_W: f32 = 495.0;
+
+const _: () = assert!(HUB_W == BAR_W);
 pub const PEEK_H: f32 = 158.0;
 // Peek (state 1) body layout: media column | calendar column, with the
 // media title ellipsized so a long track title never runs into the calendar.
