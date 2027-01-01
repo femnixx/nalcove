@@ -49,7 +49,7 @@ pub fn window(
                 .unwrap_or(1280.0)
         })
     });
-    let bar_w = output_w.clone();
+    let bar_w = cx.memo(move || 1400.0);
 
     // Clock: "Sun, Jul 19" date and "11·53" time (middle dot like the
     // reference).
@@ -351,12 +351,18 @@ pub fn window(
     let fullscreen = placement.fullscreen;
     let mask_region = cx.memo(move || {
         Region::rect(0, 0, bar_w.get().round().max(1.0) as u32, BAR_H as u32)
-            .radii(FLARE, FLARE, 12.0, 12.0)
+            .radii(12.0, 12.0, 12.0, 12.0)
     });
-    let bar_pos = cx.signal(Point::new(0.0, top_margin_px.get() as f32));
+    let bar_pos = cx.signal(Point::new(
+        (output_w.get() - bar_w.get()) / 2.0,
+        top_margin_px.get() as f32,
+    ));
     let margin_for_pos = top_margin_px.clone();
     cx.effect(move || {
-        bar_pos.set(Point::new(0.0, margin_for_pos.get() as f32));
+        bar_pos.set(Point::new(
+            (output_w.get() - bar_w.get()) / 2.0,
+            margin_for_pos.get() as f32,
+        ));
     });
 
     PanelWindow::new(o)
