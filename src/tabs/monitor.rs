@@ -2894,7 +2894,7 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             .clip(true),
     );
 
-    let right_card = surface_card(theme, TonalElevation::High, 16, RADIUS_LG, None, None)
+    let right_card = m3_card(theme)
         .style(Style::new().width(right_w).height(layout.content_height))
         .gap(10)
         .child(inspector_header)

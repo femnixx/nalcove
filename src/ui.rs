@@ -235,29 +235,33 @@ pub fn surface_card(
     })
 }
 
-/// Default M3 card: `surface_container_high`, 16dp radius, 16dp padding,
-/// fills its parent bounds. Borderless by design; elevation is tonal.
+/// Default card: `#1B1D2B` fill with a 1px white 8% rim, 14dp radius and
+/// 14dp padding, filling its parent bounds.
 pub fn m3_card(theme: Memo<Theme>) -> Column {
-    surface_card(
-        theme,
-        TonalElevation::High,
-        CARD_PADDING as u32,
-        RADIUS_LG,
-        None,
-        None,
-    )
+    Column::new()
+        .padding(CARD_PADDING as u32, CARD_PADDING as u32)
+        .style(move || {
+            let t = theme.get();
+            Style::new()
+                .background(t.card_fill())
+                .border(1.0, Theme::card_border())
+                .radius(CARD_RADIUS)
+                .clip(true)
+        })
 }
 
-/// Compact default card: `surface_container_high`, 16dp radius, 12dp padding.
+/// Compact default card: same card surface and rim, 14dp padding.
 pub fn m3_card_compact(theme: Memo<Theme>) -> Column {
-    surface_card(
-        theme,
-        TonalElevation::High,
-        CARD_PADDING_COMPACT as u32,
-        RADIUS_LG,
-        None,
-        None,
-    )
+    Column::new()
+        .padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
+        .style(move || {
+            let t = theme.get();
+            Style::new()
+                .background(t.card_fill())
+                .border(1.0, Theme::card_border())
+                .radius(CARD_RADIUS)
+                .clip(true)
+        })
 }
 
 /// M3 NavigationDrawer-style pill row. Active items use

@@ -48,15 +48,13 @@ use crate::ui::m3_icon_fn;
 use crabshell::prelude::*;
 
 #[allow(dead_code)]
-pub(crate) fn card(width: f32, height: f32, radius: f32, theme: Memo<Theme>) -> Column {
+pub(crate) fn card(_width: f32, _height: f32, _radius: f32, theme: Memo<Theme>) -> Column {
     Column::new()
         .style(
             Style::new()
-                .width(width)
-                .height(height)
-                .background(theme.get().palette.surface_alt)
-                .border(1.0, theme.get().palette.border)
-                .radius(radius),
+                .background(theme.get().card_fill())
+                .border(1.0, Theme::card_border())
+                .radius(CARD_RADIUS),
         )
         .padding(CARD_PADDING_COMPACT as u32, CARD_PADDING_COMPACT as u32)
 }

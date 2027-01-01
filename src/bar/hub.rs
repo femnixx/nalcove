@@ -4,29 +4,29 @@ use crate::globals::AppearanceGlobals;
 use crate::header::all_tabs;
 use crate::icons::Icon;
 use crate::shell::{TabLayout, WindowPlacement};
-use crate::theme::{BAR_H, FLARE, TRANSPARENT, Theme, type_label_medium, with_alpha};
+use crate::theme::{BAR_H, TRANSPARENT, Theme, type_tab_title, with_alpha};
 use crate::ui::m3_icon_fn;
 use crabshell::prelude::*;
 use crabshell_reactive::Memo;
 use crabshell_reactive::Signal;
 
-const PANEL_W: f32 = crate::theme::BAR_W;
-const PANEL_H: f32 = 500.0;
-const RAIL_W: f32 = 56.0;
-const PAD: f32 = 16.0;
-const HEADER_H: f32 = 40.0;
-const GAP: f32 = 12.0;
+const PANEL_W: f32 = crate::theme::HUB_W;
+const PANEL_H: f32 = 580.0;
+const RAIL_W: f32 = 52.0;
+const PAD: f32 = 12.0;
+const HEADER_H: f32 = 28.0;
+const GAP: f32 = 10.0;
 const BODY_H: f32 = PANEL_H - 2.0 * PAD - HEADER_H - GAP;
 const CONTENT_W: f32 = PANEL_W - 2.0 * PAD - RAIL_W - GAP;
 const CONTENT_H: f32 = BODY_H;
 const BOTTOM_MARGIN: f32 = 24.0;
-const RADIUS: f32 = 24.0;
-const RAIL_RADIUS: f32 = 12.0;
-const RAIL_PAD: f32 = 8.0;
-const ROW_H: f32 = 21.0;
-const ROW_GAP: f32 = 1.0;
-const ROW_PAD_Y: u32 = 2;
-const ROW_PAD_X: u32 = 4;
+const RADIUS: f32 = 20.0;
+const EAR: f32 = 16.0;
+const RAIL_RADIUS: f32 = 10.0;
+const RAIL_PAD: f32 = 6.0;
+const ITEM_H: f32 = 36.0;
+const ITEM_GAP: f32 = 4.0;
+const ITEM_RADIUS: f32 = 10.0;
 
 pub fn window(
     cx: &Cx,
@@ -107,11 +107,12 @@ pub fn window(
         let t = theme.get();
         let a = if close_hover.get() { 1.0 } else { 0.0 };
         Style::new()
-            .width(32.0)
-            .height(32.0)
-            .padding(0, 8)
+            .width(28.0)
+            .height(28.0)
+            .padding(0, 0)
             .radius(8.0)
             .background(t.palette.tonal.surface_container_highest.with_alpha(a))
+            .border(1.0, Theme::card_border())
     })
     .on_click(close);
 
@@ -132,7 +133,7 @@ pub fn window(
                 })
                 .style(move || {
                     let t = theme.get();
-                    Style::new().color(t.palette.text).font(type_label_medium())
+                    Style::new().color(t.palette.text).font(type_tab_title())
                 }),
             ),
         )
@@ -140,7 +141,7 @@ pub fn window(
         .child(close_button);
 
     let rail = Column::new()
-        .gap(ROW_GAP as u32)
+        .gap(ITEM_GAP as u32)
         .style(Style::new().width(RAIL_W - 2.0 * RAIL_PAD))
         .children_keyed(
             move || vec![current_tab.get()],
@@ -148,7 +149,7 @@ pub fn window(
             move |cx, _item| {
                 let tabs = all_tabs(current_tab);
                 let mut rail = Column::new()
-                    .gap(ROW_GAP as u32)
+                    .gap(ITEM_GAP as u32)
                     .style(Style::new().width(RAIL_W - 2.0 * RAIL_PAD));
                 for (label, icon) in tabs {
                     rail = rail.child(rail_row(
@@ -173,10 +174,19 @@ pub fn window(
                 .height(BODY_H)
                 .padding(RAIL_PAD as u32, RAIL_PAD as u32)
                 .background(with_alpha(t.surface_container_low(), 255))
-                .border(1.0, t.palette.border)
+                .border(1.0, Theme::card_border())
                 .radius(RAIL_RADIUS)
         })
-        .child(rail);
+        .child(
+            ScrollView::new(rail)
+                .scroll_bar(Style::new().width(0.0))
+                .style(
+                    Style::new()
+                        .width(RAIL_W - 2.0 * RAIL_PAD)
+                        .height(BODY_H)
+                        .clip(true),
+                ),
+        );
 
     let content = Column::new()
         .style(move || Style::new().width(CONTENT_W).height(BODY_H))
@@ -214,7 +224,7 @@ pub fn window(
                 .width(PANEL_W)
                 .height(PANEL_H)
                 .padding(PAD as u32, PAD as u32)
-                .background(Color::rgba(0, 0, 0, 1))
+                .background(Color::rgba(0, 0, 0, 0))
                 .border(0.0, Color::rgba(0, 0, 0, 0))
                 .radius(0.0),
         )
@@ -269,25 +279,25 @@ pub fn window(
 }
 
 fn hub_panel_path(w: f32, h: f32, r: f32) -> Path {
-    let x0 = FLARE;
-    let x1 = w - FLARE;
+    let x0 = EAR;
+    let x1 = w - EAR;
     Path::new()
         // Left vampire ear: outer top-left -> body wall.
         .move_to(Point::new(0.0, 0.0))
         .cubic_to(
-            Point::new(FLARE * 0.65, 0.0),
-            Point::new(x0, FLARE * 0.35),
-            Point::new(x0, FLARE),
+            Point::new(EAR * 0.65, 0.0),
+            Point::new(x0, EAR * 0.35),
+            Point::new(x0, EAR),
         )
         .line_to(Point::new(x0, h - r))
         .arc(Point::new(x0 + r, h - r), r, 180.0, -90.0)
         .line_to(Point::new(x1 - r, h))
         .arc(Point::new(x1 - r, h - r), r, 90.0, -90.0)
-        .line_to(Point::new(x1, FLARE))
+        .line_to(Point::new(x1, EAR))
         // Right vampire ear: body wall -> outer top-right.
         .cubic_to(
-            Point::new(x1, FLARE * 0.35),
-            Point::new(w - FLARE * 0.65, 0.0),
+            Point::new(x1, EAR * 0.35),
+            Point::new(w - EAR * 0.65, 0.0),
             Point::new(w, 0.0),
         )
 }
@@ -296,8 +306,8 @@ fn hub_panel_bg(theme: Memo<Theme>) -> Canvas {
     Canvas::new(move |pen| {
         let t = theme.get();
         let path = hub_panel_path(PANEL_W, PANEL_H, RADIUS);
-        pen.fill(&path, with_alpha(t.surface_container_high(), 255));
-        pen.stroke(&path, &Stroke::new(1.0, t.palette.border));
+        pen.fill(&path, t.hub_surface());
+        pen.stroke(&path, &Stroke::new(1.0, Theme::card_border()));
     })
     .style(Style::new().width(PANEL_W).height(PANEL_H).clip(true))
 }
@@ -331,7 +341,7 @@ fn rail_row(
                 t.palette.text_muted
             }
         },
-        16.0,
+        18.0,
     ))
     .hovered(hovered)
     .style(move || {
@@ -352,10 +362,10 @@ fn rail_row(
             t.palette.text_muted
         };
         Style::new()
-            .width(RAIL_W - 2.0 * RAIL_PAD)
-            .height(ROW_H)
-            .padding(ROW_PAD_Y, ROW_PAD_X)
-            .radius(8.0)
+            .width(ITEM_H)
+            .height(ITEM_H)
+            .padding(0, 0)
+            .radius(ITEM_RADIUS)
             .background(bg)
             .color(fg)
     })

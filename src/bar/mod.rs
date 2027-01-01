@@ -49,7 +49,7 @@ pub fn window(
                 .unwrap_or(1280.0)
         })
     });
-    let bar_w = cx.memo(move || BAR_W);
+    let bar_w = output_w.clone();
 
     // Clock: "Sun, Jul 19" date and "11·53" time (middle dot like the
     // reference).
@@ -145,28 +145,28 @@ pub fn window(
         .align(Align::Center)
         .style(Style::new().left(SPACE_MD as f32).top(0.0).height(BAR_H))
         .child(
-            Button::new(raw_icon("edit", 17.0, move || {
+            Button::new(raw_icon("edit", 16.0, move || {
                 theme.get().palette.text_muted
             }))
-            .style(Style::new().padding(5, 5))
+            .style(Style::new().padding(4, 4))
             .hovered(h_edit)
             .cursor(CursorShape::Pointer)
             .on_click(open_settings),
         )
         .child(
-            Button::new(raw_icon("content_paste", 17.0, move || {
+            Button::new(raw_icon("content_paste", 16.0, move || {
                 theme.get().palette.text_muted
             }))
-            .style(Style::new().padding(5, 5))
+            .style(Style::new().padding(4, 4))
             .hovered(h_paste)
             .cursor(CursorShape::Pointer)
             .on_click(open_clipboard),
         )
         .child(
-            Button::new(raw_icon("photo_camera", 17.0, move || {
+            Button::new(raw_icon("photo_camera", 16.0, move || {
                 theme.get().palette.text_muted
             }))
-            .style(Style::new().padding(5, 5))
+            .style(Style::new().padding(4, 4))
             .hovered(h_camera)
             .cursor(CursorShape::Pointer)
             .on_click(screenshot),
@@ -198,7 +198,7 @@ pub fn window(
             Style::new()
                 .width(BAR_PILL_W)
                 .height(BAR_PILL_H)
-                .left((BAR_W - BAR_PILL_W) / 2.0)
+                .left((bar_w.get() - BAR_PILL_W) / 2.0)
                 .top((BAR_H - BAR_PILL_H) / 2.0)
                 .background(Color::rgba(0, 0, 0, 0))
                 .border(0.0, Color::rgba(0, 0, 0, 0))
@@ -276,9 +276,9 @@ pub fn window(
                                 t.palette.text_muted
                             }
                         },
-                        15.0,
+                        14.0,
                     ))
-                    .style(Style::new().padding(5, 5))
+                    .style(Style::new().padding(4, 4))
                     .cursor(CursorShape::Pointer)
                     .on_click(open_bluetooth),
                 )
@@ -301,9 +301,9 @@ pub fn window(
                                 t.palette.text_muted
                             }
                         },
-                        15.0,
+                        14.0,
                     ))
-                    .style(Style::new().padding(5, 5))
+                    .style(Style::new().padding(4, 4))
                     .cursor(CursorShape::Pointer)
                     .on_click(open_network),
                 ),
@@ -312,7 +312,7 @@ pub fn window(
     // Right cluster: date, clock, notification bell.
     let h_bell = cx.signal(false);
     let right = Row::new()
-        .gap(SPACE_MD as u32)
+        .gap(8)
         .align(Align::Center)
         .style(Style::new().right(SPACE_MD as f32).top(0.0).height(BAR_H))
         .child(Text::new(date_text).style(move || {
@@ -323,24 +323,24 @@ pub fn window(
         }))
         .child(Text::new(time_text).style(move || {
             let t = theme.get();
-            Style::new().color(t.palette.text).font(type_title_small())
+            Style::new().color(t.palette.text).font(type_clock())
         }))
         .child(
             Button::new(m3_icon_fn(
                 move || Icon::Notifications,
                 move || false,
                 move || theme.get().palette.text_muted,
-                17.0,
+                16.0,
             ))
-            .style(Style::new().padding(5, 5))
+            .style(Style::new().padding(4, 4))
             .hovered(h_bell)
             .cursor(CursorShape::Pointer)
             .on_click(open_notifs),
         );
 
     let content = Stack::new()
-        .style(move || Style::new().width(BAR_W).height(BAR_H))
-        .child(crate::shape::bar_shape(bar_w, BAR_H, RADIUS_LG, theme))
+        .style(move || Style::new().width(bar_w.get()).height(BAR_H))
+        .child(crate::shape::bar_shape(bar_w, BAR_H, 12.0, theme))
         .child(left)
         .child(pill)
         .child(right);
@@ -350,21 +350,18 @@ pub fn window(
     let top_margin_px = placement.top_margin_px;
     let fullscreen = placement.fullscreen;
     let mask_region = cx.memo(move || {
-        Region::rect(0, 0, BAR_W.round().max(1.0) as u32, BAR_H as u32)
-            .radii(FLARE, FLARE, RADIUS_LG, RADIUS_LG)
+        Region::rect(0, 0, bar_w.get().round().max(1.0) as u32, BAR_H as u32)
+            .radii(FLARE, FLARE, 12.0, 12.0)
     });
-    let bar_x = ((output_w.get() - BAR_W) / 2.0).round() as i32;
-    let bar_pos = cx.signal(Point::new(bar_x as f32, top_margin_px.get() as f32));
-    let out_for_pos = output_w.clone();
+    let bar_pos = cx.signal(Point::new(0.0, top_margin_px.get() as f32));
     let margin_for_pos = top_margin_px.clone();
     cx.effect(move || {
-        let x = ((out_for_pos.get() - BAR_W) / 2.0).round() as i32;
-        bar_pos.set(Point::new(x as f32, margin_for_pos.get() as f32));
+        bar_pos.set(Point::new(0.0, margin_for_pos.get() as f32));
     });
 
     PanelWindow::new(o)
         .anchors(Edge::Top | Edge::Left)
-        .width(BAR_W as u32)
+        .width(move || bar_w.get().round().max(1.0) as u32)
         .height(BAR_H as u32)
         .position(bar_pos)
         .layer(move || {

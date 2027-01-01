@@ -28,7 +28,6 @@ pub const BAR_H: f32 = 28.0;
 pub const BAR_W: f32 = 1040.0;
 pub const PEEK_W: f32 = 495.0;
 
-const _: () = assert!(HUB_W == BAR_W);
 pub const PEEK_H: f32 = 158.0;
 // Peek (state 1) body layout: media column | calendar column, with the
 // media title ellipsized so a long track title never runs into the calendar.
@@ -42,10 +41,10 @@ pub const RADIUS_COLLAPSED: f32 = 16.0;
 pub const RADIUS_BODY: f32 = 18.0;
 pub const FLARE: f32 = 12.0;
 
-// State 2 (expanded hub) geometry. The hub is 1040 wide; the body is the
-// shared tab budget. The monitor inspector scrolls internally, so the body
-// stays compact instead of growing to fit its content.
-pub const HUB_W: f32 = 1040.0;
+// State 2 (expanded hub) geometry. The hub is fixed at 720 wide; the body
+// is the shared tab budget. The monitor inspector scrolls internally, so the
+// body stays compact instead of growing to fit its content.
+pub const HUB_W: f32 = 720.0;
 pub const HUB_BODY_H: f32 = 304.0;
 pub const HUB_BODY_PAD_BOTTOM: f32 = 12.0;
 // Header spacing: asymmetric vertical padding, roomy chips and a clear gap
@@ -86,9 +85,12 @@ pub const TAB_MARGIN_TOP: f32 = 6.0;
 pub const TAB_MARGIN_BOTTOM: f32 = 14.0;
 pub const TAB_CONTENT_W: f32 = EXPANDED_W - (TAB_MARGIN_X * 2.0);
 pub const TAB_CONTENT_H: f32 = EXPANDED_H - TAB_MARGIN_TOP - TAB_MARGIN_BOTTOM;
-pub const PANE_GAP: f32 = SPACE_MD;
-pub const CARD_PADDING: f32 = SPACE_LG;
-pub const CARD_PADDING_COMPACT: f32 = SPACE_MD;
+pub const PANE_GAP: f32 = 10.0;
+pub const CARD_RADIUS: f32 = 14.0;
+pub const CARD_BG: Color = Color::hex("#1B1D2B");
+pub const HUB_BG: Color = Color::hex("#131520");
+pub const CARD_PADDING: f32 = 14.0;
+pub const CARD_PADDING_COMPACT: f32 = 14.0;
 
 // ---- M3 shape scale ----
 pub const RADIUS_XS: f32 = 4.0;
@@ -235,6 +237,12 @@ pub fn type_label_medium() -> Font {
 }
 pub fn type_label_small() -> Font {
     text_bold(10.0)
+}
+pub fn type_tab_title() -> Font {
+    text_bold(15.0)
+}
+pub fn type_clock() -> Font {
+    text(13.0).weight(600)
 }
 
 // ---------------------------------------------------------------------------
@@ -1146,12 +1154,24 @@ impl Theme {
         }
     }
 
-    /// Translucent raised-card fill, slightly more opaque than the base so
-    /// nested controls stand out.
+    /// Shared 1px card rim.
+    pub fn card_border() -> Color {
+        Color::rgba(255, 255, 255, 20)
+    }
+
+    /// Translucent raised-card fill in the card surface tone, slightly more
+    /// opaque than the base so nested controls stand out.
     pub fn card_fill(&self) -> Color {
         let base = (self.effective_background_opacity() + 0.05).min(1.0);
         let base = self.shell_opacity(base);
-        with_alpha(self.surface_container_high(), (base * 255.0).round() as u8)
+        with_alpha(CARD_BG, (base * 255.0).round() as u8)
+    }
+
+    /// Translucent hub/bar base fill in the hub surface tone.
+    pub fn hub_surface(&self) -> Color {
+        let base = (self.effective_background_opacity() + 0.05).min(1.0);
+        let base = self.shell_opacity(base);
+        with_alpha(HUB_BG, (base * 255.0).round() as u8)
     }
 
     /// Translucent recessed control fill, slightly more opaque than the base.
