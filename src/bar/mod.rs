@@ -347,7 +347,6 @@ pub fn window(
 
     let window_layer = placement.window_layer;
     let hide_on_fullscreen = placement.hide_on_fullscreen;
-    let exclusive_zone = placement.exclusive_zone;
     let top_margin_px = placement.top_margin_px;
     let fullscreen = placement.fullscreen;
     let mask_region = cx.memo(move || {
@@ -380,13 +379,7 @@ pub fn window(
                 base
             }
         })
-        .exclusive_zone(move || {
-            if exclusive_zone.get() {
-                BAR_H as i32
-            } else {
-                0
-            }
-        })
+        .exclusive_zone(move || if bar_enabled.get() { BAR_H as i32 } else { 0 })
         .namespace("nalcove-bar")
         .keyboard_focus(move || KeyboardFocus::None)
         .mask(move || Some(mask_region.get()))

@@ -3471,8 +3471,8 @@ fn custom_row(
             theme_signal,
         ),
         "general.exclusive_zone" => row_shell(
-            "Reserve bar space",
-            "Push tiled windows below the bar.",
+            "Reserve space",
+            "The bar always keeps its height; this also protects the notch.",
             Box::new(toggle_button(&draft, theme_signal, cx, "exclusive_zone")),
             row_w,
             48.0,
