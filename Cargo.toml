@@ -5,10 +5,10 @@ edition = "2024"
 publish = false
 
 [dependencies]
-crabshell = { path = "/home/arch5/projects/references/crabshell/crates/crabshell" }
+crabshell = { git = "https://github.com/w0x7y/crabshell.git", rev = "b12e94c4ab8cb961e2efb46a3b7dfffc64fc4a60" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-crabshell-ui = { path = "/home/arch5/projects/references/crabshell/crates/crabshell-ui" }
-crabshell-reactive = { path = "/home/arch5/projects/references/crabshell/crates/crabshell-reactive" }
+crabshell-ui = { git = "https://github.com/w0x7y/crabshell.git", rev = "b12e94c4ab8cb961e2efb46a3b7dfffc64fc4a60" }
+crabshell-reactive = { git = "https://github.com/w0x7y/crabshell.git", rev = "b12e94c4ab8cb961e2efb46a3b7dfffc64fc4a60" }
 png = "0.18.1"
 zune-jpeg = "0.5.17"

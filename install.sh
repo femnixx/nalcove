@@ -63,13 +63,13 @@ ask "Install required build & core runtime dependencies?" Y
 if [[ "$REPLY" =~ ^[Yy]$ ]]; then
     case "$PKG" in
         pacman)
-            install_pkgs rustup cargo base-devel wayland libxkbcommon vulkan-headers pam pipewire wireplumber networkmanager bluez bluez-utils wl-clipboard brightnessctl
+            install_pkgs base-devel wayland libxkbcommon vulkan-headers pam pipewire wireplumber networkmanager bluez bluez-utils wl-clipboard brightnessctl
             ;;
         dnf)
-            install_pkgs rustup cargo gcc make wayland-devel libxkbcommon-devel vulkan-headers pam-devel pipewire wireplumber NetworkManager bluez bluez-tools wl-clipboard brightnessctl
+            install_pkgs gcc make wayland-devel libxkbcommon-devel vulkan-headers pam-devel pipewire wireplumber NetworkManager bluez bluez-tools wl-clipboard brightnessctl
             ;;
         apt)
-            install_pkgs rustup cargo build-essential libwayland-dev libxkbcommon-dev libvulkan-dev libpam0g-dev pipewire wireplumber network-manager bluez wl-clipboard brightnessctl
+            install_pkgs build-essential libwayland-dev libxkbcommon-dev libvulkan-dev libpam0g-dev pipewire wireplumber network-manager bluez wl-clipboard brightnessctl
             ;;
     esac
     # ensure rustup toolchain
