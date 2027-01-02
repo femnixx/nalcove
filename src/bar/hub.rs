@@ -34,6 +34,14 @@ const RAIL_GAP: f32 = crate::theme::RAIL_GAP;
 const ITEM_H: f32 = 36.0;
 const ITEM_GAP: f32 = 4.0;
 const ITEM_RADIUS: f32 = 10.0;
+// Soft drop shadow under the hub. The panel is drawn without a border; the
+// shadow separates it from the desktop and the bar. The window/mask carry the
+// pad so the blur is not clipped.
+const SHADOW_BLUR: f32 = crate::theme::HUB_SHADOW_PAD;
+const SHADOW_OFFSET_Y: f32 = 4.0;
+const SHADOW_ALPHA: f32 = 0.38;
+const SHADOW_BOTTOM_PAD: f32 = SHADOW_OFFSET_Y + SHADOW_BLUR;
+const WINDOW_W: f32 = crate::theme::HUB_WINDOW_W_SHADOW;
 
 fn header_icon_button(
     icon: Icon,
@@ -104,21 +112,14 @@ pub fn window(
                 .unwrap_or(1280.0)
         })
     });
-    let window_left =
-        cx.memo(move || ((output_w.get() - crate::theme::HUB_WINDOW_W) / 2.0).max(0.0));
+    let window_left = cx.memo(move || ((output_w.get() - WINDOW_W) / 2.0).max(0.0));
     let panel_top = cx.memo(move || bar_height.get().round().clamp(16.0, 64.0));
     let mask_region = cx.memo(move || {
         Region::rect(
             0,
             panel_top.get() as i32,
-            crate::theme::HUB_WINDOW_W.round() as u32,
-            PANEL_H.round() as u32,
-        )
-        .radii(
-            0.0,
-            0.0,
-            RADIUS * open_p.get().max(0.0),
-            RADIUS * open_p.get().max(0.0),
+            WINDOW_W.round() as u32,
+            ((PANEL_H + SHADOW_BOTTOM_PAD) * open_p.get().max(0.0)).round() as u32,
         )
     });
 
@@ -292,7 +293,7 @@ pub fn window(
             Style::new()
                 .width(PANEL_W)
                 .height(PANEL_H)
-                .left(EAR)
+                .left(SHADOW_BLUR + EAR)
                 .padding(PAD as u32, PAD as u32)
                 .background(Color::rgba(0, 0, 0, 0))
                 .border(0.0, Color::rgba(0, 0, 0, 0))
@@ -304,16 +305,19 @@ pub fn window(
             Style::new()
                 .left(0.0)
                 .top(panel_top.get())
-                .width(crate::theme::HUB_WINDOW_W)
-                .height(PANEL_H)
+                .width(WINDOW_W)
+                .height(PANEL_H + SHADOW_BOTTOM_PAD)
         })
         .child(hub_panel_bg(theme))
         .child(panel_content);
 
     PanelWindow::new(o)
         .anchors(Edge::Top)
-        .width(crate::theme::HUB_WINDOW_W as u32)
-        .height(move || (panel_top.get() + PANEL_H * open_p.get() + BOTTOM_MARGIN).max(1.0) as u32)
+        .width(WINDOW_W as u32)
+        .height(move || {
+            (panel_top.get() + (PANEL_H + SHADOW_BOTTOM_PAD) * open_p.get() + BOTTOM_MARGIN)
+                .max(1.0) as u32
+        })
         .layer(move || {
             let base = match placement.window_layer.get() {
                 crate::tabs::settings::WindowLayer::Overlay => Layer::Overlay,
@@ -349,42 +353,54 @@ pub fn window(
         .child(panel)
 }
 
-fn hub_panel_path(w: f32, h: f32, r: f32) -> Path {
-    let x0 = EAR;
-    let x1 = w - EAR;
+fn hub_panel_path(w: f32, h: f32, r: f32, ox: f32, oy: f32) -> Path {
+    let x0 = ox + EAR;
+    let x1 = ox + w - EAR;
     Path::new()
         // Left vampire ear: outer top-left -> body wall.
-        .move_to(Point::new(0.0, 0.0))
+        .move_to(Point::new(ox, oy))
         .cubic_to(
-            Point::new(EAR * 0.65, 0.0),
-            Point::new(x0, EAR * 0.35),
-            Point::new(x0, EAR),
+            Point::new(ox + EAR * 0.65, oy),
+            Point::new(x0, oy + EAR * 0.35),
+            Point::new(x0, oy + EAR),
         )
-        .line_to(Point::new(x0, h - r))
-        .arc(Point::new(x0 + r, h - r), r, 180.0, -90.0)
-        .line_to(Point::new(x1 - r, h))
-        .arc(Point::new(x1 - r, h - r), r, 90.0, -90.0)
-        .line_to(Point::new(x1, EAR))
+        .line_to(Point::new(x0, oy + h - r))
+        .arc(Point::new(x0 + r, oy + h - r), r, 180.0, -90.0)
+        .line_to(Point::new(x1 - r, oy + h))
+        .arc(Point::new(x1 - r, oy + h - r), r, 90.0, -90.0)
+        .line_to(Point::new(x1, oy + EAR))
         // Right vampire ear: body wall -> outer top-right.
         .cubic_to(
-            Point::new(x1, EAR * 0.35),
-            Point::new(w - EAR * 0.65, 0.0),
-            Point::new(w, 0.0),
+            Point::new(x1, oy + EAR * 0.35),
+            Point::new(ox + w - EAR * 0.65, oy),
+            Point::new(ox + w, oy),
         )
 }
 
 fn hub_panel_bg(theme: Memo<Theme>) -> Canvas {
     Canvas::new(move |pen| {
         let t = theme.get();
-        let path = hub_panel_path(crate::theme::HUB_WINDOW_W, PANEL_H, RADIUS);
+        let shadow = hub_panel_path(
+            crate::theme::HUB_WINDOW_W,
+            PANEL_H,
+            RADIUS,
+            SHADOW_BLUR,
+            SHADOW_OFFSET_Y,
+        );
+        pen.shadow(&shadow, SHADOW_BLUR, t.shadow(SHADOW_ALPHA));
+        let path = hub_panel_path(
+            crate::theme::HUB_WINDOW_W,
+            PANEL_H,
+            RADIUS,
+            SHADOW_BLUR,
+            0.0,
+        );
         pen.fill(&path, t.hub_surface());
-        pen.stroke(&path, &Stroke::new(1.0, t.card_border()));
     })
     .style(
         Style::new()
-            .width(crate::theme::HUB_WINDOW_W)
-            .height(PANEL_H)
-            .clip(true),
+            .width(WINDOW_W)
+            .height(PANEL_H + SHADOW_BOTTOM_PAD),
     )
 }
 

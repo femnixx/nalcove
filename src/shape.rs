@@ -230,9 +230,9 @@ pub fn bar_shape(
         let inner = bar_outer_path_inset(w, h, r, 1.0);
         pen.stroke(&inner, &Stroke::new(1.0, theme.specular_rim()));
         if hub_open.get() {
-            // Erase the bar's bottom rim across the throat so the hub ears and
-            // walls continue the outline instead of meeting a horizontal line.
-            let gap = crate::theme::HUB_WINDOW_W.min(w);
+            // Erase the bar's bottom rim across the throat so the hub and its
+            // shadow continue from the bar instead of meeting a horizontal line.
+            let gap = crate::theme::HUB_WINDOW_W_SHADOW.min(w);
             let x0 = (w - gap) / 2.0;
             let throat = Path::rect(Rect::new(x0, h - 2.0, gap, 2.0));
             pen.fill(&throat, fill);

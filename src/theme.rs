@@ -49,6 +49,9 @@ pub const FLARE: f32 = 16.0;
 // body stays compact instead of growing to fit its content.
 pub const HUB_W: f32 = 740.0;
 pub const HUB_WINDOW_W: f32 = HUB_W + 2.0 * 16.0;
+/// Horizontal pad reserved around the hub panel for its drop shadow.
+pub const HUB_SHADOW_PAD: f32 = 18.0;
+pub const HUB_WINDOW_W_SHADOW: f32 = HUB_WINDOW_W + 2.0 * HUB_SHADOW_PAD;
 pub const HUB_ROOT_W: f32 = HUB_W - 2.0 * RAIL_INSET;
 pub const HUB_CONTENT_W: f32 = HUB_W - 2.0 * RAIL_INSET - RAIL_W - RAIL_GAP;
 /// Notch hub body has no left rail, so its tabs get the full 716dp root.
