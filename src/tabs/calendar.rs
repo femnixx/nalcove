@@ -525,10 +525,12 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
         view_month.set(nm);
     };
 
-    // 50/50 split of the content width; the month grid uses 38px cells so
-    // it fits the half-width card without a fixed 330px column.
     let left_w = ((layout.content_width - PANE_GAP as f32) / 2.0).max(1.0);
     let right_w = layout.content_width - PANE_GAP as f32 - left_w;
+    let grid_pad = crate::theme::CARD_PADDING_COMPACT + 1.0;
+    let grid_avail = (left_w - 2.0 * grid_pad).max(1.0);
+    let cell_w = ((grid_avail - 6.0 * 4.0) / 7.0).min(38.0).max(12.0);
+    let grid_w = 7.0 * cell_w + 6.0 * 4.0;
 
     let left = m3_card_compact(theme)
         .style(
@@ -536,6 +538,7 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
                 .width(left_w)
                 .height(layout.content_height - 22.0),
         )
+        .align(Align::Center)
         .gap(6)
         .child(
             Text::new(move || today_label.get()).style(
@@ -601,7 +604,7 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
                 .columns(7)
                 .column_gap(4)
                 .row_gap(SPACE_XS as u32)
-                .style(Style::new().height(14.0))
+                .style(Style::new().width(grid_w).height(14.0))
                 .children_keyed(
                     move || WEEKDAYS.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
                     |n| n.clone(),
@@ -617,7 +620,7 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
                         )
                         .style(
                             Style::new()
-                                .width(38.0)
+                                .width(cell_w)
                                 .height(16.0)
                                 .background(Color::rgba(0, 0, 0, 0))
                                 .border(0.0, Color::rgba(0, 0, 0, 0))
@@ -631,7 +634,7 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
                 .columns(7)
                 .column_gap(4)
                 .row_gap(SPACE_XS as u32)
-                .style(Style::new().height(255.0))
+                .style(Style::new().width(grid_w).height(255.0))
                 .children_keyed(
                     move || cells.get(),
                     |c| c.key.clone(),
@@ -703,7 +706,7 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
                                 Color::rgba(0, 0, 0, 0)
                             };
                             Style::new()
-                                .width(38.0)
+                                .width(cell_w)
                                 .height(28.0)
                                 .radius(RADIUS_SM)
                                 .background(bg)

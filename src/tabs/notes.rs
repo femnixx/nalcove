@@ -314,7 +314,7 @@ pub fn notes_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     };
 
     Column::new()
-        .align(Align::Start)
+        .align(Align::Center)
         .justify(Justify::Start)
         .gap(8)
         .style(
@@ -535,7 +535,7 @@ pub fn notes_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             move || !notes.get().is_empty(),
             move |_cx| {
                 ScrollView::new(build_list())
-                    .style(Style::new().grow(1.0))
+                    .style(Style::new().width(layout.content_width - 32.0).grow(1.0))
                     .scroll_bar(
                         Style::new()
                             .width(6.0)

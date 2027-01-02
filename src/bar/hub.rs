@@ -158,8 +158,6 @@ pub fn window(
     })
     .on_click(close);
 
-    let hovered_tab = cx.signal(String::new());
-
     let rail = Column::new()
         .gap(ITEM_GAP as u32)
         .style(Style::new().width(RAIL_CONTENT_W))
@@ -176,7 +174,6 @@ pub fn window(
                         label,
                         icon,
                         current_tab,
-                        hovered_tab.clone(),
                         theme,
                         on_select.clone(),
                         cx,
@@ -251,20 +248,10 @@ pub fn window(
         .gap(8)
         .align(Align::Center)
         .style(Style::new().width(CONTENT_W).height(HEADER_H))
-        .child(
-            Text::new(move || {
-                let hovered = hovered_tab.get();
-                if hovered.is_empty() {
-                    current_tab.get()
-                } else {
-                    hovered
-                }
-            })
-            .style(move || {
-                let t = theme.get();
-                Style::new().color(t.palette.text).font(type_tab_title())
-            }),
-        )
+        .child(Text::new(move || current_tab.get()).style(move || {
+            let t = theme.get();
+            Style::new().color(t.palette.text).font(type_tab_title())
+        }))
         .child(Spacer::new().style(Style::new().grow(1.0)))
         .child_when(move || current_tab.get() == "Home", header_actions)
         .child(close_button);
@@ -408,20 +395,12 @@ fn rail_row(
     label: &'static str,
     icon: Icon,
     current_tab: Signal<String>,
-    hovered_tab: Signal<String>,
     theme: Memo<Theme>,
     on_select: impl Fn(&str) + 'static + Clone,
     cx: &Cx,
 ) -> Button {
     let active = move || current_tab.get() == label;
     let hovered = cx.signal(false);
-    cx.effect(move || {
-        hovered_tab.set(if hovered.get() {
-            label.to_string()
-        } else {
-            String::new()
-        });
-    });
     Button::new(m3_icon_fn(
         move || icon,
         active.clone(),
