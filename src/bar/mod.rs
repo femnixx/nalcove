@@ -49,7 +49,14 @@ pub fn window(
                 .unwrap_or(1280.0)
         })
     });
-    let bar_w = cx.memo(move || output_w.get() * 0.70);
+    let bar_ratio = globals.signals.bar_width_ratio;
+    let bar_height_signal = globals.signals.bar_height;
+    let bar_w = cx.memo(move || {
+        (output_w.get() * bar_ratio.get().clamp(0.50, 1.00))
+            .round()
+            .max(1.0)
+    });
+    let bar_h = cx.memo(move || bar_height_signal.get().round().clamp(16.0, 64.0));
 
     // Clock: "Sun, Jul 19" date and "11·53" time (middle dot like the
     // reference).
@@ -143,7 +150,12 @@ pub fn window(
     let left = Row::new()
         .gap(SPACE_SM as u32)
         .align(Align::Center)
-        .style(Style::new().left(SPACE_MD as f32).top(0.0).height(BAR_H))
+        .style(move || {
+            Style::new()
+                .left(SPACE_MD as f32)
+                .top(0.0)
+                .height(bar_h.get())
+        })
         .child(
             Button::new(raw_icon("edit", 16.0, move || {
                 theme.get().palette.text_muted
@@ -199,7 +211,7 @@ pub fn window(
                 .width(BAR_PILL_W)
                 .height(BAR_PILL_H)
                 .left((bar_w.get() - BAR_PILL_W) / 2.0)
-                .top((BAR_H - BAR_PILL_H) / 2.0)
+                .top((bar_h.get() - BAR_PILL_H) / 2.0)
                 .background(Color::rgba(0, 0, 0, 0))
                 .border(0.0, Color::rgba(0, 0, 0, 0))
                 .radius(0.0)
@@ -314,7 +326,12 @@ pub fn window(
     let right = Row::new()
         .gap(8)
         .align(Align::Center)
-        .style(Style::new().right(SPACE_MD as f32).top(0.0).height(BAR_H))
+        .style(move || {
+            Style::new()
+                .right(SPACE_MD as f32)
+                .top(0.0)
+                .height(bar_h.get())
+        })
         .child(Text::new(date_text).style(move || {
             let t = theme.get();
             Style::new()
@@ -339,10 +356,10 @@ pub fn window(
         );
 
     let content = Stack::new()
-        .style(move || Style::new().width(bar_w.get()).height(BAR_H))
+        .style(move || Style::new().width(bar_w.get()).height(bar_h.get()))
         .child(crate::shape::bar_shape(
             bar_w,
-            BAR_H,
+            bar_h.clone(),
             12.0,
             theme,
             bar_expanded.clone(),
@@ -355,12 +372,17 @@ pub fn window(
     let hide_on_fullscreen = placement.hide_on_fullscreen;
     let fullscreen = placement.fullscreen;
     let mask_region = cx.memo(move || {
-        Region::rect(0, 0, bar_w.get().round().max(1.0) as u32, BAR_H as u32)
-            .radii(12.0, 12.0, 12.0, 12.0)
+        Region::rect(
+            0,
+            0,
+            bar_w.get().round().max(1.0) as u32,
+            bar_h.get().round() as u32,
+        )
+        .radii(12.0, 12.0, 12.0, 12.0)
     });
     PanelWindow::new(o)
         .anchors(Edge::Top | Edge::Left)
-        .width(bar_w.get().round().max(1.0) as u32)
+        .width(move || bar_w.get().round().max(1.0) as u32)
         .margins(move || {
             Margins::new(
                 0,
@@ -369,7 +391,7 @@ pub fn window(
                 ((output_w.get() - bar_w.get()) / 2.0).round().max(0.0) as i32,
             )
         })
-        .height(BAR_H as u32)
+        .height(move || bar_h.get().round().max(1.0) as u32)
         .layer(move || {
             let base = match window_layer.get() {
                 crate::tabs::settings::WindowLayer::Overlay => Layer::Overlay,
@@ -382,7 +404,13 @@ pub fn window(
                 base
             }
         })
-        .exclusive_zone(move || if bar_enabled.get() { BAR_H as i32 } else { 0 })
+        .exclusive_zone(move || {
+            if bar_enabled.get() {
+                bar_h.get() as i32
+            } else {
+                0
+            }
+        })
         .namespace("nalcove-bar")
         .keyboard_focus(move || KeyboardFocus::None)
         .mask(move || Some(mask_region.get()))

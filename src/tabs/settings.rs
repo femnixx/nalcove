@@ -345,6 +345,20 @@ pub struct AppearanceSettings {
     /// Night Light color temperature in Kelvin (3500-6500, lower = warmer).
     #[serde(default = "default_night_light_temp")]
     pub night_light_temp: f32,
+    /// Top bar width as a fraction of the output width (0.50-1.00).
+    #[serde(default = "default_bar_width_ratio")]
+    pub bar_width_ratio: f32,
+    /// Top bar height in pixels (16-64).
+    #[serde(default = "default_bar_height")]
+    pub bar_height: f32,
+}
+
+fn default_bar_width_ratio() -> f32 {
+    0.70
+}
+
+fn default_bar_height() -> f32 {
+    28.0
 }
 
 impl Default for AppearanceSettings {
@@ -364,6 +378,8 @@ impl Default for AppearanceSettings {
             background_opacity: default_background_opacity(),
             night_light: false,
             night_light_temp: default_night_light_temp(),
+            bar_width_ratio: default_bar_width_ratio(),
+            bar_height: default_bar_height(),
         }
     }
 }
@@ -1279,6 +1295,8 @@ impl Draft {
                 background_opacity: self.appearance.background_opacity.get(),
                 night_light: self.appearance.blue_light.get(),
                 night_light_temp: self.appearance.blue_light_temp.get(),
+                bar_width_ratio: self.appearance.bar_width_ratio.get(),
+                bar_height: self.appearance.bar_height.get(),
                 high_contrast: self.appearance.high_contrast.get(),
                 reduce_motion: self.appearance.reduce_motion.get(),
             },
@@ -1546,6 +1564,26 @@ impl Draft {
             appearance.night_light_temp = kelvin;
         });
         eprintln!("[settings] night light temperature = {kelvin:.0}K");
+    }
+
+    /// Persists the top bar width ratio (fraction of output width).
+    fn set_bar_width_ratio(&self, ratio: f32) {
+        let ratio = ratio.clamp(0.50, 1.00);
+        self.appearance.bar_width_ratio.set(ratio);
+        self.update_appearance(|appearance| {
+            appearance.bar_width_ratio = ratio;
+        });
+        eprintln!("[settings] bar width ratio = {ratio:.2}");
+    }
+
+    /// Persists the top bar height in pixels.
+    fn set_bar_height(&self, height: f32) {
+        let height = height.round().clamp(16.0, 64.0);
+        self.appearance.bar_height.set(height);
+        self.update_appearance(|appearance| {
+            appearance.bar_height = height;
+        });
+        eprintln!("[settings] bar height = {height:.0}px");
     }
 
     fn set_polarity(&self, polarity: Polarity) {
@@ -2699,6 +2737,61 @@ fn night_light_temp_control(cx: &Cx, draft: &Draft, theme_signal: Memo<Theme>) -
         )
 }
 
+fn bar_width_control(cx: &Cx, draft: &Draft, theme_signal: Memo<Theme>) -> Row {
+    let draft = draft.clone();
+    let persist = draft.clone();
+    Row::new()
+        .gap(8)
+        .align(Align::Center)
+        .child(m3_slider(
+            cx,
+            theme_signal,
+            draft.appearance.bar_width_ratio,
+            0.50,
+            1.00,
+            240.0,
+            move |value| persist.set_bar_width_ratio(value),
+        ))
+        .child(
+            Text::new(move || format!("{:.0}%", draft.appearance.bar_width_ratio.get() * 100.0))
+                .style(move || {
+                    let palette = theme_signal.get().palette;
+                    Style::new()
+                        .width(56.0)
+                        .color(palette.text_muted)
+                        .font(type_body_small())
+                }),
+        )
+}
+
+fn bar_height_control(cx: &Cx, draft: &Draft, theme_signal: Memo<Theme>) -> Row {
+    let draft = draft.clone();
+    let persist = draft.clone();
+    Row::new()
+        .gap(8)
+        .align(Align::Center)
+        .child(m3_slider(
+            cx,
+            theme_signal,
+            draft.appearance.bar_height,
+            16.0,
+            64.0,
+            240.0,
+            move |value| persist.set_bar_height(value),
+        ))
+        .child(
+            Text::new(move || format!("{:.0}px", draft.appearance.bar_height.get().round())).style(
+                move || {
+                    let palette = theme_signal.get().palette;
+                    Style::new()
+                        .width(64.0)
+                        .color(palette.text_muted)
+                        .font(type_body_small())
+                },
+            ),
+        )
+}
+
 fn reset_confirm(draft: &Draft, status: Signal<String>, theme_signal: Memo<Theme>) -> PopupWindow {
     let draft = draft.clone();
     PopupWindow::new()
@@ -2935,6 +3028,8 @@ fn category_rows(cat: &'static Category) -> Vec<RowItem> {
             rows.push(RowItem::Custom("appearance.notch_opacity"));
             rows.push(RowItem::Custom("appearance.blue_light"));
             rows.push(RowItem::Custom("appearance.blue_light_temp"));
+            rows.push(RowItem::Custom("appearance.bar_width_ratio"));
+            rows.push(RowItem::Custom("appearance.bar_height"));
         }
         "modules" => {
             rows.push(RowItem::Custom("modules.visible_tabs"));
@@ -3264,6 +3359,22 @@ fn custom_row(
             "Night Light temperature",
             "Color temperature in Kelvin for the whole-screen gamma shift. Lower is warmer; 6500K is neutral.",
             Box::new(night_light_temp_control(cx, &draft, theme_signal)),
+            row_w,
+            72.0,
+            theme_signal,
+        ),
+        "appearance.bar_width_ratio" => row_shell(
+            "Bar width",
+            "Width of the top bar as a percentage of the output width. 50-100%.",
+            Box::new(bar_width_control(cx, &draft, theme_signal)),
+            row_w,
+            72.0,
+            theme_signal,
+        ),
+        "appearance.bar_height" => row_shell(
+            "Bar height",
+            "Height of the top bar in pixels. 16-64.",
+            Box::new(bar_height_control(cx, &draft, theme_signal)),
             row_w,
             72.0,
             theme_signal,
@@ -4162,6 +4273,8 @@ mod tests {
                 background_opacity: 0.86,
                 night_light: true,
                 night_light_temp: 4200.0,
+                bar_width_ratio: default_bar_width_ratio(),
+                bar_height: default_bar_height(),
             },
             modules: ModuleSettings {
                 hub: true,

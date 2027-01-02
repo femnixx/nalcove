@@ -158,6 +158,8 @@ fn main() {
             appearance.reduce_motion,
             appearance.night_light,
             appearance.night_light_temp,
+            appearance.bar_width_ratio,
+            appearance.bar_height,
             locked.clone(),
             cfg0.modules.lock,
         );

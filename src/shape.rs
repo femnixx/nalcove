@@ -206,13 +206,14 @@ fn bar_outer_path_inset(w: f32, h: f32, r: f32, d: f32) -> Path {
 /// is the whole surface.
 pub fn bar_shape(
     w: Memo<f32>,
-    h: f32,
+    height: Memo<f32>,
     r: f32,
     theme: Memo<Theme>,
     hub_open: Signal<bool>,
 ) -> Canvas {
     Canvas::new(move |pen| {
         let w = w.get();
+        let h = height.get();
         let theme = theme.get();
         let fill = theme.hub_surface();
         let outer = bar_outer_path(w, h, r);
@@ -239,6 +240,7 @@ pub fn bar_shape(
     })
     .style(move || {
         let w = w.get();
+        let h = height.get();
         Style::new().width(w).height(h).clip(true)
     })
 }

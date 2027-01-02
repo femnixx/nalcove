@@ -4,7 +4,7 @@ use crate::globals::AppearanceGlobals;
 use crate::header::all_tabs;
 use crate::icons::Icon;
 use crate::shell::{TabLayout, WindowPlacement};
-use crate::theme::{BAR_H, TRANSPARENT, Theme, type_tab_title, with_alpha};
+use crate::theme::{TRANSPARENT, Theme, type_tab_title, with_alpha};
 use crate::ui::m3_icon_fn;
 use crabshell::prelude::*;
 use crabshell_reactive::Memo;
@@ -78,6 +78,7 @@ pub fn window(
     ocr_texts: Signal<HashMap<u64, String>>,
 ) -> PanelWindow {
     let theme = globals.current_theme;
+    let bar_height = globals.signals.bar_height;
     let open_p = cx.animate_from(
         0.0_f32,
         {
@@ -105,11 +106,11 @@ pub fn window(
     });
     let window_left =
         cx.memo(move || ((output_w.get() - crate::theme::HUB_WINDOW_W) / 2.0).max(0.0));
-    let panel_top = BAR_H;
+    let panel_top = cx.memo(move || bar_height.get().round().clamp(16.0, 64.0));
     let mask_region = cx.memo(move || {
         Region::rect(
             0,
-            panel_top.round() as i32,
+            panel_top.get() as i32,
             crate::theme::HUB_WINDOW_W.round() as u32,
             PANEL_H.round() as u32,
         )
@@ -299,20 +300,20 @@ pub fn window(
         )
         .child(body);
     let panel = Stack::new()
-        .style(
+        .style(move || {
             Style::new()
                 .left(0.0)
-                .top(panel_top)
+                .top(panel_top.get())
                 .width(crate::theme::HUB_WINDOW_W)
-                .height(PANEL_H),
-        )
+                .height(PANEL_H)
+        })
         .child(hub_panel_bg(theme))
         .child(panel_content);
 
     PanelWindow::new(o)
         .anchors(Edge::Top)
         .width(crate::theme::HUB_WINDOW_W as u32)
-        .height(move || (BAR_H + PANEL_H * open_p.get() + BOTTOM_MARGIN).max(1.0) as u32)
+        .height(move || (panel_top.get() + PANEL_H * open_p.get() + BOTTOM_MARGIN).max(1.0) as u32)
         .layer(move || {
             let base = match placement.window_layer.get() {
                 crate::tabs::settings::WindowLayer::Overlay => Layer::Overlay,

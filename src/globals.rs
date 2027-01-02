@@ -239,6 +239,10 @@ pub struct AppearanceSignals {
     /// colors, so only the display output shifts.
     pub blue_light: Signal<bool>,
     pub blue_light_temp: Signal<f32>,
+    /// Top bar width as a fraction of the output width (0.50-1.00).
+    pub bar_width_ratio: Signal<f32>,
+    /// Top bar height in pixels (16-64).
+    pub bar_height: Signal<f32>,
     /// Live clock/date text (`08:57 AM · Mon, 28 Dec`) shared by the notch header.
     pub clock_date: Memo<String>,
     /// Battery percentage and charging state.
@@ -298,6 +302,8 @@ impl AppearanceGlobals {
         reduce_motion: bool,
         night_light: bool,
         night_light_temp: f32,
+        bar_width_ratio: f32,
+        bar_height: f32,
         locked: Signal<bool>,
         lock: LockPrefs,
     ) -> Self {
@@ -407,6 +413,8 @@ impl AppearanceGlobals {
                 };
                 kelvin.clamp(NIGHT_LIGHT_MIN_KELVIN, NIGHT_LIGHT_MAX_KELVIN)
             }),
+            bar_width_ratio: cx.signal(bar_width_ratio.clamp(0.50, 1.00)),
+            bar_height: cx.signal(bar_height.round().clamp(16.0, 64.0)),
             clock_date,
             battery,
             volume,
