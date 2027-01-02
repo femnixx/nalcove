@@ -23,7 +23,7 @@ const CONTENT_W: f32 = crate::theme::HUB_CONTENT_W;
 const CONTENT_H: f32 = BODY_H - HEADER_H - GAP;
 const BOTTOM_MARGIN: f32 = 0.0;
 const RADIUS: f32 = 20.0;
-const EAR: f32 = 16.0;
+const EAR: f32 = crate::theme::FLARE;
 const RAIL_W: f32 = crate::theme::RAIL_W;
 const RAIL_PAD: f32 = crate::theme::RAIL_PAD;
 // Rail panel content width: RAIL_W minus padding and the 1dp border on both

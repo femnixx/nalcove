@@ -39,7 +39,7 @@ pub const PEEK_MEDIA_TEXT_W: f32 = PEEK_MEDIA_W - 82.0 - 12.0;
 pub const RADIUS_EXPANDED: f32 = 20.0;
 pub const RADIUS_COLLAPSED: f32 = 16.0;
 pub const RADIUS_BODY: f32 = 18.0;
-pub const FLARE: f32 = 12.0;
+pub const FLARE: f32 = 16.0;
 
 // State 2 (expanded hub) geometry. The hub body is fixed at 740 wide and
 // 470 tall (header + body); the 772 window includes 16dp concave ears on
