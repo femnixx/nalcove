@@ -380,7 +380,12 @@ fn hub_panel_bg(theme: Memo<Theme>) -> Canvas {
         pen.fill(&path, t.hub_surface());
         pen.stroke(&path, &Stroke::new(1.0, t.card_border()));
     })
-    .style(Style::new().width(PANEL_W).height(PANEL_H).clip(true))
+    .style(
+        Style::new()
+            .width(crate::theme::HUB_WINDOW_W)
+            .height(PANEL_H)
+            .clip(true),
+    )
 }
 
 fn rail_row(

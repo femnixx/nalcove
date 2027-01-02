@@ -121,14 +121,8 @@ fn parse_lyrics(text: &str) -> String {
 pub fn media_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     let mpris = cx.mpris();
     let players = mpris.players();
-    let active_player = cx.memo(move || {
-        players.with(|list| {
-            list.iter()
-                .find(|p| p.status == PlaybackStatus::Playing)
-                .or_else(|| list.first())
-                .cloned()
-        })
-    });
+    let active_player =
+        cx.memo(move || players.with(|list| crate::tabs::media::select_display_player(list)));
     let has_player = cx.memo(move || active_player.with(|p| p.is_some()));
     let playing = cx.memo(move || {
         active_player.with(|p| {
@@ -197,6 +191,9 @@ pub fn media_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         let _ = clock.get();
         active_player.with(|p| p.as_ref().map(|p| p.position_at(Instant::now())))
     });
+    // Keep the scrubber in sync with the live position without seeking: the
+    // slider's own drag callback performs the actual MPRIS seek. Seeking here
+    // would issue a set_position every clock tick and stutter playback.
     let scrub = cx.signal(0.0);
     cx.effect(move || {
         let len = length.get().map_or(0.0, |d| d.as_secs_f32());
@@ -205,16 +202,7 @@ pub fn media_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             scrub.set(pos.min(len));
         }
     });
-
-    // Seek when the scrubber moves.
     let mpris_seek = mpris.clone();
-    watch_change(cx, scrub, move |v| {
-        active_player.with(|p| {
-            if let Some(p) = p.as_ref() {
-                mpris_seek.set_position(&p.id, Duration::from_secs(v as u64));
-            }
-        });
-    });
 
     // System output volume (the QML drives the default sink).
     let audio = cx.audio();
@@ -423,7 +411,13 @@ pub fn media_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     0.0,
                     len_secs.max(1.0),
                     inner_w - 2.0 * 28.0 - 2.0 * 8.0,
-                    move |_v| {},
+                    move |v| {
+                        active_player.with(|p| {
+                            if let Some(p) = p.as_ref() {
+                                mpris_seek.set_position(&p.id, Duration::from_secs(v as u64));
+                            }
+                        });
+                    },
                 ))
                 .child(
                     Text::new(move || {
