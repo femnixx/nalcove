@@ -563,7 +563,7 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
                         Style::new()
                             .width(24.0)
                             .height(24.0)
-                            .radius(RADIUS_SM)
+                            .radius(12.0)
                             .background(theme.get().palette.surface_alt)
                             .border(1.0, theme.get().palette.border)
                             .color(theme.get().palette.text),
@@ -590,7 +590,7 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
                         Style::new()
                             .width(24.0)
                             .height(24.0)
-                            .radius(RADIUS_SM)
+                            .radius(12.0)
                             .background(theme.get().palette.surface_alt)
                             .border(1.0, theme.get().palette.border)
                             .color(theme.get().palette.text),
@@ -732,6 +732,7 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
         Row::new()
             .gap(8)
             .align(Align::Center)
+            .justify(Justify::Center)
             .style(Style::new().height(24.0))
             .child(
                 Text::new(move || selected_label.get()).style(
@@ -861,6 +862,9 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
                     Style::new()
                         .width(32.0)
                         .height(32.0)
+                        .min_width(0.0)
+                        .min_height(0.0)
+                        .padding(0, 0)
                         .radius(RADIUS_PILL)
                         .background(theme.get().palette.accent)
                         .color(theme.get().on_primary()),
@@ -1017,7 +1021,7 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
         .child(
             Row::new()
                 .gap(PANE_GAP as u32)
-                .align(Align::Start)
+                .align(Align::Center)
                 .style(
                     Style::new()
                         .height(layout.content_height)
