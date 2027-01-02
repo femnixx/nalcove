@@ -1445,9 +1445,9 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     });
 
     // Stack the display canvas and inspector vertically so neither card is
-    // squeezed at the 636px hub width. The canvas card keeps a fixed ~185dp
-    // height; the inspector takes the remaining space.
-    let top_card_h = 185.0_f32.min(layout.content_height - 120.0).max(120.0);
+    // squeezed at the hub width. The canvas card keeps a larger height (~280dp)
+    // so monitors are easier to arrange; the inspector takes the remainder.
+    let top_card_h = 280.0_f32.min(layout.content_height - 120.0).max(120.0);
     let bottom_card_h = (layout.content_height - top_card_h - 12.0).max(1.0);
     let left_w = layout.content_width;
     let right_w = layout.content_width;
