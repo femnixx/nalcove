@@ -811,16 +811,17 @@ pub fn window(
                         // until a tab switch rebuilt it.
                         let tab_layout = cx.memo(move || {
                             if state() == 2 {
-                                TabLayout {
-                                    content_width: HUB_W - 24.0,
-                                    content_height: HUB_BODY_H - HUB_BODY_PAD_BOTTOM,
-                                }
+                                TabLayout::new(
+                                    crate::theme::HUB_ROOT_W,
+                                    HUB_BODY_H - HUB_BODY_PAD_BOTTOM - 12.0,
+                                )
                             } else {
-                                TabLayout {
-                                    content_width: w_now.get() - 24.0,
-                                    content_height: (h_now.get() - header_h.get()).max(0.0)
-                                        - HUB_BODY_PAD_BOTTOM,
-                                }
+                                TabLayout::new(
+                                    (w_now.get() - 24.0) - 24.0,
+                                    (h_now.get() - header_h.get()).max(0.0)
+                                        - HUB_BODY_PAD_BOTTOM
+                                        - 12.0,
+                                )
                             }
                         });
                         let collapse_to_peek_header = make_collapse_to_peek();
@@ -842,8 +843,9 @@ pub fn window(
                                 Style::new()
                                     .width(w_now.get())
                                     .height((h_now.get() - header_h.get()).max(0.0))
-                                    .padding(0, 12)
+                                    .padding(12, 12)
                                     .padding_bottom(HUB_BODY_PAD_BOTTOM as u32)
+                                    .clip(true)
                             })
                             .children_keyed(
                                 move || vec![(current_tab.get(), state() == 2)],

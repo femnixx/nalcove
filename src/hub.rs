@@ -8,6 +8,7 @@ use crate::tabs::{
     system_tab, timer_tab, wallpaper_tab, weather_tab,
 };
 use crate::theme::Theme;
+use crate::ui::m3_tab_shell;
 use crabshell::prelude::*;
 use crabshell_reactive::Memo;
 
@@ -21,7 +22,7 @@ pub fn tab_body(
     ocr_texts: crabshell_reactive::Signal<std::collections::HashMap<u64, String>>,
     on_select: impl Fn(&str) + 'static + Clone,
 ) -> Column {
-    match tab {
+    let content = match tab {
         "Home" => home_tab(cx, globals, theme, tab_layout, on_select),
         "Media" => Column::new().child(media_tab(cx, theme, tab_layout)),
         "Shelf" => Column::new().child(shelf_tab(cx, theme, tab_layout)),
@@ -41,5 +42,9 @@ pub fn tab_body(
         "Weather" => Column::new().child(weather_tab(cx, theme, tab_layout)),
         "Settings" => Column::new().child(settings_tab(cx, globals, tab_layout)),
         _ => Column::new(),
-    }
+    };
+
+    // Clip the whole tab to the hub body budget so a widget that asks for a
+    // wider/taller layout can never spill past the notch edges.
+    m3_tab_shell(content, tab_layout.content_width, tab_layout.content_height)
 }

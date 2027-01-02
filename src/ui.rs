@@ -106,6 +106,8 @@ pub fn m3_tab_shell(
     content_height: f32,
 ) -> Column {
     Column::new()
+        .align(Align::Center)
+        .justify(Justify::Center)
         .style(
             Style::new()
                 .width(content_width)
@@ -235,6 +237,36 @@ pub fn surface_card(
     })
 }
 
+/// Opaque M3 surface card with a full `outline_variant` rim and explicit
+/// corner radius/size. Unlike `m3_card` (translucent `card_fill` + 18% alpha
+/// rim), this is the container used by expanded-hub panels so long rows and
+/// dropdowns stay fully inside the rim. `width`/`height` of `None` let the
+/// card fill its parent bounds.
+pub fn m3_surface_card(
+    theme: Memo<Theme>,
+    level: TonalElevation,
+    padding: u32,
+    radius: f32,
+    width: Option<f32>,
+    height: Option<f32>,
+) -> Column {
+    Column::new().padding(padding, padding).style(move || {
+        let t = theme.get();
+        let mut style = Style::new()
+            .background(level.color(&t))
+            .border(1.0, t.outline_variant())
+            .radius(radius)
+            .clip(true);
+        if let Some(w) = width {
+            style = style.width(w);
+        }
+        if let Some(h) = height {
+            style = style.height(h);
+        }
+        style
+    })
+}
+
 /// Default card: elevated surface fill with a 1px outline rim, 14dp radius
 /// and 14dp padding, filling its parent bounds.
 pub fn m3_card(theme: Memo<Theme>) -> Column {
@@ -302,7 +334,7 @@ pub fn m3_quick_tile(
             )
             .child(Text::new(label).style(move || {
                 let on = active_label();
-                Style::new().font(type_label_small()).color(if on {
+                Style::new().font(type_label_medium()).color(if on {
                     theme.get().on_primary()
                 } else {
                     theme.get().palette.text_muted
@@ -481,6 +513,12 @@ pub fn m3_subtitle(theme: Memo<Theme>, label: impl Into<String>) -> Text {
 // Slider
 // ---------------------------------------------------------------------------
 
+/// Clamp a slider to the parent inner width minus a 12dp safety gutter so a
+/// thumb/handle can never cross the card rim.
+pub fn slider_width(parent_inner: f32, desired: f32) -> f32 {
+    desired.min((parent_inner - 12.0).max(0.0)).max(0.0)
+}
+
 /// M3 Expressive (`illogical-impulse`) slider: a thick `14px` pill track with
 /// the inactive portion in `surface_container_highest` and the active filled
 /// portion in the accent color, separated from a vertical `4x20` expressive
@@ -502,7 +540,8 @@ pub fn m3_slider_colored(
     on_change: impl Fn(f32) + 'static + Clone,
 ) -> Stack {
     let cx = cx.child();
-    let track_w = width;
+    let track_inset = 6.0;
+    let track_w = (width - 2.0 * track_inset).max(1.0);
     let track_h = 14.0; // thick M3 Expressive pill track
     let thumb_w_base = 4.0; // vertical expressive pill handle
     let thumb_h_base = 20.0; // taller than the track (expressive look)
@@ -552,7 +591,7 @@ pub fn m3_slider_colored(
     let track = Column::new().style(move || {
         let t = theme.get();
         Style::new()
-            .left(0.0)
+            .left(track_inset)
             .top(track_y)
             .width(track_w)
             .height(track_h)
@@ -563,7 +602,7 @@ pub fn m3_slider_colored(
     // Active filled portion — pill on the left end, ending before the handle gap.
     let fill = Column::new().style(move || {
         Style::new()
-            .left(0.0)
+            .left(track_inset)
             .top(track_y)
             .width(fill_width())
             .height(track_h)
@@ -575,7 +614,7 @@ pub fn m3_slider_colored(
     let tail = Column::new().style(move || {
         let t = theme.get();
         Style::new()
-            .left(inactive_start())
+            .left(track_inset + inactive_start())
             .top(track_y)
             .width(inactive_w())
             .height(track_h)
@@ -588,7 +627,7 @@ pub fn m3_slider_colored(
     let thumb = Column::new().style(move || {
         let t = theme.get();
         Style::new()
-            .left(thumb_x() - thumb_w() / 2.0)
+            .left(track_inset + thumb_x() - thumb_w() / 2.0)
             .top((stack_h - thumb_h()) / 2.0)
             .width(thumb_w())
             .height(thumb_h())
@@ -609,7 +648,7 @@ pub fn m3_slider_colored(
         .pressed(pressed)
         .cursor(CursorShape::Pointer)
         .on_drag(move |_cx, drag: Drag| {
-            let x = drag.position.x.clamp(0.0, track_w);
+            let x = (drag.position.x - 6.0).clamp(0.0, track_w);
             let ratio = (x / track_w).clamp(0.0, 1.0);
             let new_val = min + ratio * (max - min);
             value.set(new_val);
@@ -617,7 +656,7 @@ pub fn m3_slider_colored(
         });
 
     Stack::new()
-        .style(Style::new().width(width).height(stack_h))
+        .style(Style::new().width(width).min_width(0.0).height(stack_h))
         .child(track)
         .child(fill)
         .child(tail)
@@ -725,6 +764,8 @@ pub fn m3_dropdown(
             let t = theme.get();
             Style::new()
                 .width(width)
+                .min_width(0.0)
+                .grow(1.0)
                 .height(height)
                 .padding(0, 10)
                 .radius(RADIUS_SM)
@@ -885,7 +926,7 @@ pub fn m3_dropdown(
 
     Column::new()
         .gap(SPACE_XS as u32)
-        .style(Style::new().width(width))
+        .style(Style::new().width(width).grow(1.0))
         .child(trigger)
 }
 

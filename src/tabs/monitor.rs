@@ -1444,20 +1444,18 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         }
     });
 
-    let left_w = if layout.is_compact() {
-        (layout.content_width * 0.50).floor()
-    } else {
-        (layout.content_width * 0.58).floor()
-    };
-    let canvas_width = left_w;
-    let right_w = (layout.content_width - canvas_width - PANE_GAP).max(1.0);
-    let left_content_w = left_w - 2.0 * CARD_PADDING;
-    let inspector_w = right_w - 2.0 * 16.0;
+    // Stack the display canvas and inspector vertically so neither card is
+    // squeezed at the 636px hub width. The canvas card keeps a fixed ~185dp
+    // height; the inspector takes the remaining space.
+    let top_card_h = 185.0_f32.min(layout.content_height - 120.0).max(120.0);
+    let bottom_card_h = (layout.content_height - top_card_h - 12.0).max(1.0);
+    let left_w = layout.content_width;
+    let right_w = layout.content_width;
+    let left_content_w = left_w - 2.0 * 12.0;
+    let inspector_w = right_w - 2.0 * 12.0;
     const CANVAS_GAP: f32 = 8.0;
     let canvas_w = left_content_w;
-    let canvas_h =
-        (layout.content_height - 2.0 * CARD_PADDING - 24.0 - 28.0 - 2.0 * CANVAS_GAP).max(1.0);
-
+    let canvas_h = (top_card_h - 2.0 * 12.0 - 24.0 - 28.0 - 2.0 * CANVAS_GAP).max(1.0);
     let canvas_fit =
         cx.memo(move || compute_canvas_fit(&fit_outputs.get(), canvas_w, canvas_h, CANVAS_PADDING));
 
@@ -2314,12 +2312,18 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 ),
         );
 
-    let left_card = m3_card(theme)
-        .style(Style::new().width(left_w).height(layout.content_height))
-        .gap(8)
-        .child(left_header)
-        .child(monitors_canvas)
-        .child(legend_row);
+    let left_card = m3_surface_card(
+        theme,
+        TonalElevation::Default,
+        12,
+        14.0,
+        Some(left_w),
+        Some(top_card_h),
+    )
+    .gap(8)
+    .child(left_header)
+    .child(monitors_canvas)
+    .child(legend_row);
 
     let apply = {
         let outputs = outputs;
@@ -2397,7 +2401,7 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             brightness_signal,
             0.0,
             100.0,
-            slider_w,
+            slider_width(inspector_w, slider_w),
             move |new_val| {
                 // Write into the per-output map.
                 let name = selected_output.get();
@@ -2642,6 +2646,8 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     .style(
                         Style::new()
                             .width(INPUT_W)
+                            .min_width(0.0)
+                            .grow(1.0)
                             .height(INPUT_H)
                             .radius(RADIUS_SM)
                             .background(theme.get().palette.surface)
@@ -2669,6 +2675,8 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     .style(
                         Style::new()
                             .width(INPUT_W)
+                            .min_width(0.0)
+                            .grow(1.0)
                             .height(INPUT_H)
                             .radius(RADIUS_SM)
                             .background(theme.get().palette.surface)
@@ -2894,141 +2902,148 @@ pub fn monitor_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             .clip(true),
     );
 
-    let right_card = m3_card(theme)
-        .style(Style::new().width(right_w).height(layout.content_height))
-        .gap(10)
-        .child(inspector_header)
-        .child(inspector_scroll)
-        .child(
-            Row::new()
-                .gap(SPACE_SM as u32)
-                .align(Align::Center)
-                .visible(move || pending.get().is_some())
+    let right_card = m3_surface_card(
+        theme,
+        TonalElevation::Default,
+        12,
+        14.0,
+        Some(right_w),
+        Some(bottom_card_h),
+    )
+    .gap(10)
+    .child(inspector_header)
+    .child(inspector_scroll)
+    .child(
+        Row::new()
+            .gap(SPACE_SM as u32)
+            .align(Align::Center)
+            .visible(move || pending.get().is_some())
+            .style(
+                Style::new()
+                    .width(inspector_w)
+                    .height(PENDING_BANNER_H)
+                    .padding(0, PENDING_PAD as u32)
+                    .background(theme.get().palette.surface_alt)
+                    .border(1.0, theme.get().palette.accent)
+                    .radius(RADIUS_SM),
+            )
+            .child(
+                Text::new("Unapplied").style(
+                    Style::new()
+                        .color(theme.get().palette.text)
+                        .font(type_label_small()),
+                ),
+            )
+            .child(
+                Text::new(move || match pending.get() {
+                    Some(pending_confirm) => format!("{}s", pending_confirm.remaining_secs),
+                    None => String::new(),
+                })
                 .style(
                     Style::new()
-                        .width(inspector_w)
-                        .height(PENDING_BANNER_H)
-                        .padding(0, PENDING_PAD as u32)
-                        .background(theme.get().palette.surface_alt)
-                        .border(1.0, theme.get().palette.accent)
-                        .radius(RADIUS_SM),
-                )
-                .child(
-                    Text::new("Unapplied").style(
+                        .color(theme.get().palette.text_muted)
+                        .font(type_body_small())
+                        .width(28.0),
+                ),
+            )
+            .child(Spacer::new().style(Style::new().grow(1.0)))
+            .child(
+                Button::new(
+                    Text::new("Keep").style(
                         Style::new()
-                            .color(theme.get().palette.text)
+                            .color(theme.get().on_accent())
                             .font(type_label_small()),
                     ),
                 )
-                .child(
-                    Text::new(move || match pending.get() {
-                        Some(pending_confirm) => format!("{}s", pending_confirm.remaining_secs),
-                        None => String::new(),
-                    })
-                    .style(
+                .style(
+                    Style::new()
+                        .height(COMPACT_BUTTON_H)
+                        .padding(0, 10)
+                        .radius(RADIUS_SM)
+                        .background(theme.get().palette.accent),
+                )
+                .cursor(CursorShape::Pointer)
+                .on_click(keep_confirmation),
+            )
+            .child(
+                Button::new(
+                    Text::new("Revert").style(
                         Style::new()
-                            .color(theme.get().palette.text_muted)
-                            .font(type_body_small())
-                            .width(28.0),
+                            .color(theme.get().palette.danger)
+                            .font(type_label_small()),
                     ),
                 )
-                .child(Spacer::new().style(Style::new().grow(1.0)))
-                .child(
-                    Button::new(
-                        Text::new("Keep").style(
-                            Style::new()
-                                .color(theme.get().on_accent())
-                                .font(type_label_small()),
-                        ),
-                    )
-                    .style(
-                        Style::new()
-                            .height(COMPACT_BUTTON_H)
-                            .padding(0, 10)
-                            .radius(RADIUS_SM)
-                            .background(theme.get().palette.accent),
-                    )
-                    .cursor(CursorShape::Pointer)
-                    .on_click(keep_confirmation),
+                .style(
+                    Style::new()
+                        .height(COMPACT_BUTTON_H)
+                        .padding(0, 10)
+                        .radius(RADIUS_SM)
+                        .background(Color::rgba(0, 0, 0, 0))
+                        .border(1.0, theme.get().palette.danger),
                 )
-                .child(
-                    Button::new(
-                        Text::new("Revert").style(
-                            Style::new()
-                                .color(theme.get().palette.danger)
-                                .font(type_label_small()),
-                        ),
-                    )
-                    .style(
+                .cursor(CursorShape::Pointer)
+                .on_click(revert_confirmation),
+            ),
+    )
+    .child(
+        Row::new()
+            .gap(SPACE_SM as u32)
+            .align(Align::Center)
+            .visible(move || pending.get().is_none())
+            .style(Style::new().width(inspector_w).height(ROW_HEIGHT))
+            .child(
+                Button::new(
+                    Text::new("Reset").style(
                         Style::new()
-                            .height(COMPACT_BUTTON_H)
-                            .padding(0, 10)
-                            .radius(RADIUS_SM)
-                            .background(Color::rgba(0, 0, 0, 0))
-                            .border(1.0, theme.get().palette.danger),
-                    )
-                    .cursor(CursorShape::Pointer)
-                    .on_click(revert_confirmation),
-                ),
-        )
-        .child(
-            Row::new()
-                .gap(SPACE_SM as u32)
-                .align(Align::Center)
-                .visible(move || pending.get().is_none())
-                .style(Style::new().width(inspector_w).height(ROW_HEIGHT))
-                .child(
-                    Button::new(
-                        Text::new("Reset").style(
-                            Style::new()
-                                .font(type_label_small())
-                                .color(theme.get().palette.text_muted),
-                        ),
-                    )
-                    .style(move || {
-                        let t = theme.get();
-                        Style::new()
-                            .height(COMPACT_BUTTON_H)
-                            .padding(0, 12)
-                            .radius(RADIUS_SM)
-                            .background(t.palette.surface_alt)
-                            .border(1.0, t.palette.border)
-                    })
-                    .cursor(CursorShape::Pointer)
-                    .on_click(reset_layout),
+                            .font(type_label_small())
+                            .color(theme.get().palette.text_muted),
+                    ),
                 )
-                .child(Spacer::new().style(Style::new().grow(1.0)))
-                .child(
-                    Button::new(
-                        Text::new("Apply").style(
-                            Style::new()
-                                .color(theme.get().on_accent())
-                                .font(type_label_small()),
-                        ),
-                    )
-                    .style(
+                .style(move || {
+                    let t = theme.get();
+                    Style::new()
+                        .height(COMPACT_BUTTON_H)
+                        .padding(0, 12)
+                        .radius(RADIUS_SM)
+                        .background(t.palette.surface_alt)
+                        .border(1.0, t.palette.border)
+                })
+                .cursor(CursorShape::Pointer)
+                .on_click(reset_layout),
+            )
+            .child(Spacer::new().style(Style::new().grow(1.0)))
+            .child(
+                Button::new(
+                    Text::new("Apply").style(
                         Style::new()
-                            .height(COMPACT_BUTTON_H)
-                            .padding(0, 16)
-                            .radius(RADIUS_SM)
-                            .background(theme.get().palette.accent),
-                    )
-                    .cursor(CursorShape::Pointer)
-                    .on_click(apply),
-                ),
-        );
+                            .color(theme.get().on_accent())
+                            .font(type_label_small()),
+                    ),
+                )
+                .style(
+                    Style::new()
+                        .height(COMPACT_BUTTON_H)
+                        .padding(0, 16)
+                        .radius(RADIUS_SM)
+                        .background(theme.get().palette.accent),
+                )
+                .cursor(CursorShape::Pointer)
+                .on_click(apply),
+            ),
+    );
 
-    // Use m3_tab_shell as the outer wrapper so nothing can overflow layout.content_width x layout.content_height.
-    // m3_split_two gives the canvas ~58% of the width and lets the inspector
-    // fill the remaining columns flush to the right edge.
+    // Stack the two full-width cards vertically with a 12dp gutter so the
+    // inspector is never squeezed and pills/labels stay unclipped.
     m3_tab_shell(
-        m3_split_two(
-            layout.content_width,
-            layout.content_height,
-            left_w,
-            left_card,
-            right_card,
-        ),
+        Column::new()
+            .gap(12)
+            .style(
+                Style::new()
+                    .width(layout.content_width)
+                    .height(layout.content_height),
+            )
+            .child(left_card)
+            .child(right_card),
         layout.content_width,
         layout.content_height,
     )

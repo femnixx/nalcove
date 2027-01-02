@@ -4,11 +4,21 @@
 
 use crate::shell::TabLayout;
 use crate::theme::*;
+use crate::ui::{TonalElevation, m3_surface_card};
 use crabshell::prelude::*;
 use std::path::{Path, PathBuf};
 
 const FALLBACK_GLYPH: &str = "settings";
 const GENERIC_ICON: &str = "application-x-executable";
+
+// The app list card uses an 8dp padding and a 1dp outline. Budgeting the
+// rows and grid from the full tab width makes them spill past the card.
+const APP_CARD_PADDING: f32 = 8.0;
+const APP_CARD_BORDER: f32 = 1.0;
+
+fn app_list_width(content_width: f32) -> f32 {
+    crate::global_bar::card_inner_width(content_width, APP_CARD_PADDING, APP_CARD_BORDER)
+}
 
 fn recent_apps_path() -> PathBuf {
     let base = std::env::var_os("XDG_DATA_HOME")
@@ -635,6 +645,10 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Button {
         .child(category_pill("Utility"))
         .visible(move || mode.get() == "Categories");
 
+    // The app list lives in a surface card, so rows and the grid budget the
+    // card's inner width (padding + border) instead of the full tab width.
+    let list_w = app_list_width(layout.content_width);
+
     let row_for = {
         let launch = launch.clone();
         let selected_index = selected_index.clone();
@@ -709,7 +723,7 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Button {
                     .justify(Justify::Start)
                     .style(
                         Style::new()
-                            .width(layout.content_width)
+                            .width(list_w)
                             .height(LIST_ROW_H)
                             .padding(0, CARD_PADDING_COMPACT as u32)
                             .radius(RADIUS_MD)
@@ -732,7 +746,7 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Button {
                 let sel = is_selected.clone();
                 move || {
                     Style::new()
-                        .width(layout.content_width)
+                        .width(list_w)
                         .height(LIST_ROW_H)
                         .padding(0, 0)
                         .radius(RADIUS_MD)
@@ -787,65 +801,61 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Button {
 
     let list_view = Column::new()
         .gap(8)
-        .style(Style::new().width(layout.content_width))
+        .style(Style::new().width(list_w))
         .children_keyed(
             move || filtered.get(),
             |app| app.id.clone(),
             move |cx, app| row_for(cx, app),
         );
 
-    let grid_view = Column::new()
-        .style(Style::new().width(layout.content_width))
-        .child(
-            Row::new()
-                .wrap(true)
-                .gap(SPACE_SM as u32)
-                .align(Align::Center)
-                .justify(Justify::Center)
-                .style(Style::new().width(layout.content_width))
-                .children_keyed(
-                    move || filtered.get(),
-                    |app| app.id.clone(),
-                    move |cx, app| {
-                        let app = app.get();
-                        let launch_click = launch.clone();
-                        Button::new(
-                            Column::new()
-                                .align(Align::Center)
-                                .gap(SPACE_XS as u32)
-                                .style(
+    let grid_view = Column::new().style(Style::new().width(list_w)).child(
+        Row::new()
+            .wrap(true)
+            .gap(SPACE_SM as u32)
+            .align(Align::Center)
+            .justify(Justify::Center)
+            .style(Style::new().width(list_w))
+            .children_keyed(
+                move || filtered.get(),
+                |app| app.id.clone(),
+                move |cx, app| {
+                    let app = app.get();
+                    let launch_click = launch.clone();
+                    Button::new(
+                        Column::new()
+                            .align(Align::Center)
+                            .gap(SPACE_XS as u32)
+                            .style(
+                                Style::new()
+                                    .width(96.0)
+                                    .height(74.0)
+                                    .padding(SPACE_XS as u32, SPACE_XS as u32)
+                                    .radius(RADIUS_SM)
+                                    .background(theme.get().palette.surface_alt)
+                                    .border(1.0, theme.get().palette.border),
+                            )
+                            .child(app_icon_widget(cx, &app.icon, 32, theme))
+                            .child(
+                                Text::new(app.name.clone()).elide(Elide::End).style(
                                     Style::new()
-                                        .width(96.0)
-                                        .height(74.0)
-                                        .padding(SPACE_XS as u32, SPACE_XS as u32)
-                                        .radius(RADIUS_SM)
-                                        .background(theme.get().palette.surface_alt)
-                                        .border(1.0, theme.get().palette.border),
-                                )
-                                .child(app_icon_widget(cx, &app.icon, 32, theme))
-                                .child(
-                                    Text::new(app.name.clone()).elide(Elide::End).style(
-                                        Style::new()
-                                            .color(theme.get().palette.text)
-                                            .font(type_body_small()),
-                                    ),
+                                        .color(theme.get().palette.text)
+                                        .font(type_body_small()),
                                 ),
-                        )
-                        .style(
-                            Style::new()
-                                .width(96.0)
-                                .height(74.0)
-                                .color(theme.get().palette.text),
-                        )
-                        .hover_style(move || {
-                            Style::new().background(theme.get().palette.surface_alt)
-                        })
-                        .pressed_style(move || Style::new().background(theme.get().palette.border))
-                        .cursor(CursorShape::Pointer)
-                        .on_click(move |_| launch_click(app.clone()))
-                    },
-                ),
-        );
+                            ),
+                    )
+                    .style(
+                        Style::new()
+                            .width(96.0)
+                            .height(74.0)
+                            .color(theme.get().palette.text),
+                    )
+                    .hover_style(move || Style::new().background(theme.get().palette.surface_alt))
+                    .pressed_style(move || Style::new().background(theme.get().palette.border))
+                    .cursor(CursorShape::Pointer)
+                    .on_click(move |_| launch_click(app.clone()))
+                },
+            ),
+    );
 
     let empty_view = Column::new()
         .align(Align::Center)
@@ -853,7 +863,7 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Button {
         .gap(8)
         .style(
             Style::new()
-                .width(layout.content_width)
+                .width(list_w)
                 .padding(SPACE_LG as u32, SPACE_MD as u32)
                 .background(theme.get().palette.surface_alt)
                 .border(1.0, theme.get().palette.border)
@@ -881,10 +891,29 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Button {
         );
 
     let viewport = Column::new()
-        .style(Style::new().width(layout.content_width))
+        .style(Style::new().width(list_w))
         .child(list_view.visible(move || !filtered.get().is_empty() && view.get() == "list"))
         .child(grid_view.visible(move || !filtered.get().is_empty() && view.get() == "grid"))
         .child(empty_view.visible(move || filtered.get().is_empty()));
+
+    let app_card = m3_surface_card(
+        theme,
+        TonalElevation::Default,
+        8,
+        14.0,
+        Some(layout.content_width),
+        None,
+    )
+    .style(Style::new().grow(1.0).min_height(0.0))
+    .child(
+        ScrollView::new(viewport).style(
+            Style::new()
+                .width(list_w)
+                .grow(1.0)
+                .min_height(0.0)
+                .clip(true),
+        ),
+    );
 
     let cycle_mode = {
         let mode = mode;
@@ -955,6 +984,7 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Button {
                         .style(
                             Style::new()
                                 .grow(1.0)
+                                .min_width(0.0)
                                 .height(30.0)
                                 .padding(0, 8)
                                 .radius(0.0)
@@ -1006,10 +1036,7 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Button {
                     )
                     .child(top_row)
                     .child(category_bar)
-                    .child(
-                        ScrollView::new(viewport)
-                            .style(Style::new().width(layout.content_width).grow(1.0)),
-                    )
+                    .child(app_card)
                     .child(dock),
             ),
     )
@@ -1041,4 +1068,38 @@ pub fn apps_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Button {
         key_selected.set(idx);
         true
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GRID_ITEM: f32 = 96.0;
+    const GRID_GAP: f32 = 8.0;
+
+    #[test]
+    fn app_list_width_respects_card_padding_and_border() {
+        for content_width in [658.0, 716.0] {
+            let inner = app_list_width(content_width);
+            let expected = content_width - 2.0 * (APP_CARD_PADDING + APP_CARD_BORDER);
+            assert_eq!(inner, expected);
+            assert!(inner <= content_width - 2.0 * APP_CARD_PADDING);
+        }
+    }
+
+    #[test]
+    fn app_grid_still_fits_inner_width() {
+        // Six 96dp tiles plus five 8dp gaps fit in the narrow bar-hub card.
+        let six_across = 6.0 * GRID_ITEM + 5.0 * GRID_GAP;
+        assert!(app_list_width(658.0) >= six_across);
+        assert!(app_list_width(716.0) >= six_across);
+    }
+
+    #[test]
+    fn app_list_width_clamps_for_tiny_content() {
+        assert_eq!(app_list_width(0.0), 1.0);
+        // 20dp content leaves 2dp once the 8dp padding + 1dp border is removed.
+        assert_eq!(app_list_width(20.0), 2.0);
+        assert_eq!(app_list_width(10.0), 1.0);
+    }
 }

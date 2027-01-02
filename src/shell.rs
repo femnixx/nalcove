@@ -6,6 +6,10 @@
 
 use crabshell::prelude::*;
 
+/// Inner gutter reserved inside every tab budget so cards sit clear of the
+/// hub edges instead of touching the background container. 8dp each side.
+pub const TAB_GUTTER: f32 = 8.0;
+
 /// Exact layout budget available to a single tab inside the Notch window.
 ///
 /// `content_width`/`content_height` are the exact inner dimensions available
@@ -20,6 +24,14 @@ pub struct TabLayout {
 
 #[allow(dead_code)]
 impl TabLayout {
+    /// Build a tab budget with the shared inner gutter applied.
+    pub fn new(content_width: f32, content_height: f32) -> Self {
+        Self {
+            content_width: (content_width - 2.0 * TAB_GUTTER).max(1.0),
+            content_height: (content_height - 2.0 * TAB_GUTTER).max(1.0),
+        }
+    }
+
     /// `true` when the tab should use its compact (single-column) layout.
     pub fn is_compact(&self) -> bool {
         self.content_width < 820.0

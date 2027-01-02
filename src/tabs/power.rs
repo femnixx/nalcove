@@ -193,6 +193,11 @@ fn charge_btn(
     .on_click(move |_| on_set(select_80))
 }
 
+/// Height of the compact (bar-hub) Session card. Battery and profile share
+/// the rest of the hub body so the Power tab renders without scrolling.
+const BAR_SESSION_H: f32 = 128.0;
+const BAR_GAP: f32 = 10.0;
+
 pub fn power_tab(cx: &Cx, locked: Signal<bool>, theme: Memo<Theme>, layout: TabLayout) -> Column {
     let upower = cx.upower();
     let display = upower.display_device();
@@ -360,6 +365,25 @@ pub fn power_tab(cx: &Cx, locked: Signal<bool>, theme: Memo<Theme>, layout: TabL
 
     let shell_w = 226.0;
     let shell_h = 58.0;
+    // Narrow hubs (bar/notch content width) use the compact layout: Session
+    // stays a short card while battery/profile fill the remaining height, so
+    // the whole tab fits inside the hub body without scrolling.
+    let compact = layout.content_width < crate::global_bar::NARROW_BREAKPOINT;
+    // In the compact bar layout the Session card gets a fixed short height and
+    // the battery/profile cards share whatever vertical space is left, so the
+    // whole tab fits inside the hub body instead of scrolling.
+    let card_h = if compact {
+        (layout.content_height - BAR_GAP - BAR_SESSION_H).max(0.0)
+    } else {
+        (layout.content_height - 2.0 * PANE_GAP).max(0.0)
+    };
+    // The profile card takes whatever width remains next to the fixed-size
+    // battery card, so the compact bar row fills the hub exactly.
+    let profile_w = if compact {
+        (layout.content_width - 290.0 - BAR_GAP).max(0.0)
+    } else {
+        356.0
+    };
     let fill_w = move || (shell_w - 20.0) * bat_pct.get() as f32 / 100.0;
     let pct_color = move || {
         let t = theme.get();
@@ -371,7 +395,7 @@ pub fn power_tab(cx: &Cx, locked: Signal<bool>, theme: Memo<Theme>, layout: TabL
     };
 
     let battery_card = m3_card(theme)
-        .style(Style::new().width(290.0).height(layout.content_height))
+        .style(Style::new().width(290.0).height(card_h))
         .gap(PANE_GAP as u32)
         .justify(Justify::SpaceBetween)
         .child(
@@ -625,7 +649,7 @@ pub fn power_tab(cx: &Cx, locked: Signal<bool>, theme: Memo<Theme>, layout: TabL
     // -----------------------------------------------------------------------
 
     let profile_card = m3_card(theme)
-        .style(Style::new().width(356.0).height(layout.content_height))
+        .style(Style::new().width(profile_w).height(card_h))
         .gap(PANE_GAP as u32)
         .justify(Justify::SpaceBetween)
         .child(
@@ -737,12 +761,14 @@ pub fn power_tab(cx: &Cx, locked: Signal<bool>, theme: Memo<Theme>, layout: TabL
     ];
 
     let actions_w = (layout.content_width - 2.0 * PANE_GAP as f32) / 3.0;
-    let stack_actions = layout.is_compact() || actions_w < 240.0;
+    let stack_actions = !compact && (layout.is_compact() || actions_w < 240.0);
 
     // Renderers + divider bars for the session action list, so each of the
     // four options is visually separated (compact stack: horizontal rules
     // between rows; 2x2 grid: a rule between rows and between columns).
-    let row = |t: (
+    let row = |height: f32,
+               grow: bool,
+               t: (
         &'static str,
         &'static str,
         &'static str,
@@ -769,7 +795,8 @@ pub fn power_tab(cx: &Cx, locked: Signal<bool>, theme: Memo<Theme>, layout: TabL
         )
         .style(
             Style::new()
-                .height(74.0)
+                .height(height)
+                .grow(if grow { 1.0 } else { 0.0 })
                 .radius(RADIUS_MD)
                 .background(theme.get().surface_container_high())
                 .color(theme.get().palette.text),
@@ -832,120 +859,229 @@ pub fn power_tab(cx: &Cx, locked: Signal<bool>, theme: Memo<Theme>, layout: TabL
         )
     };
 
-    let actions_card = m3_card(theme)
-        .style(Style::new().grow(1.0).height(layout.content_height))
-        .padding(16, 16)
-        .gap(PANE_GAP as u32)
-        .align(Align::Stretch)
-        .justify(Justify::SpaceBetween)
-        .child(
-            Text::new("Session").style(
+    let actions_card = if compact {
+        m3_card(theme)
+            .style(
                 Style::new()
-                    .color(theme.get().palette.text_muted)
-                    .font(type_label_small()),
-            ),
-        )
-        .child(lock_tile(theme.clone(), locked))
-        .child(hdiv())
-        .child(if stack_actions {
-            Column::new()
-                .gap(PANE_GAP as u32)
-                .align(Align::Stretch)
-                .child(row((
-                    power_actions[0].0,
-                    power_actions[0].1,
-                    power_actions[0].2,
-                    power_actions[0].3.clone(),
-                    power_actions[0].4,
-                )))
-                .child(hdiv())
-                .child(row((
-                    power_actions[1].0,
-                    power_actions[1].1,
-                    power_actions[1].2,
-                    power_actions[1].3.clone(),
-                    power_actions[1].4,
-                )))
-                .child(hdiv())
-                .child(row((
-                    power_actions[2].0,
-                    power_actions[2].1,
-                    power_actions[2].2,
-                    power_actions[2].3.clone(),
-                    power_actions[2].4,
-                )))
-                .child(hdiv())
-                .child(row((
-                    power_actions[3].0,
-                    power_actions[3].1,
-                    power_actions[3].2,
-                    power_actions[3].3.clone(),
-                    power_actions[3].4,
-                )))
-        } else {
-            let grid_gap = 12.0;
-            Column::new()
-                .gap(grid_gap as u32)
-                .align(Align::Stretch)
-                .justify(Justify::Center)
-                .child(
-                    Row::new()
-                        .gap(grid_gap as u32)
-                        .align(Align::Center)
-                        .child(abox((
+                    .width(layout.content_width)
+                    .height(BAR_SESSION_H),
+            )
+            .padding(10, 14)
+            .gap(8)
+            .align(Align::Stretch)
+            .justify(Justify::SpaceBetween)
+            .child(
+                Row::new()
+                    .gap(8)
+                    .align(Align::Center)
+                    .justify(Justify::SpaceBetween)
+                    .child(
+                        Text::new("Session").style(
+                            Style::new()
+                                .color(theme.get().palette.text_muted)
+                                .font(type_label_small()),
+                        ),
+                    )
+                    .child(lock_tile(theme.clone(), locked)),
+            )
+            .child(hdiv())
+            .child(
+                Row::new()
+                    .gap(12)
+                    .align(Align::Center)
+                    .child(row(
+                        44.0,
+                        true,
+                        (
                             power_actions[0].0,
                             power_actions[0].1,
                             power_actions[0].2,
                             power_actions[0].3.clone(),
                             power_actions[0].4,
-                        )))
-                        .child(abox((
+                        ),
+                    ))
+                    .child(row(
+                        44.0,
+                        true,
+                        (
                             power_actions[1].0,
                             power_actions[1].1,
                             power_actions[1].2,
                             power_actions[1].3.clone(),
                             power_actions[1].4,
-                        ))),
-                )
-                .child(
-                    Row::new()
-                        .gap(grid_gap as u32)
-                        .align(Align::Center)
-                        .child(abox((
+                        ),
+                    ))
+                    .child(row(
+                        44.0,
+                        true,
+                        (
                             power_actions[2].0,
                             power_actions[2].1,
                             power_actions[2].2,
                             power_actions[2].3.clone(),
                             power_actions[2].4,
-                        )))
-                        .child(abox((
+                        ),
+                    ))
+                    .child(row(
+                        44.0,
+                        true,
+                        (
                             power_actions[3].0,
                             power_actions[3].1,
                             power_actions[3].2,
                             power_actions[3].3.clone(),
                             power_actions[3].4,
-                        ))),
-                )
-        });
-    Column::new()
-        .gap(PANE_GAP as u32)
-        .style(
-            Style::new()
-                .width(layout.content_width)
-                .height(layout.content_height)
-                .color(theme.get().palette.text),
-        )
-        .child(
-            Row::new()
-                .gap(PANE_GAP as u32)
-                .align(Align::Stretch)
-                .style(
+                        ),
+                    )),
+            )
+    } else {
+        m3_card(theme)
+            .style(Style::new().grow(1.0).height(card_h))
+            .padding(16, 16)
+            .gap(PANE_GAP as u32)
+            .align(Align::Stretch)
+            .justify(Justify::SpaceBetween)
+            .child(
+                Text::new("Session").style(
                     Style::new()
-                        .width(layout.content_width)
-                        .height(layout.content_height),
-                )
-                .child(battery_card)
-                .child(profile_card)
-                .child(actions_card),
-        )
+                        .color(theme.get().palette.text_muted)
+                        .font(type_label_small()),
+                ),
+            )
+            .child(lock_tile(theme.clone(), locked))
+            .child(hdiv())
+            .child(if stack_actions {
+                Column::new()
+                    .gap(PANE_GAP as u32)
+                    .align(Align::Stretch)
+                    .child(row(
+                        74.0,
+                        false,
+                        (
+                            power_actions[0].0,
+                            power_actions[0].1,
+                            power_actions[0].2,
+                            power_actions[0].3.clone(),
+                            power_actions[0].4,
+                        ),
+                    ))
+                    .child(hdiv())
+                    .child(row(
+                        74.0,
+                        false,
+                        (
+                            power_actions[1].0,
+                            power_actions[1].1,
+                            power_actions[1].2,
+                            power_actions[1].3.clone(),
+                            power_actions[1].4,
+                        ),
+                    ))
+                    .child(hdiv())
+                    .child(row(
+                        74.0,
+                        false,
+                        (
+                            power_actions[2].0,
+                            power_actions[2].1,
+                            power_actions[2].2,
+                            power_actions[2].3.clone(),
+                            power_actions[2].4,
+                        ),
+                    ))
+                    .child(hdiv())
+                    .child(row(
+                        74.0,
+                        false,
+                        (
+                            power_actions[3].0,
+                            power_actions[3].1,
+                            power_actions[3].2,
+                            power_actions[3].3.clone(),
+                            power_actions[3].4,
+                        ),
+                    ))
+            } else {
+                let grid_gap = 12.0;
+                Column::new()
+                    .gap(grid_gap as u32)
+                    .align(Align::Stretch)
+                    .justify(Justify::Center)
+                    .child(
+                        Row::new()
+                            .gap(grid_gap as u32)
+                            .align(Align::Center)
+                            .child(abox((
+                                power_actions[0].0,
+                                power_actions[0].1,
+                                power_actions[0].2,
+                                power_actions[0].3.clone(),
+                                power_actions[0].4,
+                            )))
+                            .child(abox((
+                                power_actions[1].0,
+                                power_actions[1].1,
+                                power_actions[1].2,
+                                power_actions[1].3.clone(),
+                                power_actions[1].4,
+                            ))),
+                    )
+                    .child(
+                        Row::new()
+                            .gap(grid_gap as u32)
+                            .align(Align::Center)
+                            .child(abox((
+                                power_actions[2].0,
+                                power_actions[2].1,
+                                power_actions[2].2,
+                                power_actions[2].3.clone(),
+                                power_actions[2].4,
+                            )))
+                            .child(abox((
+                                power_actions[3].0,
+                                power_actions[3].1,
+                                power_actions[3].2,
+                                power_actions[3].3.clone(),
+                                power_actions[3].4,
+                            ))),
+                    )
+            })
+    };
+    if compact {
+        Column::new()
+            .gap(BAR_GAP as u32)
+            .style(
+                Style::new()
+                    .width(layout.content_width)
+                    .height(layout.content_height)
+                    .color(theme.get().palette.text),
+            )
+            .child(actions_card)
+            .child(
+                Row::new()
+                    .gap(BAR_GAP as u32)
+                    .align(Align::Stretch)
+                    .style(Style::new().width(layout.content_width).height(card_h))
+                    .child(battery_card)
+                    .child(profile_card),
+            )
+    } else {
+        Column::new()
+            .gap(PANE_GAP as u32)
+            .style(
+                Style::new()
+                    .width(layout.content_width)
+                    .height(card_h)
+                    .color(theme.get().palette.text),
+            )
+            .child(
+                Row::new()
+                    .gap(PANE_GAP as u32)
+                    .align(Align::Stretch)
+                    .style(Style::new().width(layout.content_width).height(card_h))
+                    .child(battery_card)
+                    .child(profile_card)
+                    .child(actions_card),
+            )
+    }
 }

@@ -298,8 +298,8 @@ pub fn wallpaper_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         .style(Style::new().width(grid_w).grow(1.0))
         .child(
             Grid::new()
-                .columns(6)
-                .gap(PANE_GAP as u32)
+                .columns(4)
+                .gap(8)
                 .style(Style::new().grow(1.0))
                 .children_keyed(
                     move || filtered.get(),
@@ -367,9 +367,74 @@ pub fn wallpaper_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         )
         .child(
             Row::new()
-                .gap(PANE_GAP as u32)
+                .gap(8)
                 .align(Align::Center)
-                .style(Style::new().height(34.0))
+                .style(Style::new().width(layout.content_width).height(28.0))
+                .child(Text::new("Wallpaper").style(move || {
+                    Style::new()
+                        .color(theme.get().palette.text)
+                        .font(type_title_medium())
+                }))
+                .child(Spacer::new().style(Style::new().grow(1.0)))
+                .child(Text::new("Double-click or Apply").style(move || {
+                    let t = theme.get();
+                    Style::new()
+                        .color(t.palette.text_muted)
+                        .font(type_label_medium())
+                }))
+                .child_when(
+                    move || selected.get().is_some(),
+                    move |_cx| {
+                        let selected = selected.clone();
+                        Button::new(
+                            Text::new("Apply").style(
+                                Style::new()
+                                    .color(theme.get().on_accent())
+                                    .font(type_label_small()),
+                            ),
+                        )
+                        .style(
+                            Style::new()
+                                .height(26.0)
+                                .padding(0, 12)
+                                .radius(RADIUS_SM)
+                                .background(theme.get().palette.accent)
+                                .color(theme.get().on_accent()),
+                        )
+                        .cursor(CursorShape::Pointer)
+                        .enabled(move || selected.get().is_some())
+                        .on_click(move |_cx| {
+                            if let Some(path) = selected.get() {
+                                apply_with_anim(_cx, applying, &path);
+                            }
+                        })
+                    },
+                )
+                .child(
+                    Button::new(crate::ui::icon_text_fn(
+                        move || crate::icons::Icon::Close,
+                        move || false,
+                        move || theme.get().palette.text_muted,
+                        12.0,
+                    ))
+                    .style(
+                        Style::new()
+                            .width(24.0)
+                            .height(24.0)
+                            .radius(RADIUS_SM)
+                            .background(theme.get().palette.surface_alt)
+                            .border(1.0, theme.get().palette.border)
+                            .color(theme.get().palette.text_muted),
+                    )
+                    .cursor(CursorShape::Pointer)
+                    .on_click(move |_| selected.set(None)),
+                ),
+        )
+        .child(
+            Row::new()
+                .gap(8)
+                .align(Align::Center)
+                .style(Style::new().width(layout.content_width).height(30.0))
                 .child(
                     Button::new(crate::ui::icon_text_fn(
                         move || crate::icons::Icon::Settings,
@@ -403,7 +468,8 @@ pub fn wallpaper_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                         .placeholder("Filter images...")
                         .style(
                             Style::new()
-                                .width(200.0)
+                                .grow(1.0)
+                                .min_width(0.0)
                                 .height(30.0)
                                 .background(theme.get().palette.surface_alt)
                                 .border(1.0, theme.get().palette.border)
@@ -415,44 +481,34 @@ pub fn wallpaper_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                 )
                 .child(folder_button("Pictures", pictures_dir.clone()))
                 .child(folder_button("Downloads", downloads_dir.clone()))
-                .child(folder_button("Home", home_dir.clone()))
-                .child(Spacer::new().style(Style::new().grow(1.0)))
-                .child(m3_subtitle(theme, "Double-click or Apply"))
-                .child_when(
-                    move || selected.get().is_some(),
-                    move |_cx| {
-                        let selected = selected.clone();
-                        Button::new(
-                            Text::new("Apply").style(
-                                Style::new()
-                                    .color(theme.get().on_accent())
-                                    .font(type_label_small()),
-                            ),
-                        )
-                        .style(
-                            Style::new()
-                                .height(28.0)
-                                .padding(0, 12)
-                                .radius(RADIUS_SM)
-                                .background(theme.get().palette.accent)
-                                .color(theme.get().palette.text),
-                        )
-                        .cursor(CursorShape::Pointer)
-                        .enabled(move || selected.get().is_some())
-                        .on_click(move |_cx| {
-                            if let Some(path) = selected.get() {
-                                apply_with_anim(_cx, applying, &path);
-                            }
-                        })
-                    },
-                ),
+                .child(folder_button("Home", home_dir.clone())),
         )
-        .child(ScrollView::new(
-            Column::new()
-                .gap(0)
-                .padding(22, 22)
-                .style(Style::new().grow(1.0))
-                .child(grid.visible(move || !filtered.get().is_empty()))
-                .child(empty.visible(move || filtered.get().is_empty())),
-        ))
+        .child(
+            m3_surface_card(
+                theme,
+                TonalElevation::Default,
+                0,
+                14.0,
+                Some(layout.content_width),
+                None,
+            )
+            .style(Style::new().grow(1.0).min_height(0.0))
+            .child(
+                ScrollView::new(
+                    Column::new()
+                        .gap(0)
+                        .padding(22, 22)
+                        .style(Style::new().grow(1.0))
+                        .child(grid.visible(move || !filtered.get().is_empty()))
+                        .child(empty.visible(move || filtered.get().is_empty())),
+                )
+                .style(
+                    Style::new()
+                        .width(layout.content_width)
+                        .grow(1.0)
+                        .min_height(0.0)
+                        .clip(true),
+                ),
+            ),
+        )
 }

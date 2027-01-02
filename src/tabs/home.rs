@@ -14,15 +14,23 @@ use crate::ui::*;
 use crabshell::prelude::*;
 
 const GAP: u32 = 10;
-const BANNER_H: f32 = 130.0;
+const BANNER_H: f32 = 125.0;
 const WORKSPACE_H: f32 = 38.0;
 const MEDIA_H: f32 = 104.0;
 const CLOCK_H: f32 = 96.0;
-const TILE_H: f32 = 68.0;
+const TILE_H: f32 = 58.0;
 const TILE_GAP: f32 = 8.0;
-const LEFT_W: f32 = 366.0;
-const RIGHT_W: f32 = 268.0;
 const COL_GAP: f32 = 10.0;
+const BOTTOM_LEFT_RATIO: f32 = 0.58;
+
+/// Proportional 58/42 split of the available width. Both columns shrink to
+/// the hub budget (658px rail content / 716px notch root) with a 10px gutter.
+fn home_split(content_width: f32) -> (f32, f32) {
+    let available = (content_width - COL_GAP).max(0.0);
+    let left = (available * BOTTOM_LEFT_RATIO).max(0.0);
+    let right = (available - left).max(0.0);
+    (left, right)
+}
 
 fn read_uptime_secs() -> f64 {
     std::fs::read_to_string("/proc/uptime")
@@ -282,8 +290,7 @@ pub fn home_tab(
     let bottom_h = (h - banner_h - workspace_h - 2.0 * GAP as f32).max(0.0);
     let tile_h = TILE_H.min((bottom_h - 2.0 * TILE_GAP) / 3.0).max(0.0);
     let grid_h = 3.0 * tile_h + 2.0 * TILE_GAP;
-    let left_w = LEFT_W.min((w - COL_GAP - RIGHT_W).max(0.0));
-    let right_w = (w - left_w - COL_GAP).max(0.0);
+    let (left_w, right_w) = home_split(w);
     let tile_w = ((right_w - TILE_GAP) / 2.0).max(0.0);
     let media_content_w = (left_w - 28.0).max(1.0);
     let transport_w = 108.0;
@@ -682,7 +689,7 @@ pub fn home_tab(
         );
 
     let banner = Column::new()
-        .padding(14, 16)
+        .padding(12, 12)
         .style(move || {
             Style::new()
                 .gradient(
@@ -703,7 +710,7 @@ pub fn home_tab(
             Row::new()
                 .gap(12)
                 .align(Align::Center)
-                .style(Style::new().width(w - 32.0).height(banner_h - 28.0))
+                .style(Style::new().width(w - 24.0).height(banner_h - 24.0))
                 .child(
                     Column::new()
                         .style(

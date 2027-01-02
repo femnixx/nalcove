@@ -14,10 +14,7 @@ use std::process::Command;
 use std::rc::Rc;
 
 use crate::globals::{AppearanceSignals, LockPrefs};
-use crate::ui::{
-    m3_card, m3_card_compact, m3_dropdown, m3_row_title, m3_slider, m3_subtitle, m3_switch,
-    m3_title,
-};
+use crate::ui::{m3_card, m3_dropdown, m3_row_title, m3_slider, m3_subtitle, m3_switch, m3_title};
 use crabshell::ShellExt;
 use crabshell_reactive::{Memo, Signal};
 use crabshell_ui::Adjust;
@@ -1690,7 +1687,17 @@ impl Draft {
 // M3 widgets
 // ---------------------------------------------------------------------------
 
-fn category_pill(cat: Category, category: Signal<String>, theme_signal: Memo<Theme>) -> Button {
+fn category_pill_width(label: &str) -> f32 {
+    let chars = label.chars().count() as f32;
+    (chars * 7.0 + 28.0).clamp(72.0, 150.0)
+}
+
+fn category_pill(
+    cat: Category,
+    category: Signal<String>,
+    theme_signal: Memo<Theme>,
+    width: f32,
+) -> Button {
     Button::new(
         Row::new()
             .gap(4)
@@ -1718,7 +1725,7 @@ fn category_pill(cat: Category, category: Signal<String>, theme_signal: Memo<The
         let active = category.get() == cat.id;
         let t = theme_signal.get();
         Style::new()
-            .width(186.0)
+            .width(width)
             .height(32.0)
             .padding(8, 8)
             .radius(RADIUS_PILL)
@@ -3617,20 +3624,30 @@ pub fn settings_tab(
     let search = cx.signal(String::new());
     crate::notch::track_text(cx, search);
     let category = cx.signal(String::from("general"));
-    let right_w = layout.content_width - 210.0 - PANE_GAP;
-    let inner_w = right_w - CARD_PADDING * 2.0;
+    let content_w = layout.content_width;
+    let inner_w = content_w - 2.0 * CARD_PADDING;
+    let header_h = 40.0;
+    let pill_h = 32.0;
+    let gap = PANE_GAP;
+    let body_h = (layout.content_height - header_h - pill_h - 2.0 * gap).max(0.0);
     let theme_signal = globals.current_theme;
 
-    let left = m3_card_compact(theme_signal)
-        .style(Style::new().width(210.0).height(layout.content_height))
-        .gap(6)
+    let header = Row::new()
+        .gap(8)
+        .align(Align::Center)
+        .style(Style::new().width(content_w).height(header_h))
+        .child(Text::new("Settings").style(move || {
+            let palette = theme_signal.get().palette;
+            Style::new().color(palette.text).font(type_title_medium())
+        }))
+        .child(Spacer::new().style(Style::new().grow(1.0)))
         .child(
             TextInput::new(search)
                 .placeholder("Search settings...")
                 .style(move || {
                     let palette = theme_signal.get().palette;
                     Style::new()
-                        .width(186.0)
+                        .width(240.0)
                         .height(32.0)
                         .padding(0, 10)
                         .background(palette.surface_alt)
@@ -3639,20 +3656,33 @@ pub fn settings_tab(
                         .color(palette.text)
                         .font(type_body_small())
                 }),
-        )
-        .child(Column::new().gap(6).children_keyed(
+        );
+
+    let pills = Row::new()
+        .gap(6)
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .style(Style::new().width(content_w).height(pill_h))
+        .children_keyed(
             move || CATEGORIES.to_vec(),
             |cat| cat.id.to_owned(),
-            move |_cx, cat| category_pill(cat.get(), category, theme_signal),
-        ));
+            move |_cx, cat| {
+                category_pill(
+                    cat.get(),
+                    category,
+                    theme_signal,
+                    category_pill_width(cat.get().label),
+                )
+            },
+        );
 
-    let right = m3_card(theme_signal)
-        .style(Style::new().width(right_w).height(layout.content_height))
+    let content = m3_card(theme_signal)
+        .style(Style::new().width(content_w).height(body_h))
         .child(
             Row::new()
                 .gap(8)
                 .align(Align::Center)
-                .style(Style::new().width(inner_w).height(36.0))
+                .style(Style::new().width(inner_w).height(40.0))
                 .child(
                     Text::new(move || {
                         if search.get().trim().is_empty() {
@@ -3749,25 +3779,17 @@ pub fn settings_tab(
         );
 
     Column::new()
+        .gap(gap as u32)
         .style(move || {
             let t = theme_signal.get();
             Style::new()
-                .width(layout.content_width)
+                .width(content_w)
                 .height(layout.content_height)
                 .color(t.palette.text)
         })
-        .child(
-            Row::new()
-                .gap(PANE_GAP as u32)
-                .align(Align::Start)
-                .style(
-                    Style::new()
-                        .width(layout.content_width)
-                        .height(layout.content_height),
-                )
-                .child(left)
-                .child(right),
-        )
+        .child(header)
+        .child(pills)
+        .child(content)
 }
 
 // ---------------------------------------------------------------------------
@@ -3851,6 +3873,16 @@ mod tests {
             keys.len(),
             CATEGORIES.iter().map(|c| c.settings.len()).sum::<usize>()
         );
+    }
+
+    #[test]
+    fn settings_pills_fit_content_width() {
+        let total: f32 = CATEGORIES
+            .iter()
+            .map(|cat| category_pill_width(cat.label))
+            .sum::<f32>()
+            + 6.0 * (CATEGORIES.len() - 1) as f32;
+        assert!(total <= 644.0, "pills overflow: {total}px");
     }
 
     #[test]

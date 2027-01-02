@@ -5,10 +5,22 @@
 use crate::shell::TabLayout;
 use crate::tabs::watch_change;
 use crate::theme::*;
-use crate::ui::m3_slider;
+use crate::ui::{m3_card, m3_slider};
 use crabshell::prelude::*;
 use serde_json::Value;
 use std::time::{Duration, Instant};
+
+const MEDIA_GAP: f32 = 10.0;
+
+/// Proportional 3:2 split of the available width. Both columns shrink to the
+/// hub budget (including the 658px rail content / 716px notch root) with a
+/// 10px gutter, so no fixed pixel column can spill past the hub edge.
+fn media_split(content_width: f32) -> (f32, f32) {
+    let gap = MEDIA_GAP;
+    let left = ((content_width - gap) * 3.0 / 5.0).max(0.0);
+    let right = (content_width - gap - left).max(0.0);
+    (left, right)
+}
 
 fn fmt_sec(secs: f32) -> String {
     let secs = secs.max(0.0) as u64;
@@ -142,19 +154,6 @@ pub fn media_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                     }
                 },
             )
-        })
-    });
-    let identity = cx.memo(move || {
-        active_player.with(|p| {
-            p.as_ref()
-                .map(|p| {
-                    if p.identity.is_empty() {
-                        "Media Player".to_string()
-                    } else {
-                        p.identity.clone()
-                    }
-                })
-                .unwrap_or_else(|| "Media Player".to_string())
         })
     });
     let art_url = cx.memo(move || {
@@ -320,235 +319,402 @@ pub fn media_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     };
     let len_secs = length.get().map_or(0.0, |d| d.as_secs_f32());
     let _pos_secs = position.get().map_or(0.0, |d| d.as_secs_f32());
-    let content_w = layout.content_width - layout.content_height - 300.0 - 2.0 * SPACE_XL;
+    let card_gap = MEDIA_GAP;
+    let (left_w, right_w) = media_split(layout.content_width);
+    let inner_w = left_w - 2.0 * 12.0;
+    let lyrics_w = right_w - 2.0 * 12.0;
 
-    let scrub_row = Row::new()
-        .gap(PANE_GAP as u32)
-        .align(Align::Center)
-        .style(Style::new().width(content_w).height(20.0))
+    let now_playing = m3_card(theme)
+        .padding(12, 12)
+        .style(Style::new().width(left_w).height(layout.content_height))
+        .gap(10 as u32)
         .child(
-            Text::new(move || fmt_sec(position.get().map_or(0.0, |d| d.as_secs_f32()))).style(
-                Style::new()
-                    .color(theme.get().palette.text_muted)
-                    .font(type_label_small())
-                    .width(38.0),
-            ),
+            Row::new()
+                .gap(8)
+                .align(Align::Center)
+                .style(Style::new().width(inner_w).height(40.0))
+                .child(
+                    Text::new(move || title.get())
+                        .max_lines(2)
+                        .elide(Elide::End)
+                        .style(move || {
+                            Style::new()
+                                .color(theme.get().palette.text)
+                                .font(text_bold(16.0))
+                                .width(inner_w - 28.0)
+                                .line_height(1.1)
+                        }),
+                )
+                .child(
+                    crate::ui::icon_text_fn(
+                        move || crate::icons::Icon::VolumeHigh,
+                        move || false,
+                        move || theme.get().palette.text_muted,
+                        14.0,
+                    )
+                    .style(Style::new().width(20.0).height(20.0)),
+                ),
         )
-        .child(m3_slider(
-            cx,
-            theme,
-            scrub,
-            0.0,
-            len_secs.max(1.0),
-            290.0,
-            move |_v| {},
-        ))
         .child(
-            Text::new(move || {
-                let len = length.get().map_or(0.0, |d| d.as_secs_f32());
-                let pos = position.get().map_or(0.0, |d| d.as_secs_f32());
-                if len > 0.0 {
-                    format!("-{}", fmt_sec(len - pos))
-                } else {
-                    "--:--".to_string()
-                }
-            })
-            .style(
-                Style::new()
-                    .color(theme.get().palette.text_muted)
-                    .font(type_label_small())
-                    .width(44.0),
-            ),
+            Column::new()
+                .align(Align::Center)
+                .justify(Justify::Center)
+                .style(
+                    Style::new()
+                        .width(inner_w)
+                        .height(128.0)
+                        .background(theme.get().palette.surface_alt)
+                        .border(1.0, theme.get().palette.border)
+                        .radius(RADIUS_MD)
+                        .clip(true),
+                )
+                .child_when(
+                    move || art_path.get().is_some(),
+                    move |_cx| {
+                        let path = art_path.get().unwrap();
+                        Image::new(path)
+                            .decode_size((128, 128))
+                            .fit(Fit::Cover)
+                            .width(128)
+                            .height(128)
+                    },
+                )
+                .child_when(
+                    move || art_path.get().is_none(),
+                    move |_cx| {
+                        crate::ui::icon_text_fn(
+                            move || crate::icons::Icon::Album,
+                            move || false,
+                            move || theme.get().palette.accent,
+                            48.0,
+                        )
+                    },
+                ),
+        )
+        .child(
+            Text::new(move || artist.get())
+                .elide(Elide::End)
+                .style(move || {
+                    Style::new()
+                        .color(theme.get().palette.text_muted)
+                        .font(text(12.0))
+                        .width(inner_w)
+                        .height(18.0)
+                }),
+        )
+        .child(
+            Row::new()
+                .gap(8)
+                .align(Align::Center)
+                .style(Style::new().width(inner_w).height(28.0))
+                .child(
+                    Text::new(move || fmt_sec(position.get().map_or(0.0, |d| d.as_secs_f32())))
+                        .style(
+                            Style::new()
+                                .color(theme.get().palette.text_muted)
+                                .font(type_label_small())
+                                .width(28.0),
+                        ),
+                )
+                .child(m3_slider(
+                    cx,
+                    theme,
+                    scrub,
+                    0.0,
+                    len_secs.max(1.0),
+                    inner_w - 2.0 * 28.0 - 2.0 * 8.0,
+                    move |_v| {},
+                ))
+                .child(
+                    Text::new(move || {
+                        let len = length.get().map_or(0.0, |d| d.as_secs_f32());
+                        let pos = position.get().map_or(0.0, |d| d.as_secs_f32());
+                        if len > 0.0 {
+                            format!("-{}", fmt_sec(len - pos))
+                        } else {
+                            "--:--".to_string()
+                        }
+                    })
+                    .style(
+                        Style::new()
+                            .color(theme.get().palette.text_muted)
+                            .font(type_label_small())
+                            .width(28.0),
+                    ),
+                ),
+        )
+        .child(
+            Row::new()
+                .gap(6)
+                .align(Align::Center)
+                .justify(Justify::Center)
+                .style(Style::new().width(inner_w).height(40.0))
+                .child(
+                    Button::new(crate::ui::icon_text_fn(
+                        move || crate::icons::Icon::Shuffle,
+                        move || false,
+                        move || {
+                            if shuffle.get() {
+                                theme.get().palette.accent
+                            } else {
+                                theme.get().palette.text_muted
+                            }
+                        },
+                        11.0,
+                    ))
+                    .style(move || {
+                        let on = shuffle.get();
+                        Style::new()
+                            .width(28.0)
+                            .height(28.0)
+                            .radius(RADIUS_LG)
+                            .background(if on {
+                                theme.get().palette.accent
+                            } else {
+                                Color::rgba(0, 0, 0, 0)
+                            })
+                            .border(
+                                1.0,
+                                if on {
+                                    theme.get().palette.accent
+                                } else {
+                                    Color::rgba(0, 0, 0, 0)
+                                },
+                            )
+                            .color(if on {
+                                theme.get().on_accent()
+                            } else {
+                                theme.get().palette.text_muted
+                            })
+                    })
+                    .cursor(CursorShape::Pointer)
+                    .on_click(toggle_shuffle),
+                )
+                .child(
+                    Button::new(crate::ui::icon_text_fn(
+                        move || crate::icons::Icon::SkipPrevious,
+                        move || false,
+                        move || {
+                            if has_player.get() {
+                                theme.get().palette.text
+                            } else {
+                                theme.get().palette.text_muted
+                            }
+                        },
+                        16.0,
+                    ))
+                    .style(
+                        Style::new()
+                            .width(32.0)
+                            .height(32.0)
+                            .radius(16.0)
+                            .background(Color::rgba(0, 0, 0, 0)),
+                    )
+                    .cursor(CursorShape::Pointer)
+                    .on_click(previous),
+                )
+                .child(
+                    Button::new(crate::ui::icon_text_fn(
+                        move || {
+                            if playing.get() {
+                                crate::icons::Icon::Pause
+                            } else {
+                                crate::icons::Icon::Play
+                            }
+                        },
+                        move || true,
+                        move || theme.get().on_accent(),
+                        18.0,
+                    ))
+                    .style(move || {
+                        Style::new()
+                            .width(38.0)
+                            .height(38.0)
+                            .radius(10.0)
+                            .background(theme.get().palette.accent)
+                            .border(1.0, theme.get().palette.accent)
+                            .color(theme.get().on_accent())
+                    })
+                    .cursor(CursorShape::Pointer)
+                    .on_click(play_pause),
+                )
+                .child(
+                    Button::new(crate::ui::icon_text_fn(
+                        move || crate::icons::Icon::SkipNext,
+                        move || false,
+                        move || {
+                            if has_player.get() {
+                                theme.get().palette.text
+                            } else {
+                                theme.get().palette.text_muted
+                            }
+                        },
+                        16.0,
+                    ))
+                    .style(
+                        Style::new()
+                            .width(32.0)
+                            .height(32.0)
+                            .radius(16.0)
+                            .background(Color::rgba(0, 0, 0, 0)),
+                    )
+                    .cursor(CursorShape::Pointer)
+                    .on_click(next),
+                )
+                .child(
+                    Button::new(crate::ui::icon_text_fn(
+                        move || crate::icons::Icon::Repeat,
+                        move || false,
+                        move || {
+                            if loop_active.get() {
+                                theme.get().palette.accent
+                            } else {
+                                theme.get().palette.text_muted
+                            }
+                        },
+                        11.0,
+                    ))
+                    .style(move || {
+                        let on = loop_active.get();
+                        Style::new()
+                            .width(28.0)
+                            .height(28.0)
+                            .radius(RADIUS_LG)
+                            .background(if on {
+                                theme.get().palette.accent
+                            } else {
+                                Color::rgba(0, 0, 0, 0)
+                            })
+                            .border(
+                                1.0,
+                                if on {
+                                    theme.get().palette.accent
+                                } else {
+                                    Color::rgba(0, 0, 0, 0)
+                                },
+                            )
+                            .color(if on {
+                                theme.get().on_accent()
+                            } else {
+                                theme.get().palette.text_muted
+                            })
+                    })
+                    .cursor(CursorShape::Pointer)
+                    .on_click(toggle_loop),
+                ),
+        )
+        .child(
+            Row::new()
+                .gap(8)
+                .align(Align::Center)
+                .style(Style::new().width(inner_w).height(28.0))
+                .child(crate::ui::icon_text_fn(
+                    move || crate::icons::Icon::VolumeHigh,
+                    move || false,
+                    move || theme.get().palette.text_muted,
+                    14.0,
+                ))
+                .child(m3_slider(
+                    cx,
+                    theme,
+                    vol,
+                    0.0,
+                    100.0,
+                    inner_w - 22.0,
+                    move |_v| {},
+                )),
         );
 
-    let transport = Row::new()
-        .gap(SPACE_XL as u32)
-        .align(Align::Center)
-        .justify(Justify::Center)
-        .style(Style::new().height(40.0))
-        .child(
-            Button::new(crate::ui::icon_text_fn(
-                move || crate::icons::Icon::Shuffle,
-                move || false,
-                move || {
-                    if shuffle.get() {
-                        theme.get().on_accent()
-                    } else {
-                        theme.get().palette.text_muted
-                    }
-                },
-                11.0,
-            ))
-            .style(move || {
-                let on = shuffle.get();
-                Style::new()
-                    .width(28.0)
-                    .height(28.0)
-                    .radius(RADIUS_LG)
-                    .background(if on {
-                        theme.get().palette.accent
-                    } else {
-                        Color::rgba(0, 0, 0, 0)
-                    })
-                    .border(
-                        1.0,
-                        if on {
-                            theme.get().palette.accent
-                        } else {
-                            Color::rgba(0, 0, 0, 0)
-                        },
-                    )
-                    .color(if on {
-                        theme.get().on_accent()
-                    } else {
-                        theme.get().palette.text_muted
-                    })
-            })
-            .cursor(CursorShape::Pointer)
-            .on_click(toggle_shuffle),
-        )
-        .child(
-            Button::new(crate::ui::icon_text_fn(
-                move || crate::icons::Icon::SkipPrevious,
-                move || false,
-                move || {
-                    if has_player.get() {
-                        theme.get().palette.text
-                    } else {
-                        theme.get().palette.text_muted
-                    }
-                },
-                16.0,
-            ))
-            .style(
-                Style::new()
-                    .width(32.0)
-                    .height(32.0)
-                    .radius(16.0)
-                    .background(Color::rgba(0, 0, 0, 0)),
-            )
-            .cursor(CursorShape::Pointer)
-            .on_click(previous),
-        )
-        .child(
-            Button::new(crate::ui::icon_text_fn(
-                move || {
-                    if playing.get() {
-                        crate::icons::Icon::Pause
-                    } else {
-                        crate::icons::Icon::Play
-                    }
-                },
-                move || true,
-                move || theme.get().palette.text,
-                16.0,
-            ))
-            .style(move || {
-                let on = playing.get();
-                Style::new()
-                    .width(40.0)
-                    .height(40.0)
-                    .radius(20.0)
-                    .background(if on {
-                        theme.get().palette.accent
-                    } else {
-                        theme.get().palette.surface_alt
-                    })
-                    .border(
-                        1.0,
-                        if on {
-                            theme.get().palette.accent
-                        } else {
-                            theme.get().palette.border
-                        },
-                    )
-                    .color(if on {
-                        theme.get().on_accent()
-                    } else {
-                        theme.get().palette.text
-                    })
-            })
-            .cursor(CursorShape::Pointer)
-            .on_click(play_pause),
-        )
-        .child(
-            Button::new(crate::ui::icon_text_fn(
-                move || crate::icons::Icon::SkipNext,
-                move || false,
-                move || {
-                    if has_player.get() {
-                        theme.get().palette.text
-                    } else {
-                        theme.get().palette.text_muted
-                    }
-                },
-                16.0,
-            ))
-            .style(
-                Style::new()
-                    .width(32.0)
-                    .height(32.0)
-                    .radius(16.0)
-                    .background(Color::rgba(0, 0, 0, 0)),
-            )
-            .cursor(CursorShape::Pointer)
-            .on_click(next),
-        )
-        .child(
-            Button::new(crate::ui::icon_text_fn(
-                move || crate::icons::Icon::Repeat,
-                move || false,
-                move || {
-                    if loop_active.get() {
-                        theme.get().on_accent()
-                    } else {
-                        theme.get().palette.text_muted
-                    }
-                },
-                11.0,
-            ))
-            .style(move || {
-                let on = loop_active.get();
-                Style::new()
-                    .width(28.0)
-                    .height(28.0)
-                    .radius(RADIUS_LG)
-                    .background(if on {
-                        theme.get().palette.accent
-                    } else {
-                        Color::rgba(0, 0, 0, 0)
-                    })
-                    .border(
-                        1.0,
-                        if on {
-                            theme.get().palette.accent
-                        } else {
-                            Color::rgba(0, 0, 0, 0)
-                        },
-                    )
-                    .color(if on {
-                        theme.get().on_accent()
-                    } else {
-                        theme.get().palette.text_muted
-                    })
-            })
-            .cursor(CursorShape::Pointer)
-            .on_click(toggle_loop),
-        );
+    let lyrics_lines = cx.memo(move || {
+        lyrics
+            .get()
+            .lines()
+            .map(|line| line.to_string())
+            .collect::<Vec<_>>()
+    });
 
-    let volume_row = Row::new()
-        .gap(PANE_GAP as u32)
-        .align(Align::Center)
-        .style(Style::new().width(content_w).height(28.0))
-        .child(crate::ui::icon_text_fn(
-            move || crate::icons::Icon::VolumeHigh,
-            move || false,
-            move || theme.get().palette.text_muted,
-            12.0,
-        ))
-        .child(m3_slider(cx, theme, vol, 0.0, 100.0, 360.0, move |_v| {}));
+    let lyrics = m3_card(theme)
+        .padding(12, 12)
+        .style(Style::new().width(right_w).height(layout.content_height))
+        .gap(10 as u32)
+        .child(
+            Row::new()
+                .gap(8)
+                .align(Align::Center)
+                .style(Style::new().width(lyrics_w).height(24.0))
+                .child(Text::new("Lyrics").style(move || {
+                    Style::new()
+                        .color(theme.get().palette.text)
+                        .font(text_bold(12.0))
+                }))
+                .child(Spacer::new().style(Style::new().grow(1.0)))
+                .child(
+                    Text::new(move || lyrics_status.get())
+                        .elide(Elide::End)
+                        .style(move || {
+                            Style::new()
+                                .color(theme.get().palette.text_muted)
+                                .font(type_label_small())
+                        }),
+                ),
+        )
+        .child_when(
+            move || !lyrics.get().trim().is_empty(),
+            move |_cx| {
+                ScrollView::new(
+                    Column::new()
+                        .gap(0)
+                        .style(Style::new().width(lyrics_w))
+                        .children_keyed(
+                            move || (0..lyrics_lines.get().len()).collect::<Vec<_>>(),
+                            |idx| idx.to_string(),
+                            move |_cx, idx| {
+                                let line = lyrics_lines
+                                    .get()
+                                    .get(idx.get())
+                                    .cloned()
+                                    .unwrap_or_default();
+                                Text::new(line).elide(Elide::End).style(move || {
+                                    Style::new()
+                                        .color(theme.get().palette.text)
+                                        .font(type_body_medium())
+                                        .width(lyrics_w)
+                                        .line_height(1.35)
+                                })
+                            },
+                        ),
+                )
+                .style(
+                    Style::new()
+                        .width(lyrics_w)
+                        .grow(1.0)
+                        .min_height(0.0)
+                        .clip(true),
+                )
+            },
+        )
+        .child_when(
+            move || lyrics.get().trim().is_empty(),
+            move |_cx| {
+                Column::new()
+                    .align(Align::Center)
+                    .justify(Justify::Center)
+                    .style(Style::new().width(lyrics_w).grow(1.0).min_height(0.0))
+                    .child(
+                        Text::new("No lyrics found")
+                            .elide(Elide::End)
+                            .style(move || {
+                                Style::new()
+                                    .color(theme.get().palette.text_muted)
+                                    .font(type_body_small())
+                                    .text_align(TextAlign::Center)
+                            }),
+                    )
+            },
+        );
 
     Column::new()
+        .gap(0)
         .style(
             Style::new()
                 .width(layout.content_width)
@@ -557,149 +723,29 @@ pub fn media_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         )
         .child(
             Row::new()
-                .gap(SPACE_XL as u32)
-                .align(Align::Start)
+                .gap(card_gap as u32)
                 .style(
                     Style::new()
                         .width(layout.content_width)
-                        .height(layout.content_height)
-                        .padding(CARD_PADDING as u32, CARD_PADDING as u32),
+                        .height(layout.content_height),
                 )
-                .child(
-                    // Left section: square album-art thumbnail filled by the artwork.
-                    Column::new()
-                        .align(Align::Center)
-                        .justify(Justify::Center)
-                        .style(
-                            Style::new()
-                                .width(layout.content_height - 32.0)
-                                .height(layout.content_height - 32.0)
-                                .background(theme.get().palette.surface_alt)
-                                .border(1.0, theme.get().palette.border)
-                                .radius(RADIUS_LG)
-                                .clip(true),
-                        )
-                        .child_when(
-                            move || art_path.get().is_some(),
-                            move |_cx| {
-                                let path = art_path.get().unwrap();
-                                let side = (layout.content_height - 32.0) as u32;
-                                Image::new(path)
-                                    .decode_size((side as u32, side as u32))
-                                    .fit(Fit::Cover)
-                                    .width(side)
-                                    .height(side)
-                            },
-                        )
-                        .child_when(
-                            move || art_path.get().is_none(),
-                            move |_cx| {
-                                crate::ui::icon_text_fn(
-                                    move || crate::icons::Icon::Album,
-                                    move || false,
-                                    move || theme.get().palette.accent,
-                                    48.0,
-                                )
-                            },
-                        ),
-                )
-                .child(
-                    // Middle section: title, album, app, sliders, transport, volume.
-                    Column::new()
-                        .align(Align::Center)
-                        .gap(PANE_GAP as u32)
-                        .style(
-                            Style::new()
-                                .grow(1.0)
-                                .height(layout.content_height - 32.0)
-                                .padding(SPACE_SM as u32, 0),
-                        )
-                        .child(
-                            Text::new(move || title.get()).elide(Elide::End).style(
-                                Style::new()
-                                    .color(theme.get().palette.text)
-                                    .font(text_bold(18.0))
-                                    .width(content_w)
-                                    .text_align(TextAlign::Center),
-                            ),
-                        )
-                        .child(
-                            Text::new(move || artist.get()).elide(Elide::End).style(
-                                Style::new()
-                                    .color(theme.get().palette.text_muted)
-                                    .font(text(13.0)),
-                            ),
-                        )
-                        .child(
-                            Row::new()
-                                .gap(8)
-                                .align(Align::Center)
-                                .style(Style::new().height(22.0))
-                                .child(
-                                    Text::new(move || identity.get()).style(
-                                        Style::new()
-                                            .color(theme.get().palette.text_muted)
-                                            .font(type_body_small()),
-                                    ),
-                                )
-                                .child(crate::ui::icon_text_fn(
-                                    move || crate::icons::Icon::Media,
-                                    move || false,
-                                    move || theme.get().palette.accent,
-                                    10.0,
-                                ))
-                                .child(
-                                    Text::new(move || {
-                                        if playing.get() {
-                                            "Playing".to_string()
-                                        } else {
-                                            "Paused".to_string()
-                                        }
-                                    })
-                                    .style(
-                                        Style::new()
-                                            .color(if playing.get() {
-                                                theme.get().palette.accent
-                                            } else {
-                                                theme.get().palette.text_muted
-                                            })
-                                            .font(type_label_small()),
-                                    ),
-                                ),
-                        )
-                        .child(scrub_row)
-                        .child(transport)
-                        .child(volume_row),
-                )
-                .child(
-                    // Right section: lyrics panel backed by lrclib, full height.
-                    Column::new()
-                        .align(Align::Center)
-                        .gap(8)
-                        .style(
-                            Style::new()
-                                .width(300.0)
-                                .height(layout.content_height - 32.0)
-                                .background(theme.get().palette.surface_alt)
-                                .border(1.0, theme.get().palette.border)
-                                .radius(RADIUS_LG)
-                                .padding(CARD_PADDING as u32, CARD_PADDING as u32),
-                        )
-                        .child(
-                            Text::new(move || lyrics_status.get()).style(
-                                Style::new()
-                                    .color(theme.get().palette.text_muted)
-                                    .font(text_bold(10.0)),
-                            ),
-                        )
-                        .child(
-                            Text::new(move || lyrics.get()).elide(Elide::End).style(
-                                Style::new()
-                                    .color(theme.get().palette.text)
-                                    .font(type_body_medium())
-                                    .line_height(1.4),
-                            ),
-                        ),
-                ),
+                .child(now_playing)
+                .child(lyrics),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_cards_use_proportional_split() {
+        let (left, right) = media_split(658.0);
+        assert!((left + MEDIA_GAP + right - 658.0).abs() < 0.001);
+        assert!((left / right - 1.5).abs() < 0.001);
+        // The same split must remain inside the notch root (716px) and the
+        // bar-hub rail content (658px) without a fixed pixel overhang.
+        let (left2, right2) = media_split(716.0);
+        assert!((left2 + MEDIA_GAP + right2 - 716.0).abs() < 0.001);
+    }
 }

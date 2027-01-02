@@ -41,12 +41,18 @@ pub const RADIUS_COLLAPSED: f32 = 16.0;
 pub const RADIUS_BODY: f32 = 18.0;
 pub const FLARE: f32 = 12.0;
 
-// State 2 (expanded hub) geometry. The hub is fixed at 720 wide and 520 tall
-// (header + body); the body is the shared tab budget. The monitor inspector
-// scrolls internally, so the body stays compact instead of growing to fit its
-// content.
-pub const HUB_W: f32 = 720.0;
+// State 2 (expanded hub) geometry. The hub body is fixed at 740 wide and
+// 470 tall (header + body); the 772 window includes 16dp concave ears on
+// each side. The 716dp inner root is the body minus 12dp left/right padding,
+// and the rail version budgets 48dp of capsule + 10dp gutter, leaving a
+// 658dp net content column. The monitor inspector scrolls internally, so the
+// body stays compact instead of growing to fit its content.
+pub const HUB_W: f32 = 740.0;
 pub const HUB_WINDOW_W: f32 = HUB_W + 2.0 * 16.0;
+pub const HUB_ROOT_W: f32 = HUB_W - 2.0 * RAIL_INSET;
+pub const HUB_CONTENT_W: f32 = HUB_W - 2.0 * RAIL_INSET - RAIL_W - RAIL_GAP;
+/// Notch hub body has no left rail, so its tabs get the full 716dp root.
+pub const HUB_CONTENT_NO_RAIL: f32 = HUB_ROOT_W;
 pub const HUB_BODY_H: f32 = 409.0;
 pub const HUB_BODY_PAD_BOTTOM: f32 = 12.0;
 // Header spacing: asymmetric vertical padding, roomy chips and a clear gap
@@ -70,7 +76,7 @@ pub const HEADER_H: f32 = HEADER_H_COLLAPSED + HEADER_ROW_GAP as f32 + TAB_PILL_
 pub const HUB_H: f32 = HEADER_H + HUB_BODY_H;
 pub const STATE2_H: f32 = HUB_H;
 // Outer padding inside the tab body, applied to every tab card.
-pub const OUTER_PADDING: f32 = 12.0;
+pub const OUTER_PADDING: f32 = 8.0;
 
 // ---- M3 spacing scale (4dp/8dp grid) ----
 pub const SPACE_XXS: f32 = 2.0;
@@ -85,12 +91,25 @@ pub const SPACE_XXL: f32 = 32.0;
 pub const TAB_MARGIN_X: f32 = 24.0;
 pub const TAB_MARGIN_TOP: f32 = 6.0;
 pub const TAB_MARGIN_BOTTOM: f32 = 14.0;
-pub const TAB_CONTENT_W: f32 = EXPANDED_W - (TAB_MARGIN_X * 2.0);
+pub const TAB_CONTENT_W: f32 = HUB_ROOT_W;
 pub const TAB_CONTENT_H: f32 = EXPANDED_H - TAB_MARGIN_TOP - TAB_MARGIN_BOTTOM;
-pub const PANE_GAP: f32 = 10.0;
+pub const PANE_GAP: f32 = 8.0;
 pub const CARD_RADIUS: f32 = 14.0;
-pub const CARD_PADDING: f32 = 14.0;
-pub const CARD_PADDING_COMPACT: f32 = 14.0;
+pub const CARD_PADDING: f32 = 10.0;
+pub const CARD_PADDING_COMPACT: f32 = 10.0;
+
+// Expanded-hub left rail: a 48dp M3 capsule with 6dp inner padding, inset
+// 12dp from the hub body and separated from the content by a 10dp gutter.
+// The 658dp content budget follows from 740 - 2*12 - 48 - 10.
+pub const RAIL_W: f32 = 48.0;
+pub const RAIL_PAD: f32 = 6.0;
+pub const RAIL_RADIUS: f32 = 16.0;
+pub const RAIL_GAP: f32 = 10.0;
+pub const RAIL_INSET: f32 = 12.0;
+// App-volume and thumbnail cards use the 12dp M3 card padding; their rows are
+// budgeted from this so dropdowns/sliders never bleed past the card rim.
+pub const APP_CARD_PADDING: f32 = 12.0;
+pub const CARD_RADIUS_LG: f32 = 14.0;
 
 // ---- M3 shape scale ----
 pub const RADIUS_XS: f32 = 4.0;
@@ -1532,6 +1551,17 @@ pub fn m3_css_tokens(theme: &Theme) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expanded_hub_geometry_has_no_right_overhang() {
+        assert_eq!(HUB_W, 740.0);
+        assert_eq!(HUB_WINDOW_W, 772.0);
+        assert_eq!(HUB_ROOT_W, 716.0);
+        assert_eq!(HUB_CONTENT_W, 658.0);
+        assert_eq!(HUB_CONTENT_NO_RAIL, 716.0);
+        // 48px rail + 10px gutter + 658px content exactly fills the 716px root.
+        assert_eq!(RAIL_W + RAIL_GAP + HUB_CONTENT_W, HUB_ROOT_W);
+    }
 
     #[test]
     fn muted_track_clears_three_to_one_on_every_palette() {

@@ -5,6 +5,8 @@
 mod art;
 mod bar;
 mod control_center;
+#[path = "global-bar.rs"]
+mod global_bar;
 mod globals;
 mod header;
 mod hub;

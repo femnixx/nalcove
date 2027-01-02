@@ -883,7 +883,6 @@ pub fn timer_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             .on_click(move |_| complete()),
         );
 
-    const LEFT_W: f32 = 380.0;
     const ROW_GAP: f32 = 24.0;
 
     let custom_open = cx.signal(false);
@@ -937,11 +936,14 @@ pub fn timer_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         .child(custom_button)
         .visible(move || mode.get() == "Custom" && !running.get());
 
+    let left_w = ((layout.content_width - ROW_GAP) * 3.0 / 5.0).max(0.0);
+    let right_w = (layout.content_width - ROW_GAP - left_w).max(0.0);
+
     let left = Column::new()
         .align(Align::Center)
         .justify(Justify::SpaceBetween)
         .gap(6)
-        .style(Style::new().width(LEFT_W).height(layout.content_height))
+        .style(Style::new().width(left_w).height(layout.content_height))
         .child(mode_row)
         .child(ring_stack)
         .child(custom_row)
@@ -953,7 +955,6 @@ pub fn timer_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     // content width so the chart and bar reach the container edges. The
     // envelope (notch body padding + content_width) already provides the
     // outer margins, so no additional inset is subtracted here.
-    let right_w = layout.content_width - ROW_GAP - LEFT_W;
     let chart_w = (right_w - (CARD_PADDING * 2.0)).max(0.0);
     let chart_col_w = ((chart_w - (8.0 * 6.0)) / 7.0).max(0.0);
     let chart = Row::new()

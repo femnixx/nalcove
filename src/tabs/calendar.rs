@@ -3,7 +3,7 @@
 
 use crate::shell::TabLayout;
 use crate::theme::*;
-use crate::ui::{m3_card, m3_card_compact};
+use crate::ui::{TonalElevation, m3_card_compact, m3_surface_card};
 use crabshell::prelude::*;
 
 const MONTHS: [&str; 12] = [
@@ -525,10 +525,15 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
         view_month.set(nm);
     };
 
+    // 50/50 split of the content width; the month grid uses 38px cells so
+    // it fits the half-width card without a fixed 330px column.
+    let left_w = ((layout.content_width - PANE_GAP as f32) / 2.0).max(1.0);
+    let right_w = layout.content_width - PANE_GAP as f32 - left_w;
+
     let left = m3_card_compact(theme)
         .style(
             Style::new()
-                .width(330.0)
+                .width(left_w)
                 .height(layout.content_height - 22.0),
         )
         .gap(6)
@@ -612,7 +617,7 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
                         )
                         .style(
                             Style::new()
-                                .width(39.0)
+                                .width(38.0)
                                 .height(16.0)
                                 .background(Color::rgba(0, 0, 0, 0))
                                 .border(0.0, Color::rgba(0, 0, 0, 0))
@@ -698,7 +703,7 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
                                 Color::rgba(0, 0, 0, 0)
                             };
                             Style::new()
-                                .width(39.0)
+                                .width(38.0)
                                 .height(28.0)
                                 .radius(RADIUS_SM)
                                 .background(bg)
@@ -711,154 +716,49 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
                 ),
         );
 
-    let right = m3_card(theme)
-        .style(
-            Style::new()
-                .width(layout.content_width - 330.0 - 12.0 - 32.0)
-                .height(layout.content_height - 22.0),
-        )
-        .gap(PANE_GAP as u32)
-        .child(
-            Row::new()
-                .gap(8)
-                .align(Align::Center)
-                .style(Style::new().height(24.0))
-                .child(
-                    Text::new(move || selected_label.get()).style(
-                        Style::new()
-                            .color(theme.get().palette.text)
-                            .font(text_bold(16.0)),
-                    ),
+    let right = m3_surface_card(
+        theme,
+        TonalElevation::Default,
+        12,
+        14.0,
+        Some(right_w),
+        Some(layout.content_height - 22.0),
+    )
+    .gap(PANE_GAP as u32)
+    .child(
+        Row::new()
+            .gap(8)
+            .align(Align::Center)
+            .style(Style::new().height(24.0))
+            .child(
+                Text::new(move || selected_label.get()).style(
+                    Style::new()
+                        .color(theme.get().palette.text)
+                        .font(text_bold(16.0)),
                 ),
-        )
-        .child(
-            Row::new()
-                .gap(8)
-                .align(Align::Center)
-                .style(Style::new().height(INPUT_H))
-                .child(
-                    TextInput::new(reminder_input.clone())
-                        .placeholder("Add a reminder and press Enter...")
-                        .style(
-                            Style::new()
-                                .grow(1.0)
-                                .height(INPUT_H)
-                                .padding(0, 14)
-                                .background(theme.get().palette.surface_alt)
-                                .border(1.0, theme.get().palette.border)
-                                .radius(RADIUS_MD)
-                                .color(theme.get().palette.text)
-                                .font(type_body_medium()),
-                        )
-                        .on_accept(move |_cx, text| {
-                            submit_reminder(
-                                reminders,
-                                next_id,
-                                selected,
-                                || clock.get(),
-                                use24,
-                                time_selected,
-                                picked_hour,
-                                picked_minute,
-                                text,
-                            );
-                            reminder_input.set(String::new());
-                        }),
-                )
-                .child(
-                    Button::new(
-                        Row::new()
-                            .gap(4)
-                            .align(Align::Center)
-                            .justify(Justify::Center)
-                            .child(crate::ui::icon_text_fn(
-                                move || crate::icons::Icon::Clock,
-                                move || false,
-                                move || {
-                                    if time_selected.get() {
-                                        theme.get().palette.accent
-                                    } else {
-                                        theme.get().palette.text_muted
-                                    }
-                                },
-                                11.0,
-                            ))
-                            .child(
-                                Text::new(move || {
-                                    effective_time(
-                                        || clock.get(),
-                                        move || use24.get(),
-                                        move || time_selected.get(),
-                                        move || picked_hour.get(),
-                                        move || picked_minute.get(),
-                                    )
-                                })
-                                .style(
-                                    Style::new()
-                                        .color(if time_selected.get() {
-                                            theme.get().palette.accent
-                                        } else {
-                                            theme.get().palette.text_muted
-                                        })
-                                        .font(type_body_small()),
-                                ),
-                            ),
-                    )
-                    .style(move || {
-                        Style::new()
-                            .background(if time_selected.get() {
-                                theme.get().palette.surface_alt
-                            } else {
-                                theme.get().palette.surface_alt
-                            })
-                            .border(
-                                1.0,
-                                if time_selected.get() {
-                                    theme.get().palette.accent
-                                } else {
-                                    theme.get().palette.border
-                                },
-                            )
-                            .radius(RADIUS_MD)
-                            .padding(0, 10)
-                            .height(INPUT_H)
-                            .color(theme.get().palette.text)
-                    })
-                    .cursor(CursorShape::Pointer)
-                    .on_click(move |_| {
-                        if time_open.get() {
-                            time_open.set(false);
-                        } else if !time_selected.get() {
-                            let z = clock.get();
-                            picked_hour
-                                .set(z.strftime("%H").to_string().parse::<i32>().unwrap_or(11));
-                            picked_minute
-                                .set(z.strftime("%M").to_string().parse::<i32>().unwrap_or(0));
-                            time_selected.set(true);
-                            time_open.set(true);
-                        } else {
-                            time_selected.set(false);
-                        }
-                    }),
-                )
-                .child(
-                    Button::new(crate::ui::icon_text_fn(
-                        move || crate::icons::Icon::Send,
-                        move || false,
-                        move || theme.get().on_accent(),
-                        13.0,
-                    ))
+            ),
+    )
+    .child(
+        Row::new()
+            .gap(8)
+            .align(Align::Center)
+            .style(Style::new().height(INPUT_H))
+            .child(
+                TextInput::new(reminder_input.clone())
+                    .placeholder("Add a reminder and press Enter...")
                     .style(
                         Style::new()
-                            .width(38.0)
+                            .grow(1.0)
+                            .min_width(0.0)
                             .height(INPUT_H)
+                            .padding(0, 14)
+                            .background(theme.get().palette.surface_alt)
+                            .border(1.0, theme.get().palette.border)
                             .radius(RADIUS_MD)
-                            .background(theme.get().palette.accent)
-                            .color(theme.get().palette.text),
+                            .color(theme.get().palette.text)
+                            .font(type_body_medium()),
                     )
-                    .cursor(CursorShape::Pointer)
-                    .on_click(move |_| {
-                        let text = reminder_input.get();
+                    .on_accept(move |_cx, text| {
                         submit_reminder(
                             reminders,
                             next_id,
@@ -868,136 +768,242 @@ pub fn calendar_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Stack {
                             time_selected,
                             picked_hour,
                             picked_minute,
-                            &text,
+                            text,
                         );
                         reminder_input.set(String::new());
                     }),
-                ),
-        )
-        .child_when(
-            move || time_open.get(),
-            move |_cx| {
-                time_panel(
-                    use24,
-                    time_selected,
-                    picked_hour,
-                    picked_minute,
-                    time_open,
-                    theme,
+            )
+            .child(
+                Button::new(
+                    Row::new()
+                        .gap(4)
+                        .align(Align::Center)
+                        .justify(Justify::Center)
+                        .child(crate::ui::icon_text_fn(
+                            move || crate::icons::Icon::Clock,
+                            move || false,
+                            move || {
+                                if time_selected.get() {
+                                    theme.get().palette.accent
+                                } else {
+                                    theme.get().palette.text_muted
+                                }
+                            },
+                            11.0,
+                        ))
+                        .child(
+                            Text::new(move || {
+                                effective_time(
+                                    || clock.get(),
+                                    move || use24.get(),
+                                    move || time_selected.get(),
+                                    move || picked_hour.get(),
+                                    move || picked_minute.get(),
+                                )
+                            })
+                            .style(
+                                Style::new()
+                                    .color(if time_selected.get() {
+                                        theme.get().palette.accent
+                                    } else {
+                                        theme.get().palette.text_muted
+                                    })
+                                    .font(type_body_small()),
+                            ),
+                        ),
                 )
-            },
-        )
-        .child(
-            Row::new()
-                .gap(8)
-                .align(Align::Center)
-                .justify(Justify::Center)
-                .style(Style::new().grow(1.0))
-                .visible(move || selected_reminders.get().is_empty())
-                .child(
-                    Text::new(move || {
-                        if selected_reminders.get().is_empty() {
-                            format!("No reminders for {}", selected_label.get())
+                .style(move || {
+                    Style::new()
+                        .background(if time_selected.get() {
+                            theme.get().palette.surface_alt
                         } else {
-                            String::new()
-                        }
-                    })
-                    .style(
-                        Style::new()
-                            .color(theme.get().palette.text_muted)
-                            .font(type_body_medium()),
-                    ),
+                            theme.get().palette.surface_alt
+                        })
+                        .border(
+                            1.0,
+                            if time_selected.get() {
+                                theme.get().palette.accent
+                            } else {
+                                theme.get().palette.border
+                            },
+                        )
+                        .radius(RADIUS_MD)
+                        .padding(0, 10)
+                        .height(INPUT_H)
+                        .color(theme.get().palette.text)
+                })
+                .cursor(CursorShape::Pointer)
+                .on_click(move |_| {
+                    if time_open.get() {
+                        time_open.set(false);
+                    } else if !time_selected.get() {
+                        let z = clock.get();
+                        picked_hour.set(z.strftime("%H").to_string().parse::<i32>().unwrap_or(11));
+                        picked_minute.set(z.strftime("%M").to_string().parse::<i32>().unwrap_or(0));
+                        time_selected.set(true);
+                        time_open.set(true);
+                    } else {
+                        time_selected.set(false);
+                    }
+                }),
+            )
+            .child(
+                Button::new(crate::ui::icon_text_fn(
+                    move || crate::icons::Icon::Add,
+                    move || false,
+                    move || theme.get().on_primary(),
+                    16.0,
+                ))
+                .style(
+                    Style::new()
+                        .width(32.0)
+                        .height(32.0)
+                        .radius(RADIUS_PILL)
+                        .background(theme.get().palette.accent)
+                        .color(theme.get().on_primary()),
+                )
+                .cursor(CursorShape::Pointer)
+                .on_click(move |_| {
+                    let text = reminder_input.get();
+                    submit_reminder(
+                        reminders,
+                        next_id,
+                        selected,
+                        || clock.get(),
+                        use24,
+                        time_selected,
+                        picked_hour,
+                        picked_minute,
+                        &text,
+                    );
+                    reminder_input.set(String::new());
+                }),
+            ),
+    )
+    .child_when(
+        move || time_open.get(),
+        move |_cx| {
+            time_panel(
+                use24,
+                time_selected,
+                picked_hour,
+                picked_minute,
+                time_open,
+                theme,
+            )
+        },
+    )
+    .child(
+        Row::new()
+            .gap(8)
+            .align(Align::Center)
+            .justify(Justify::Center)
+            .style(Style::new().grow(1.0))
+            .visible(move || selected_reminders.get().is_empty())
+            .child(
+                Text::new(move || {
+                    if selected_reminders.get().is_empty() {
+                        format!("No reminders for {}", selected_label.get())
+                    } else {
+                        String::new()
+                    }
+                })
+                .style(
+                    Style::new()
+                        .color(theme.get().palette.text_muted)
+                        .font(type_body_medium()),
                 ),
-        )
-        .child(
-            ScrollView::new(
-                Column::new()
-                    .gap(8)
-                    .style(Style::new().grow(1.0))
-                    .children_keyed(
-                        move || selected_reminders.get(),
-                        |r| r.id,
-                        move |_cx, rem| {
-                            let rem = rem.get();
-                            let reminders = reminders;
-                            let id = rem.id;
-                            Row::new()
-                                .gap(10)
-                                .align(Align::Center)
-                                .style(
+            ),
+    )
+    .child(
+        ScrollView::new(
+            Column::new()
+                .gap(8)
+                .style(Style::new().grow(1.0))
+                .children_keyed(
+                    move || selected_reminders.get(),
+                    |r| r.id,
+                    move |_cx, rem| {
+                        let rem = rem.get();
+                        let reminders = reminders;
+                        let id = rem.id;
+                        Row::new()
+                            .gap(10)
+                            .align(Align::Center)
+                            .style(
+                                Style::new()
+                                    .height(44.0)
+                                    .padding(0, 12)
+                                    .background(theme.get().palette.surface_alt)
+                                    .border(1.0, theme.get().palette.border)
+                                    .radius(RADIUS_MD),
+                            )
+                            .child(
+                                Column::new().style(
                                     Style::new()
-                                        .height(44.0)
-                                        .padding(0, 12)
-                                        .background(theme.get().palette.surface_alt)
-                                        .border(1.0, theme.get().palette.border)
-                                        .radius(RADIUS_MD),
-                                )
-                                .child(
-                                    Column::new().style(
+                                        .width(6.0)
+                                        .height(6.0)
+                                        .radius(RADIUS_XS)
+                                        .background(theme.get().palette.accent),
+                                ),
+                            )
+                            .child(
+                                Column::new().style(Style::new().grow(1.0)).child(
+                                    Text::new(rem.title.clone()).elide(Elide::End).style(
                                         Style::new()
-                                            .width(6.0)
-                                            .height(6.0)
-                                            .radius(RADIUS_XS)
-                                            .background(theme.get().palette.accent),
+                                            .color(theme.get().palette.text)
+                                            .font(type_title_small()),
                                     ),
-                                )
-                                .child(
-                                    Column::new().style(Style::new().grow(1.0)).child(
-                                        Text::new(rem.title.clone()).elide(Elide::End).style(
-                                            Style::new()
-                                                .color(theme.get().palette.text)
-                                                .font(type_title_small()),
-                                        ),
-                                    ),
-                                )
-                                .child(
-                                    Row::new()
-                                        .gap(4)
-                                        .align(Align::Center)
-                                        .style(
-                                            Style::new()
-                                                .height(22.0)
-                                                .padding(0, 7)
-                                                .background(theme.get().palette.surface_alt)
-                                                .radius(RADIUS_XS),
-                                        )
-                                        .child(
-                                            Text::new(rem.time.clone()).style(
-                                                Style::new()
-                                                    .color(theme.get().palette.accent)
-                                                    .font(text_bold(10.0)),
-                                            ),
-                                        ),
-                                )
-                                .child(
-                                    Button::new(crate::ui::icon_text_fn(
-                                        move || crate::icons::Icon::Settings,
-                                        move || false,
-                                        move || theme.get().palette.text_muted,
-                                        11.0,
-                                    ))
+                                ),
+                            )
+                            .child(
+                                Row::new()
+                                    .gap(4)
+                                    .align(Align::Center)
                                     .style(
                                         Style::new()
-                                            .width(24.0)
-                                            .height(24.0)
-                                            .radius(RADIUS_SM)
-                                            .background(Color::rgba(0, 0, 0, 0))
-                                            .border(0.0, Color::rgba(0, 0, 0, 0)),
+                                            .height(22.0)
+                                            .padding(0, 7)
+                                            .background(theme.get().palette.surface_alt)
+                                            .radius(RADIUS_XS),
                                     )
-                                    .cursor(CursorShape::Pointer)
-                                    .on_click(move |_| {
-                                        reminders.update(|v| v.retain(|r| r.id != id));
-                                        let sel = selected.get_untracked();
-                                        let all = reminders.get();
-                                        persist_reminders(&sel, &all);
-                                    }),
+                                    .child(
+                                        Text::new(rem.time.clone()).style(
+                                            Style::new()
+                                                .color(theme.get().palette.accent)
+                                                .font(text_bold(10.0)),
+                                        ),
+                                    ),
+                            )
+                            .child(
+                                Button::new(crate::ui::icon_text_fn(
+                                    move || crate::icons::Icon::Settings,
+                                    move || false,
+                                    move || theme.get().palette.text_muted,
+                                    11.0,
+                                ))
+                                .style(
+                                    Style::new()
+                                        .width(24.0)
+                                        .height(24.0)
+                                        .radius(RADIUS_SM)
+                                        .background(Color::rgba(0, 0, 0, 0))
+                                        .border(0.0, Color::rgba(0, 0, 0, 0)),
                                 )
-                        },
-                    ),
-            )
-            .style(Style::new().grow(1.0))
-            .visible(move || !selected_reminders.get().is_empty()),
-        );
+                                .cursor(CursorShape::Pointer)
+                                .on_click(move |_| {
+                                    reminders.update(|v| v.retain(|r| r.id != id));
+                                    let sel = selected.get_untracked();
+                                    let all = reminders.get();
+                                    persist_reminders(&sel, &all);
+                                }),
+                            )
+                    },
+                ),
+        )
+        .style(Style::new().grow(1.0))
+        .visible(move || !selected_reminders.get().is_empty()),
+    );
 
     Stack::new()
         .style(

@@ -21,7 +21,8 @@ const ROW2_H: f32 = 80.0;
 const CARD_PAD_V: u32 = 8;
 const CARD_PAD_H: u32 = 14;
 const CARD_GAP: f32 = PANE_GAP;
-const OUTER_PAD_LR: f32 = TAB_MARGIN_X;
+// Symmetric 12dp outer margins inside the 658/716dp content budget.
+const OUTER_PAD_LR: f32 = 12.0;
 
 const CPU_GAUGE: &str = "speed";
 const THERMOMETER: &str = "thermostat";

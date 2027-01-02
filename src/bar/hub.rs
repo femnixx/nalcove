@@ -12,20 +12,60 @@ use crabshell_reactive::Signal;
 
 const PANEL_W: f32 = crate::theme::HUB_W;
 const PANEL_H: f32 = 470.0;
-const RAIL_W: f32 = 52.0;
 const PAD: f32 = 12.0;
 const HEADER_H: f32 = 28.0;
 const GAP: f32 = 10.0;
 const BODY_H: f32 = PANEL_H - 2.0 * PAD;
-const CONTENT_W: f32 = PANEL_W - 2.0 * PAD - RAIL_W;
+// The rail capsule is inset 12px from the 740px hub body and separated from
+// the content by a 10px gutter, leaving a 658px content column. The 772px
+// window adds 16px concave ears on each side.
+const CONTENT_W: f32 = crate::theme::HUB_CONTENT_W;
 const CONTENT_H: f32 = BODY_H - HEADER_H - GAP;
 const BOTTOM_MARGIN: f32 = 0.0;
 const RADIUS: f32 = 20.0;
 const EAR: f32 = 16.0;
-const RAIL_PAD: f32 = 6.0;
+const RAIL_W: f32 = crate::theme::RAIL_W;
+const RAIL_PAD: f32 = crate::theme::RAIL_PAD;
+// Rail panel content width: RAIL_W minus padding and the 1dp border on both
+// sides. Keep the items inside it rather than letting them touch the edge.
+const RAIL_CONTENT_W: f32 = RAIL_W - 2.0 * (RAIL_PAD + 1.0);
+const RAIL_RADIUS: f32 = crate::theme::RAIL_RADIUS;
+const RAIL_GAP: f32 = crate::theme::RAIL_GAP;
 const ITEM_H: f32 = 36.0;
 const ITEM_GAP: f32 = 4.0;
 const ITEM_RADIUS: f32 = 10.0;
+
+fn header_icon_button(
+    icon: Icon,
+    on_click: impl Fn() + 'static + Clone,
+    theme: Memo<Theme>,
+) -> Button {
+    Button::new(m3_icon_fn(
+        move || icon,
+        move || false,
+        move || theme.get().palette.text_muted,
+        14.0,
+    ))
+    .style(move || {
+        let t = theme.get();
+        Style::new()
+            .width(28.0)
+            .height(28.0)
+            .padding(0, 0)
+            .radius(8.0)
+            .background(t.surface_container_highest().with_alpha(0.72))
+            .border(1.0, t.card_border())
+            .color(t.palette.text_muted)
+    })
+    .hover_style(move || {
+        let t = theme.get();
+        Style::new()
+            .background(t.surface_container_high())
+            .color(t.palette.accent)
+    })
+    .cursor(CursorShape::Pointer)
+    .on_click(move |_cx| on_click())
+}
 
 pub fn window(
     cx: &Cx,
@@ -120,7 +160,7 @@ pub fn window(
 
     let rail = Column::new()
         .gap(ITEM_GAP as u32)
-        .style(Style::new().width(RAIL_W - 2.0 * RAIL_PAD))
+        .style(Style::new().width(RAIL_CONTENT_W))
         .children_keyed(
             move || vec![current_tab.get()],
             |tab| tab.clone(),
@@ -128,7 +168,7 @@ pub fn window(
                 let tabs = all_tabs(current_tab);
                 let mut rail = Column::new()
                     .gap(ITEM_GAP as u32)
-                    .style(Style::new().width(RAIL_W - 2.0 * RAIL_PAD));
+                    .style(Style::new().width(RAIL_CONTENT_W));
                 for (label, icon) in tabs {
                     rail = rail.child(rail_row(
                         label,
@@ -150,8 +190,10 @@ pub fn window(
             Style::new()
                 .width(RAIL_W)
                 .height(BODY_H)
-                .background(with_alpha(t.surface_container_low(), 255))
-                .border(1.0, t.card_border())
+                .background(t.surface_container())
+                .border(1.0, t.outline_variant())
+                .radius(RAIL_RADIUS)
+                .clip(true)
         })
         .child(
             ScrollView::new(rail)
@@ -160,7 +202,7 @@ pub fn window(
                     Style::new()
                         .width(RAIL_W)
                         .height(BODY_H)
-                        .padding(8, RAIL_PAD as u32)
+                        .padding(RAIL_PAD as u32, RAIL_PAD as u32)
                         .clip(true),
                 ),
         );
@@ -177,16 +219,32 @@ pub fn window(
                     tab.as_str(),
                     globals.clone(),
                     theme,
-                    TabLayout {
-                        content_width: CONTENT_W,
-                        content_height: CONTENT_H,
-                    },
+                    TabLayout::new(CONTENT_W, CONTENT_H),
                     ocr_texts.clone(),
                     on_select.clone(),
                 )
             },
         );
 
+    let header_actions = {
+        let on_select = on_select.clone();
+        let theme = theme.clone();
+        move |_cx: &Cx| {
+            Row::new()
+                .gap(2)
+                .align(Align::Center)
+                .child(header_icon_button(
+                    Icon::Settings,
+                    move || on_select("Settings"),
+                    theme.clone(),
+                ))
+                .child(header_icon_button(
+                    Icon::Power,
+                    move || on_select("Power"),
+                    theme,
+                ))
+        }
+    };
     let header = Row::new()
         .gap(8)
         .align(Align::Center)
@@ -206,6 +264,7 @@ pub fn window(
             }),
         )
         .child(Spacer::new().style(Style::new().grow(1.0)))
+        .child_when(move || current_tab.get() == "Home", header_actions)
         .child(close_button);
 
     let content = Column::new()
@@ -215,8 +274,14 @@ pub fn window(
         .child(tab_body);
 
     let body = Row::new()
+        .gap(RAIL_GAP as u32)
         .align(Align::Start)
-        .style(Style::new().width(PANEL_W - 2.0 * PAD).height(BODY_H))
+        .style(
+            Style::new()
+                .width(PANEL_W - 2.0 * PAD)
+                .height(BODY_H)
+                .clip(true),
+        )
         .child(rail_panel)
         .child(content);
 
@@ -341,7 +406,7 @@ fn rail_row(
         move || {
             let t = theme.get();
             if active() {
-                t.on_secondary_container()
+                t.on_primary()
             } else {
                 t.palette.text_muted
             }
@@ -353,21 +418,21 @@ fn rail_row(
         let t = theme.get();
         let on = active();
         let bg = if on {
-            t.secondary_container()
+            t.primary()
         } else if hovered.get() {
             with_alpha(t.surface_container_highest(), 140)
         } else {
             Color::rgba(0, 0, 0, 0)
         };
         let fg = if on {
-            t.on_secondary_container()
+            t.on_primary()
         } else if hovered.get() {
             t.palette.text
         } else {
             t.palette.text_muted
         };
         Style::new()
-            .width(ITEM_H)
+            .width(RAIL_CONTENT_W)
             .height(ITEM_H)
             .padding(0, 0)
             .radius(ITEM_RADIUS)

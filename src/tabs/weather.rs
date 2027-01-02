@@ -1013,13 +1013,19 @@ pub fn weather_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         .child(hero_card)
         .child(metrics_card);
 
+    // Proportional right-hand forecast column (47% of the available width);
+    // the left column grows. All inner list widths derive from this so the
+    // 658/716dp hub budget is never exceeded by fixed pixel columns.
+    let right_w = ((layout.content_width - PANE_GAP as f32) * 0.47).max(200.0);
+    let forecast_w = (right_w - 2.0 * CARD_PADDING).max(1.0);
+
     let toggle = Row::new()
         .gap(3)
         .padding(3, 3)
         .align(Align::Center)
         .style(
             Style::new()
-                .width(283.0)
+                .width(forecast_w)
                 .height(34.0)
                 .radius(RADIUS_MD)
                 .background(theme.get().palette.surface_alt)
@@ -1050,7 +1056,7 @@ pub fn weather_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     let area_mode = forecast_mode.clone();
 
     let empty_state = Column::new()
-        .style(Style::new().width(283.0).grow(1.0))
+        .style(Style::new().width(forecast_w).grow(1.0))
         .justify(Justify::Center)
         .align(Align::Center)
         .gap(6)
@@ -1080,7 +1086,7 @@ pub fn weather_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         });
 
     let loading_state = Column::new()
-        .style(Style::new().width(283.0).grow(1.0))
+        .style(Style::new().width(forecast_w).grow(1.0))
         .justify(Justify::Center)
         .align(Align::Center)
         .child(
@@ -1098,7 +1104,7 @@ pub fn weather_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         });
 
     let daily_list = Column::new()
-        .style(Style::new().width(283.0))
+        .style(Style::new().width(forecast_w))
         .gap(2)
         .children_keyed(
             move || daily.get(),
@@ -1107,7 +1113,7 @@ pub fn weather_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         );
 
     let hourly_list = Column::new()
-        .style(Style::new().width(283.0))
+        .style(Style::new().width(forecast_w))
         .gap(2)
         .children_keyed(
             move || hourly.get(),
@@ -1116,15 +1122,15 @@ pub fn weather_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
         );
 
     let forecast_area = Column::new()
-        .style(Style::new().width(283.0).grow(1.0))
+        .style(Style::new().width(forecast_w).grow(1.0))
         .child(
             ScrollView::new(daily_list)
-                .style(Style::new().width(283.0).grow(1.0).clip(true))
+                .style(Style::new().width(forecast_w).grow(1.0).clip(true))
                 .visible(move || forecast_mode.get() == "Daily" && !area_daily.get().is_empty()),
         )
         .child(
             ScrollView::new(hourly_list)
-                .style(Style::new().width(283.0).grow(1.0).clip(true))
+                .style(Style::new().width(forecast_w).grow(1.0).clip(true))
                 .visible(move || area_mode.get() == "Hourly" && !area_hourly.get().is_empty()),
         )
         .visible(move || {
@@ -1134,7 +1140,7 @@ pub fn weather_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
     let right_column = Column::new()
         .style(
             Style::new()
-                .width(315.0)
+                .width(right_w)
                 .height(layout.content_height)
                 .background(theme.get().palette.surface_alt)
                 .border(1.0, theme.get().palette.border)
