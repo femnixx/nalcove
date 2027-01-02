@@ -501,7 +501,6 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             .gap(8)
             .align(Align::Center)
             .style(Style::new().height(32.0))
-            .child(output_dropdown)
             .child(mute_btn(
                 move || out_muted.get(),
                 move |m| {
@@ -532,7 +531,8 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                         .font(type_label_small())
                         .width(30.0)
                 }),
-            ),
+            )
+            .child(output_dropdown),
     );
 
     let in_card = m3_surface_card(
@@ -561,7 +561,6 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
             .gap(8)
             .align(Align::Center)
             .style(Style::new().height(32.0))
-            .child(input_dropdown)
             .child(mute_btn(
                 move || in_muted.get(),
                 move |m| {
@@ -593,7 +592,8 @@ pub fn audio_tab(cx: &Cx, theme: Memo<Theme>, layout: TabLayout) -> Column {
                         .font(type_label_small())
                         .width(30.0)
                 }),
-            ),
+            )
+            .child(input_dropdown),
     );
 
     let empty_col = Column::new().child(
