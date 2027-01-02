@@ -152,7 +152,7 @@ pub fn window(
         .align(Align::Center)
         .style(move || {
             Style::new()
-                .left(SPACE_MD as f32)
+                .left(SPACE_LG as f32)
                 .top(0.0)
                 .height(bar_h.get())
         })
@@ -160,7 +160,7 @@ pub fn window(
             Button::new(raw_icon("edit", 16.0, move || {
                 theme.get().palette.text_muted
             }))
-            .style(Style::new().padding(4, 4))
+            .style(Style::new().padding(6, 6))
             .hovered(h_edit)
             .cursor(CursorShape::Pointer)
             .on_click(open_settings),
@@ -169,7 +169,7 @@ pub fn window(
             Button::new(raw_icon("content_paste", 16.0, move || {
                 theme.get().palette.text_muted
             }))
-            .style(Style::new().padding(4, 4))
+            .style(Style::new().padding(6, 6))
             .hovered(h_paste)
             .cursor(CursorShape::Pointer)
             .on_click(open_clipboard),
@@ -178,7 +178,7 @@ pub fn window(
             Button::new(raw_icon("photo_camera", 16.0, move || {
                 theme.get().palette.text_muted
             }))
-            .style(Style::new().padding(4, 4))
+            .style(Style::new().padding(6, 6))
             .hovered(h_camera)
             .cursor(CursorShape::Pointer)
             .on_click(screenshot),
@@ -290,7 +290,7 @@ pub fn window(
                         },
                         14.0,
                     ))
-                    .style(Style::new().padding(4, 4))
+                    .style(Style::new().padding(6, 6))
                     .cursor(CursorShape::Pointer)
                     .on_click(open_bluetooth),
                 )
@@ -315,7 +315,7 @@ pub fn window(
                         },
                         14.0,
                     ))
-                    .style(Style::new().padding(4, 4))
+                    .style(Style::new().padding(6, 6))
                     .cursor(CursorShape::Pointer)
                     .on_click(open_network),
                 ),
@@ -328,7 +328,7 @@ pub fn window(
         .align(Align::Center)
         .style(move || {
             Style::new()
-                .right(SPACE_MD as f32)
+                .right(SPACE_LG as f32)
                 .top(0.0)
                 .height(bar_h.get())
         })
@@ -349,7 +349,7 @@ pub fn window(
                 move || theme.get().palette.text_muted,
                 16.0,
             ))
-            .style(Style::new().padding(4, 4))
+            .style(Style::new().padding(6, 6))
             .hovered(h_bell)
             .cursor(CursorShape::Pointer)
             .on_click(open_notifs),
